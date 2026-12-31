@@ -191,6 +191,14 @@ jobs:
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
+      - name: Upload signed development APK
+        if: steps.signing.outputs.signed == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: moviebox-dev-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
       - name: Upload Android test reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -243,3 +251,42 @@ jobs:
           name: moviebox-unsigned-or-debug-main
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+  emulator:
+    name: Phone emulator smoke test
+    needs: android
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Download signed development APK
+        uses: actions/download-artifact@v4
+        with:
+          name: moviebox-dev-apk
+          path: emulator-input
+
+      - name: Run emulator smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          script: bash scripts/emulator-smoke.sh "$(find "$PWD/emulator-input" -name '*.apk' | head -1)" "$PWD/emulator-artifacts"
+
+      - name: Upload emulator evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-smoke-artifacts
+          path: emulator-artifacts/
+          if-no-files-found: ignore
