@@ -1324,52 +1324,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "moviebox-core"
-version = "0.1.0"
-dependencies = [
- "base64 0.23.1",
- "dirs",
- "flate2",
- "futures",
- "hickory-resolver",
- "hmac",
- "image",
- "libc",
- "log",
- "lru",
- "md-5",
- "percent-encoding",
- "proptest",
- "rand",
- "reqwest",
- "ring",
- "rmp-serde",
- "scraper",
- "serde",
- "serde_json",
- "sha2",
- "tar",
- "tempfile",
- "thiserror 2.0.28",
- "tokio",
- "url",
- "zip",
-]
-
-[[package]]
-name = "moviebox-ffi"
-version = "0.1.0"
-dependencies = [
- "android_logger",
- "jni 0.21.1",
- "log",
- "moviebox-core",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "moxcms"
 version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1742,6 +1696,52 @@ checksum = "60dc65c0ff1a7ae1294b0c67b9f14baf70b644404010370171787bfac1038fc0"
 dependencies = [
  "libredox",
  "thiserror 2.0.28",
+]
+
+[[package]]
+name = "reelweft-core"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "dirs",
+ "flate2",
+ "futures",
+ "hickory-resolver",
+ "hmac",
+ "image",
+ "libc",
+ "log",
+ "lru",
+ "md-5",
+ "percent-encoding",
+ "proptest",
+ "rand",
+ "reqwest",
+ "ring",
+ "rmp-serde",
+ "scraper",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tar",
+ "tempfile",
+ "thiserror 2.0.28",
+ "tokio",
+ "url",
+ "zip",
+]
+
+[[package]]
+name = "reelweft-ffi"
+version = "0.1.0"
+dependencies = [
+ "android_logger",
+ "jni 0.21.1",
+ "log",
+ "reelweft-core",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
