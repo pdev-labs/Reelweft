@@ -1,6 +1,6 @@
 use crate::providers::addons::models::InstalledAddon;
 use crate::providers::models::ProviderKind;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};

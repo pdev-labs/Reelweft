@@ -316,12 +316,6 @@ pub fn encode_path_segment(segment: &str) -> String {
     out
 }
 
-pub fn open_external_url(url: &str) -> std::io::Result<()> {
-    if crate::config::is_test_environment() {
-        return Ok(());
-    }
-    open::that(url)
-}
 #[cfg(test)]
 mod tests {
     use super::*;

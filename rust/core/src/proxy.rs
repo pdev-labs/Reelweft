@@ -1,10 +1,9 @@
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use futures::StreamExt;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
 const MAX_LINE_BYTES: usize = 8 * 1024;
@@ -170,12 +169,13 @@ pub async fn start_relay(
 
     let watchdog_conns = Arc::clone(&active_connections);
     let watchdog_activity = Arc::clone(&last_activity);
-    let mut watchdog_shutdown = shutdown_tx.subscribe();
+    let watchdog_tx = shutdown_tx.clone();
+    let mut watchdog_rx = shutdown_tx.subscribe();
     tokio::spawn(async move {
         loop {
             tokio::select! {
-                changed = watchdog_shutdown.changed() => {
-                    if changed.is_err() || *watchdog_shutdown.borrow() { break; }
+                changed = watchdog_rx.changed() => {
+                    if changed.is_err() || *watchdog_rx.borrow() { break; }
                 }
                 _ = tokio::time::sleep(Duration::from_secs(15)) => {
                     let conns = watchdog_conns.load(Ordering::Relaxed);
@@ -184,7 +184,7 @@ pub async fn start_relay(
                         Err(poisoned) => poisoned.into_inner().elapsed(),
                     };
                     if conns == 0 && elapsed > Duration::from_secs(WATCHDOG_IDLE_SECS) {
-                        let _ = watchdog_shutdown.send(true);
+                        let _ = watchdog_tx.send(true);
                         break;
                     }
                 }
