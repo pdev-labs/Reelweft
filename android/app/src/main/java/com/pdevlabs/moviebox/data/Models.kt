@@ -1,0 +1,212 @@
+package com.pdevlabs.moviebox.data
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class MediaId(val provider: String, val value: String)
+
+data class CatalogItem(
+    val id: MediaId,
+    val title: String,
+    val mediaType: String,
+    val year: String?,
+    val posterUrl: String?,
+    val seasonCount: Int?,
+)
+
+data class Episode(
+    val season: Int,
+    val number: Int,
+    val title: String?,
+)
+
+data class Season(val number: Int, val episodes: List<Episode>)
+
+data class AudioTrack(val subjectId: String, val language: String, val label: String)
+
+data class MediaDetails(
+    val id: MediaId,
+    val title: String,
+    val mediaType: String,
+    val year: String?,
+    val description: String?,
+    val tagline: String?,
+    val imdbRating: String?,
+    val stars: String?,
+    val posterUrl: String?,
+    val duration: String?,
+    val genres: List<String>,
+    val seasons: List<Season>,
+    val dubs: List<AudioTrack>,
+) {
+    val isSeries: Boolean get() = mediaType == "series" || seasons.isNotEmpty()
+
+    fun siblingIds(): List<String> =
+        (listOf(id.value) + dubs.map { it.subjectId }).filter { it.isNotBlank() }.distinct().sorted()
+}
+
+data class SourceMirror(
+    val label: String,
+    val resolverUrl: String,
+    val headers: List<Pair<String, String>>,
+    val directFile: Boolean,
+)
+
+data class Release(
+    val provider: String,
+    val filename: String,
+    val quality: String?,
+    val codec: String?,
+    val language: String?,
+    val sizeBytes: Long?,
+    val season: Int?,
+    val episode: Int?,
+    val mirrors: List<SourceMirror>,
+    val resourceId: String?,
+) {
+    val displayQuality: String
+        get() = quality?.takeIf { it.isNotBlank() } ?: "Auto"
+}
+
+data class SubtitleOption(val name: String, val url: String)
+
+data class PlaybackSource(
+    val provider: String,
+    val url: String,
+    val headers: List<Pair<String, String>>,
+    val subtitle: String?,
+    val sourceLabel: String,
+    val maxHeight: Int?,
+)
+
+data class RelayInfo(val sessionId: String, val url: String, val subtitleUrl: String?)
+
+private fun JSONObject.nullableString(key: String): String? =
+    if (!has(key) || isNull(key)) null else optString(key).takeIf { it.isNotBlank() }
+
+private fun JSONObject.nullableInt(key: String): Int? =
+    if (!has(key) || isNull(key)) null else optInt(key)
+
+private fun JSONObject.nullableLong(key: String): Long? =
+    if (!has(key) || isNull(key)) null else optLong(key)
+
+private fun JSONArray.objects(): List<JSONObject> =
+    (0 until length()).mapNotNull { optJSONObject(it) }
+
+private fun JSONArray.strings(): List<String> =
+    (0 until length()).mapNotNull { if (isNull(it)) null else optString(it) }
+
+fun parseMediaId(json: JSONObject): MediaId =
+    MediaId(json.getString("provider"), json.getString("value"))
+
+fun parseCatalogItem(json: JSONObject): CatalogItem = CatalogItem(
+    id = parseMediaId(json.getJSONObject("id")),
+    title = json.getString("title"),
+    mediaType = json.optString("media_type", "movie"),
+    year = json.nullableString("year"),
+    posterUrl = json.nullableString("poster_url"),
+    seasonCount = json.nullableInt("season_count"),
+)
+
+fun parseDetails(json: JSONObject): MediaDetails = MediaDetails(
+    id = parseMediaId(json.getJSONObject("id")),
+    title = json.getString("title"),
+    mediaType = json.optString("media_type", "movie"),
+    year = json.nullableString("year"),
+    description = json.nullableString("description"),
+    tagline = json.nullableString("tagline"),
+    imdbRating = json.nullableString("imdb_rating"),
+    stars = json.nullableString("stars"),
+    posterUrl = json.nullableString("poster_url"),
+    duration = json.nullableString("duration"),
+    genres = json.optJSONArray("genres")?.strings() ?: emptyList(),
+    seasons = json.optJSONArray("seasons")?.objects()?.map { season ->
+        Season(
+            number = season.optInt("number"),
+            episodes = season.optJSONArray("episodes")?.objects()?.map { ep ->
+                Episode(ep.optInt("season"), ep.optInt("number"), ep.nullableString("title"))
+            } ?: emptyList(),
+        )
+    } ?: emptyList(),
+    dubs = json.optJSONArray("dubs")?.objects()?.map { dub ->
+        AudioTrack(
+            subjectId = dub.optString("subject_id"),
+            language = dub.optString("language"),
+            label = dub.optString("label"),
+        )
+    } ?: emptyList(),
+)
+
+private fun parseHeaders(json: JSONArray?): List<Pair<String, String>> =
+    json?.let { array ->
+        (0 until array.length()).mapNotNull { index ->
+            val pair = array.optJSONArray(index) ?: return@mapNotNull null
+            if (pair.length() < 2) null else pair.optString(0) to pair.optString(1)
+        }
+    } ?: emptyList()
+
+fun parseRelease(json: JSONObject): Release = Release(
+    provider = json.optString("provider"),
+    filename = json.optString("filename"),
+    quality = json.nullableString("quality"),
+    codec = json.nullableString("codec"),
+    language = json.nullableString("language"),
+    sizeBytes = json.nullableLong("size_bytes"),
+    season = json.nullableInt("season"),
+    episode = json.nullableInt("episode"),
+    mirrors = json.optJSONArray("mirrors")?.objects()?.map { mirror ->
+        SourceMirror(
+            label = mirror.optString("label"),
+            resolverUrl = mirror.optString("resolver_url"),
+            headers = parseHeaders(mirror.optJSONArray("headers")),
+            directFile = mirror.optBoolean("direct_file", false),
+        )
+    } ?: emptyList(),
+    resourceId = json.nullableString("resource_id"),
+)
+
+fun parseSubtitle(json: JSONObject): SubtitleOption =
+    SubtitleOption(json.optString("name"), json.optString("url"))
+
+fun parsePlaybackSource(json: JSONObject): PlaybackSource = PlaybackSource(
+    provider = json.optString("provider"),
+    url = json.getString("url"),
+    headers = parseHeaders(json.optJSONArray("headers")),
+    subtitle = json.nullableString("subtitle"),
+    sourceLabel = json.optString("source_label", "Direct"),
+    maxHeight = json.nullableInt("max_height"),
+)
+
+fun parseRelay(json: JSONObject): RelayInfo = RelayInfo(
+    sessionId = json.getString("sessionId"),
+    url = json.getString("url"),
+    subtitleUrl = json.nullableString("subtitleUrl"),
+)
+
+private fun JSONObject.putNullable(key: String, value: Any?) {
+    put(key, value ?: JSONObject.NULL)
+}
+
+fun releaseToJson(release: Release): JSONObject = JSONObject().apply {
+    put("provider", release.provider)
+    put("filename", release.filename)
+    putNullable("quality", release.quality)
+    putNullable("codec", release.codec)
+    putNullable("language", release.language)
+    putNullable("size_bytes", release.sizeBytes)
+    putNullable("season", release.season)
+    putNullable("episode", release.episode)
+    put("resource_id", release.resourceId)
+    put("mirrors", JSONArray().apply {
+        release.mirrors.forEach { mirror ->
+            put(JSONObject().apply {
+                put("label", mirror.label)
+                put("resolver_url", mirror.resolverUrl)
+                put("direct_file", mirror.directFile)
+                put("headers", JSONArray().apply {
+                    mirror.headers.forEach { (name, value) -> put(JSONArray().put(name).put(value)) }
+                })
+            })
+        }
+    })
+}

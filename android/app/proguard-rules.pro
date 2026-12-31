@@ -1,0 +1,3 @@
+-keep class com.pdevlabs.moviebox.core.NativeBridge { *; }
+-keepclasseswithmembernames class * { native <methods>; }
+-dontwarn org.conscrypt.**
