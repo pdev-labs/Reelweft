@@ -62,6 +62,19 @@ jobs:
         working-directory: rust
         run: cargo clippy --workspace --all-targets
 
+      - name: Commit Rust lockfile on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          if [ -f rust/Cargo.lock ]; then
+            if ! git ls-files --error-unmatch rust/Cargo.lock >/dev/null 2>&1 || ! git diff --quiet -- rust/Cargo.lock; then
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git add rust/Cargo.lock
+              git commit -m "chore: update Rust lockfile [skip ci]"
+              git push
+            fi
+          fi
+
       - name: Install Android NDK
         id: ndk
         uses: nttld/setup-ndk@v1
