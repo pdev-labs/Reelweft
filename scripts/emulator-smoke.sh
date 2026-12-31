@@ -5,22 +5,99 @@ APK="${1:?APK path required}"
 OUT="${2:-emulator-artifacts}"
 PKG="com.pdevlabs.moviebox"
 ACTIVITY="$PKG/.MainActivity"
+UI="scripts/ui.py"
 mkdir -p "$OUT"
 
 adb install -r "$APK"
 adb logcat -c
 adb shell am start -W -n "$ACTIVITY"
 
+dump_ui() {
+  adb shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/window.xml "$OUT/$1.xml" >/dev/null 2>&1 || true
+}
+
 capture() {
   local name="$1"
   adb exec-out screencap -p > "$OUT/$name.png" || true
-  adb shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
-  adb pull /sdcard/window.xml "$OUT/$name.xml" >/dev/null 2>&1 || true
+  dump_ui "$name"
 }
 
-# Give the app time to finish its home request (or surface an error state).
+tap_ui() {
+  local xml="$1"
+  shift
+  local coords
+  if coords=$(python3 "$UI" "$xml" "$@" 2>/dev/null); then
+    # shellcheck disable=SC2086
+    adb shell input tap $coords
+    sleep 2
+    return 0
+  fi
+  return 1
+}
+
+wait_for_file_text() {
+  local prefix="$1" needle="$2" tries="${3:-12}"
+  local i
+  for ((i = 1; i <= tries; i++)); do
+    dump_ui "$prefix"
+    if python3 "$UI" "$OUT/$prefix.xml" --text "$needle" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+# 1. Home feed should load from the live MovieBox provider.
 sleep 20
 capture 01-home
+
+# 2. Search tab.
+tap_ui "$OUT/01-home.xml" --text "Search" --pick bottom || true
+sleep 2
+capture 02-search
+
+# 3. Type a query and submit with the IME action.
+if tap_ui "$OUT/02-search.xml" --class-name EditText --pick first; then
+  adb shell input text "Avatar"
+  sleep 1
+  adb shell input keyevent 66
+  for ((i = 1; i <= 12; i++)); do
+    sleep 3
+    dump_ui 03-search-results
+    if python3 "$UI" "$OUT/03-search-results.xml" --text "Avatar" --min-center-y 650 >/dev/null 2>&1 \
+      || python3 "$UI" "$OUT/03-search-results.xml" --text "Something got in the way" >/dev/null 2>&1 \
+      || python3 "$UI" "$OUT/03-search-results.xml" --text "No results" >/dev/null 2>&1; then
+      break
+    fi
+  done
+  capture 03-search-results
+
+  # 4. Open the top result.
+  if tap_ui "$OUT/03-search-results.xml" --desc-nonempty --exclude-desc "Search" --min-center-y 650 --max-center-y 2100 --pick top; then
+    sleep 4
+    capture 04-details
+    sleep 8
+    adb shell input swipe 540 1850 540 700 350 || true
+    sleep 2
+    capture 05-details-sources
+
+    # 5. Ask the engine to resolve the selected source.
+    if tap_ui "$OUT/05-details-sources.xml" --text "Play ·" --pick bottom || tap_ui "$OUT/04-details.xml" --text "Play" --pick last; then
+      if wait_for_file_text 06-ready "Ready to play" 15; then
+        capture 06-ready
+        tap_ui "$OUT/06-ready.xml" --text "Start playback" --pick last || true
+        sleep 20
+        capture 07-player
+        adb shell input swipe 540 1800 540 900 300 || true
+        sleep 3
+        capture 08-player-controls
+      fi
+    fi
+  fi
+fi
+
 adb shell dumpsys activity activities > "$OUT/activities.txt" 2>&1 || true
 adb logcat -d > "$OUT/logcat.txt" 2>&1 || true
 if ! adb shell pidof "$PKG" >/dev/null 2>&1; then
