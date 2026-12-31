@@ -1,6 +1,9 @@
 package com.pdevlabs.moviebox.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -31,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pdevlabs.moviebox.ui.screens.DetailsScreen
@@ -60,9 +64,26 @@ fun MovieBoxApp(viewModel: AppViewModel) {
     val isTv = (configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
     val useRail = isTv || configuration.screenWidthDp >= 840
     val tabScreen = screen is Screen.Home || screen is Screen.Search || screen is Screen.Settings
+    val context = LocalContext.current
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { snackbarHost.showSnackbar(it) }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.externalPlayback.collect { request ->
+            val playIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(Uri.parse(request.url), "video/*")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                putExtra("title", request.title)
+                putExtra("source_label", request.sourceLabel)
+            }
+            try {
+                context.startActivity(Intent.createChooser(playIntent, "Play with"))
+            } catch (_: ActivityNotFoundException) {
+                viewModel.emit("No app on this device can open the stream. Install VLC or another player.")
+            }
+        }
     }
 
     BackHandler(

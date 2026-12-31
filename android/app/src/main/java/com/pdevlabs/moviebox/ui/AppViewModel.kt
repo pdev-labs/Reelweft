@@ -11,6 +11,7 @@ import com.pdevlabs.moviebox.data.NativeMovieBoxRepository
 import com.pdevlabs.moviebox.data.PlaybackSource
 import com.pdevlabs.moviebox.data.Release
 import com.pdevlabs.moviebox.data.SubtitleOption
+import com.pdevlabs.moviebox.player.ExternalPlaybackService
 import com.pdevlabs.moviebox.update.UpdateInfo
 import com.pdevlabs.moviebox.update.UpdateManager
 import kotlinx.coroutines.CoroutineScope
@@ -74,6 +75,12 @@ data class PendingPlayback(
     val selectedCaption: Int = -1,
 )
 
+data class ExternalPlaybackRequest(
+    val title: String,
+    val url: String,
+    val sourceLabel: String,
+)
+
 data class UpdateUi(
     val info: UpdateInfo? = null,
     val checking: Boolean = false,
@@ -99,6 +106,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val events = _events.asSharedFlow()
+
+    private val _externalPlayback = MutableSharedFlow<ExternalPlaybackRequest>(extraBufferCapacity = 2)
+    val externalPlayback = _externalPlayback.asSharedFlow()
 
     private var currentRelaySession: String? = null
     private var searchJob: kotlinx.coroutines.Job? = null
@@ -294,6 +304,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val caption = pending.captions.getOrNull(pending.selectedCaption)
                 previousRelay()?.let { repository.stopRelay(it) }
+                ExternalPlaybackService.stop(getApplication())
                 val relay = repository.startRelay(pending.source, caption?.url)
                 currentRelaySession = relay.sessionId
                 screen.value = Screen.Player(
@@ -307,6 +318,35 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     ),
                 )
             } catch (e: Exception) {
+                emit(friendly(e))
+            }
+        }
+    }
+
+    /**
+     * Starts the relay, protects it with a foreground service, then hands its
+     * loopback URL to the system chooser. Progress cannot be tracked reliably
+     * once an external player owns playback.
+     */
+    fun openInExternalPlayer() {
+        val pending = pendingPlayback.value ?: return
+        pendingPlayback.value = null
+        viewModelScope.launch {
+            try {
+                previousRelay()?.let { repository.stopRelay(it) }
+                ExternalPlaybackService.stop(getApplication())
+                val relay = repository.startRelay(pending.source, null)
+                currentRelaySession = relay.sessionId
+                ExternalPlaybackService.start(getApplication(), relay.sessionId, pending.title)
+                _externalPlayback.emit(
+                    ExternalPlaybackRequest(
+                        title = pending.title,
+                        url = relay.url,
+                        sourceLabel = pending.source.sourceLabel,
+                    ),
+                )
+            } catch (e: Exception) {
+                ExternalPlaybackService.stop(getApplication())
                 emit(friendly(e))
             }
         }

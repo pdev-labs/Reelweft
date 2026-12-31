@@ -368,8 +368,13 @@ private fun PendingPlaybackDialog(pending: PendingPlayback, viewModel: AppViewMo
             }
         },
         confirmButton = {
-            TextButton(onClick = viewModel::confirmPlayback) {
-                Text("Start playback", color = Amber, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = viewModel::openInExternalPlayer) {
+                    Text("Another app", color = Muted, fontWeight = FontWeight.SemiBold)
+                }
+                TextButton(onClick = viewModel::confirmPlayback) {
+                    Text("Start playback", color = Amber, fontWeight = FontWeight.Bold)
+                }
             }
         },
         dismissButton = {
