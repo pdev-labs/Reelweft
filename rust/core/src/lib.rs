@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Headless engine extracted from MovieBox-Tui (MIT OR Apache-2.0).
+//! Headless Reelweft engine. Core modules originate from MovieBox-Tui (MIT OR Apache-2.0).
 
 pub mod cache;
 pub mod config;

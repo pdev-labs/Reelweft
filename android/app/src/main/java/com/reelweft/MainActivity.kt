@@ -1,4 +1,4 @@
-package com.pdevlabs.moviebox
+package com.reelweft
 
 import android.graphics.Color
 import android.os.Bundle
@@ -7,9 +7,9 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import com.pdevlabs.moviebox.ui.AppViewModel
-import com.pdevlabs.moviebox.ui.MovieBoxApp
-import com.pdevlabs.moviebox.ui.theme.MovieBoxTheme
+import com.reelweft.ui.AppViewModel
+import com.reelweft.ui.ReelweftApp
+import com.reelweft.ui.theme.ReelweftTheme
 
 class MainActivity : ComponentActivity() {
     private val viewModel: AppViewModel by viewModels()
@@ -21,8 +21,8 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         setContent {
-            MovieBoxTheme {
-                MovieBoxApp(viewModel)
+            ReelweftTheme {
+                ReelweftApp(viewModel)
             }
         }
     }

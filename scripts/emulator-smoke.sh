@@ -3,7 +3,7 @@ set -euo pipefail
 
 APK="${1:?APK path required}"
 OUT="${2:-emulator-artifacts}"
-PKG="com.pdevlabs.moviebox"
+PKG="com.reelweft"
 ACTIVITY="$PKG/.MainActivity"
 UI="scripts/ui.py"
 mkdir -p "$OUT"
@@ -101,7 +101,7 @@ fi
 adb shell dumpsys activity activities > "$OUT/activities.txt" 2>&1 || true
 adb logcat -d > "$OUT/logcat.txt" 2>&1 || true
 if ! adb shell pidof "$PKG" >/dev/null 2>&1; then
-  echo "MovieBox process is not running after launch" >&2
+  echo "Reelweft process is not running after launch" >&2
   exit 1
 fi
 echo "Emulator smoke capture completed."

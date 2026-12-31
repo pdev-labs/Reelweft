@@ -1,3 +1,3 @@
--keep class com.pdevlabs.moviebox.core.NativeBridge { *; }
+-keep class com.reelweft.core.NativeBridge { *; }
 -keepclasseswithmembernames class * { native <methods>; }
 -dontwarn org.conscrypt.**

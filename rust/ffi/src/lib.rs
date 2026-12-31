@@ -11,12 +11,12 @@ use std::sync::{Mutex, OnceLock};
 use jni::JNIEnv;
 use jni::objects::{JClass, JString};
 use jni::sys::jstring;
-use moviebox_core::config;
-use moviebox_core::providers::models::{
+use reelweft_core::config;
+use reelweft_core::providers::models::{
     MediaDetails, PlaybackSource, ProviderError, ProviderKind, Release, ResolutionIntent,
 };
-use moviebox_core::proxy::RelaySession;
-use moviebox_core::service::MovieBoxService;
+use reelweft_core::proxy::RelaySession;
+use reelweft_core::service::MovieBoxService;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -177,7 +177,7 @@ async fn resolve_source(release: Release, download: bool) -> Result<PlaybackSour
 async fn handle_call_blocking(method: String, args: String) -> String {
     let result: Result<Value, String> = match method.as_str() {
         "health" => Ok(json!({
-            "engine": "moviebox-core",
+            "engine": "reelweft-core",
             "version": env!("CARGO_PKG_VERSION"),
         })),
         "home" => match parse_args::<HomeArgs>(&args) {
@@ -255,7 +255,7 @@ async fn handle_call_blocking(method: String, args: String) -> String {
         },
         "startRelay" => match parse_args::<RelayArgs>(&args) {
             Ok(a) => {
-                let result = moviebox_core::proxy::start_relay(
+                let result = reelweft_core::proxy::start_relay(
                     &a.url,
                     a.headers,
                     a.subtitle_url,
@@ -334,7 +334,7 @@ fn init_logging() {
         let _ = android_logger::init_once(
             android_logger::Config::default()
                 .with_max_level(log::LevelFilter::Info)
-                .with_tag("MovieBoxCore"),
+                .with_tag("ReelweftCore"),
         );
     }
 }
@@ -353,7 +353,7 @@ fn to_jstring(env: &mut JNIEnv, value: String) -> jstring {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_pdevlabs_moviebox_core_NativeBridge_nativeInit(
+pub extern "system" fn Java_com_reelweft_core_NativeBridge_nativeInit(
     mut env: JNIEnv,
     _class: JClass,
     config_dir: JString,
@@ -376,7 +376,7 @@ pub extern "system" fn Java_com_pdevlabs_moviebox_core_NativeBridge_nativeInit(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_pdevlabs_moviebox_core_NativeBridge_nativeCall(
+pub extern "system" fn Java_com_reelweft_core_NativeBridge_nativeCall(
     mut env: JNIEnv,
     _class: JClass,
     method: JString,
@@ -412,6 +412,6 @@ mod tests {
     fn health_reports_engine() {
         let response: Value = serde_json::from_str(&call("health", "{}")).unwrap();
         assert_eq!(response["ok"], true);
-        assert_eq!(response["data"]["engine"], "moviebox-core");
+        assert_eq!(response["data"]["engine"], "reelweft-core");
     }
 }

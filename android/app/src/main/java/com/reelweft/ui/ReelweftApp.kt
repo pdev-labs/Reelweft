@@ -1,4 +1,4 @@
-package com.pdevlabs.moviebox.ui
+package com.reelweft.ui
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -37,15 +37,15 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.pdevlabs.moviebox.ui.screens.DetailsScreen
-import com.pdevlabs.moviebox.ui.screens.HomeScreen
-import com.pdevlabs.moviebox.ui.screens.PlayerScreen
-import com.pdevlabs.moviebox.ui.screens.SearchScreen
-import com.pdevlabs.moviebox.ui.screens.SettingsScreen
-import com.pdevlabs.moviebox.ui.theme.Amber
-import com.pdevlabs.moviebox.ui.theme.Ink
-import com.pdevlabs.moviebox.ui.theme.InkRaised
-import com.pdevlabs.moviebox.ui.theme.Muted
+import com.reelweft.ui.screens.DetailsScreen
+import com.reelweft.ui.screens.HomeScreen
+import com.reelweft.ui.screens.PlayerScreen
+import com.reelweft.ui.screens.SearchScreen
+import com.reelweft.ui.screens.SettingsScreen
+import com.reelweft.ui.theme.Amber
+import com.reelweft.ui.theme.Ink
+import com.reelweft.ui.theme.InkRaised
+import com.reelweft.ui.theme.Muted
 
 private data class NavDestination(val tab: HomeTab, val label: String, val icon: ImageVector)
 
@@ -56,7 +56,7 @@ private val destinations = listOf(
 )
 
 @Composable
-fun MovieBoxApp(viewModel: AppViewModel) {
+fun ReelweftApp(viewModel: AppViewModel) {
     val screen by viewModel.screen.collectAsStateWithLifecycle()
     val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
     val snackbarHost = remember { SnackbarHostState() }

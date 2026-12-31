@@ -1,4 +1,4 @@
-package com.pdevlabs.moviebox.ui.components
+package com.reelweft.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,11 +37,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import com.pdevlabs.moviebox.data.CatalogItem
-import com.pdevlabs.moviebox.ui.theme.Amber
-import com.pdevlabs.moviebox.ui.theme.InkCard
-import com.pdevlabs.moviebox.ui.theme.Mist
-import com.pdevlabs.moviebox.ui.theme.Muted
+import com.reelweft.data.CatalogItem
+import com.reelweft.ui.theme.Amber
+import com.reelweft.ui.theme.InkCard
+import com.reelweft.ui.theme.Mist
+import com.reelweft.ui.theme.Muted
 
 @Composable
 fun LoadingState(modifier: Modifier = Modifier, label: String = "Loading…") {

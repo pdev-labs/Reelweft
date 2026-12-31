@@ -1,4 +1,4 @@
-package com.pdevlabs.moviebox.ui.screens
+package com.reelweft.ui.screens
 
 import android.app.Activity
 import android.content.Context
@@ -50,7 +50,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import com.pdevlabs.moviebox.ui.PlayerRequest
+import com.reelweft.ui.PlayerRequest
 
 @Composable
 fun PlayerScreen(request: PlayerRequest, onBack: () -> Unit) {

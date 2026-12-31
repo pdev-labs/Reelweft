@@ -1,4 +1,4 @@
-package com.pdevlabs.moviebox.update
+package com.reelweft.update
 
 import android.content.Context
 import android.content.Intent
@@ -8,7 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
-import com.pdevlabs.moviebox.BuildConfig
+import com.reelweft.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -40,7 +40,7 @@ class UpdateManager(private val context: Context) {
             readTimeout = 30_000
             instanceFollowRedirects = true
             setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("User-Agent", "MovieBox-GUI/${BuildConfig.VERSION_NAME}")
+            setRequestProperty("User-Agent", "Reelweft/${BuildConfig.VERSION_NAME}")
             setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
         }
 
@@ -115,8 +115,8 @@ class UpdateManager(private val context: Context) {
     suspend fun download(info: UpdateInfo, onProgress: (Float) -> Unit): File =
         withContext(Dispatchers.IO) {
             val dir = File(app.cacheDir, "updates").apply { mkdirs() }
-            val partial = File(dir, "moviebox-update.apk.part")
-            val target = File(dir, "moviebox-update.apk")
+            val partial = File(dir, "reelweft-update.apk.part")
+            val target = File(dir, "reelweft-update.apk")
             partial.delete()
             target.delete()
 
@@ -201,7 +201,7 @@ class UpdateManager(private val context: Context) {
     }
 
     fun downloadedApk(): File? =
-        File(app.cacheDir, "updates/moviebox-update.apk").takeIf { it.isFile }
+        File(app.cacheDir, "updates/reelweft-update.apk").takeIf { it.isFile }
 
     fun canInstallPackages(): Boolean = app.packageManager.canRequestPackageInstalls()
 

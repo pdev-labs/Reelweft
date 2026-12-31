@@ -55,7 +55,7 @@ impl Default for Config {
     }
 }
 
-pub const APP_NAME: &str = "moviebox-gui";
+pub const APP_NAME: &str = "reelweft";
 
 #[derive(Debug, Clone)]
 pub struct MobilePaths {

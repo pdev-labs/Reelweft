@@ -1,6 +1,6 @@
 # Notices
 
-MovieBox-GUI is licensed under GPL-3.0-only (see `LICENSE`).
+Reelweft is licensed under GPL-3.0-only (see `LICENSE`).
 
 Portions of `rust/core` are derived from MovieBox-Tui
 (https://github.com/mesamirh/MovieBox-Tui), Copyright the MovieBox-Tui
@@ -8,7 +8,7 @@ contributors, licensed under MIT OR Apache-2.0. Copies of those licenses are in
 `licenses/LICENSE-MIT` and `licenses/LICENSE-APACHE`.
 
 The Android UI, JNI bridge, update client and GPLv3 modifications are Copyright
-the MovieBox-GUI contributors.
+the Reelweft contributors.
 
 ## Key third-party components
 

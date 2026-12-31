@@ -1,4 +1,4 @@
-package com.pdevlabs.moviebox.player
+package com.reelweft.player
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -13,9 +13,9 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import com.pdevlabs.moviebox.MainActivity
-import com.pdevlabs.moviebox.R
-import com.pdevlabs.moviebox.core.NativeBridge
+import com.reelweft.MainActivity
+import com.reelweft.R
+import com.reelweft.core.NativeBridge
 
 /**
  * Keeps the app process and its native loopback relay alive while an external
@@ -121,8 +121,8 @@ class ExternalPlaybackService : Service() {
     }
 
     companion object {
-        const val ACTION_START = "com.pdevlabs.moviebox.action.START_EXTERNAL_RELAY"
-        const val ACTION_STOP = "com.pdevlabs.moviebox.action.STOP_EXTERNAL_RELAY"
+        const val ACTION_START = "com.reelweft.action.START_EXTERNAL_RELAY"
+        const val ACTION_STOP = "com.reelweft.action.STOP_EXTERNAL_RELAY"
         const val EXTRA_SESSION_ID = "session_id"
         const val EXTRA_TITLE = "title"
         private const val CHANNEL_ID = "external_playback_relay"

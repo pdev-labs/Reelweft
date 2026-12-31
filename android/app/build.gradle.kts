@@ -12,16 +12,16 @@ val buildProps = Properties().apply {
 }
 
 android {
-    namespace = "com.pdevlabs.moviebox"
+    namespace = "com.reelweft"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.pdevlabs.moviebox"
+        applicationId = "com.reelweft"
         minSdk = 26
         targetSdk = 35
         versionCode = (buildProps.getProperty("versionCode") ?: "1").toInt()
         versionName = buildProps.getProperty("versionName") ?: "0.1.0-dev.local"
-        buildConfigField("String", "UPDATE_REPO", "\"pdev-labs/MovieBox-GUI\"")
+        buildConfigField("String", "UPDATE_REPO", "\"pdev-labs/Reelweft\"")
         buildConfigField("String", "UPDATE_CHANNEL", "\"dev\"")
         buildConfigField("String", "GIT_SHA", "\"${buildProps.getProperty("gitSha") ?: "unknown"}\"")
         ndk {

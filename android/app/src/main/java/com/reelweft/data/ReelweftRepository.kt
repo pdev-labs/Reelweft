@@ -1,13 +1,13 @@
-package com.pdevlabs.moviebox.data
+package com.reelweft.data
 
 import android.content.Context
-import com.pdevlabs.moviebox.core.NativeBridge
+import com.reelweft.core.NativeBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-interface MovieBoxRepository {
+interface ReelweftRepository {
     suspend fun home(tabId: String = "2", page: Int = 1): List<CatalogItem>
     suspend fun search(provider: String, query: String, page: Int = 1): List<CatalogItem>
     suspend fun suggest(query: String): List<String>
@@ -25,7 +25,7 @@ interface MovieBoxRepository {
     suspend fun stopRelay(sessionId: String? = null)
 }
 
-class NativeMovieBoxRepository(context: Context) : MovieBoxRepository {
+class NativeReelweftRepository(context: Context) : ReelweftRepository {
     private val appContext = context.applicationContext
 
     private suspend fun call(method: String, args: JSONObject = JSONObject()): JSONObject =

@@ -1,19 +1,19 @@
-package com.pdevlabs.moviebox.ui
+package com.reelweft.ui
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.pdevlabs.moviebox.BuildConfig
-import com.pdevlabs.moviebox.data.CatalogItem
-import com.pdevlabs.moviebox.data.MediaDetails
-import com.pdevlabs.moviebox.data.MovieBoxRepository
-import com.pdevlabs.moviebox.data.NativeMovieBoxRepository
-import com.pdevlabs.moviebox.data.PlaybackSource
-import com.pdevlabs.moviebox.data.Release
-import com.pdevlabs.moviebox.data.SubtitleOption
-import com.pdevlabs.moviebox.player.ExternalPlaybackService
-import com.pdevlabs.moviebox.update.UpdateInfo
-import com.pdevlabs.moviebox.update.UpdateManager
+import com.reelweft.BuildConfig
+import com.reelweft.data.CatalogItem
+import com.reelweft.data.MediaDetails
+import com.reelweft.data.ReelweftRepository
+import com.reelweft.data.NativeReelweftRepository
+import com.reelweft.data.PlaybackSource
+import com.reelweft.data.Release
+import com.reelweft.data.SubtitleOption
+import com.reelweft.player.ExternalPlaybackService
+import com.reelweft.update.UpdateInfo
+import com.reelweft.update.UpdateManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -91,7 +91,7 @@ data class UpdateUi(
 )
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
-    private val repository: MovieBoxRepository = NativeMovieBoxRepository(application)
+    private val repository: ReelweftRepository = NativeReelweftRepository(application)
     private val updates = UpdateManager(application)
 
     val screen = MutableStateFlow<Screen>(Screen.Home)
@@ -422,7 +422,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private fun installDownloaded(apk: File) {
         if (!updates.canInstallPackages()) {
             updateUi.value = updateUi.value.copy(
-                message = "Allow “Install unknown apps” for MovieBox, then tap Install again.",
+                message = "Allow “Install unknown apps” for Reelweft, then tap Install again.",
             )
             updates.openInstallPermissionSettings()
             return

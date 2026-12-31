@@ -1,4 +1,4 @@
-package com.pdevlabs.moviebox.ui.screens
+package com.reelweft.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -34,16 +34,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.pdevlabs.moviebox.ui.AppViewModel
-import com.pdevlabs.moviebox.ui.components.EmptyState
-import com.pdevlabs.moviebox.ui.components.ErrorState
-import com.pdevlabs.moviebox.ui.components.LoadingState
-import com.pdevlabs.moviebox.ui.components.PosterCard
-import com.pdevlabs.moviebox.ui.theme.Amber
-import com.pdevlabs.moviebox.ui.theme.InkCard
-import com.pdevlabs.moviebox.ui.theme.Mist
-import com.pdevlabs.moviebox.ui.theme.Muted
-import com.pdevlabs.moviebox.ui.theme.OutlineSoft
+import com.reelweft.ui.AppViewModel
+import com.reelweft.ui.components.EmptyState
+import com.reelweft.ui.components.ErrorState
+import com.reelweft.ui.components.LoadingState
+import com.reelweft.ui.components.PosterCard
+import com.reelweft.ui.theme.Amber
+import com.reelweft.ui.theme.InkCard
+import com.reelweft.ui.theme.Mist
+import com.reelweft.ui.theme.Muted
+import com.reelweft.ui.theme.OutlineSoft
 
 private val providers = listOf(
     "moviebox" to "MovieBox",

@@ -1,4 +1,4 @@
-package com.pdevlabs.moviebox.data
+package com.reelweft.data
 
 import org.json.JSONArray
 import org.json.JSONObject

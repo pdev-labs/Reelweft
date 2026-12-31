@@ -1,4 +1,4 @@
-package com.pdevlabs.moviebox.ui.screens
+package com.reelweft.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -54,21 +54,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
-import com.pdevlabs.moviebox.data.Episode
-import com.pdevlabs.moviebox.data.MediaDetails
-import com.pdevlabs.moviebox.data.Release
-import com.pdevlabs.moviebox.ui.AppViewModel
-import com.pdevlabs.moviebox.ui.DetailsUi
-import com.pdevlabs.moviebox.ui.PendingPlayback
-import com.pdevlabs.moviebox.ui.components.ErrorState
-import com.pdevlabs.moviebox.ui.components.LoadingState
-import com.pdevlabs.moviebox.ui.components.formatBytes
-import com.pdevlabs.moviebox.ui.theme.Amber
-import com.pdevlabs.moviebox.ui.theme.InkCard
-import com.pdevlabs.moviebox.ui.theme.InkRaised
-import com.pdevlabs.moviebox.ui.theme.Mist
-import com.pdevlabs.moviebox.ui.theme.Muted
-import com.pdevlabs.moviebox.ui.theme.OutlineSoft
+import com.reelweft.data.Episode
+import com.reelweft.data.MediaDetails
+import com.reelweft.data.Release
+import com.reelweft.ui.AppViewModel
+import com.reelweft.ui.DetailsUi
+import com.reelweft.ui.PendingPlayback
+import com.reelweft.ui.components.ErrorState
+import com.reelweft.ui.components.LoadingState
+import com.reelweft.ui.components.formatBytes
+import com.reelweft.ui.theme.Amber
+import com.reelweft.ui.theme.InkCard
+import com.reelweft.ui.theme.InkRaised
+import com.reelweft.ui.theme.Mist
+import com.reelweft.ui.theme.Muted
+import com.reelweft.ui.theme.OutlineSoft
 
 @Composable
 fun DetailsScreen(viewModel: AppViewModel) {

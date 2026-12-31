@@ -1,4 +1,4 @@
-package com.pdevlabs.moviebox.ui.screens
+package com.reelweft.ui.screens
 
 import android.content.Intent
 import android.net.Uri
@@ -38,15 +38,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.pdevlabs.moviebox.BuildConfig
-import com.pdevlabs.moviebox.ui.AppViewModel
-import com.pdevlabs.moviebox.ui.UpdateUi
-import com.pdevlabs.moviebox.ui.components.formatBytes
-import com.pdevlabs.moviebox.ui.theme.Amber
-import com.pdevlabs.moviebox.ui.theme.InkCard
-import com.pdevlabs.moviebox.ui.theme.Mist
-import com.pdevlabs.moviebox.ui.theme.Muted
-import com.pdevlabs.moviebox.ui.theme.OutlineSoft
+import com.reelweft.BuildConfig
+import com.reelweft.ui.AppViewModel
+import com.reelweft.ui.UpdateUi
+import com.reelweft.ui.components.formatBytes
+import com.reelweft.ui.theme.Amber
+import com.reelweft.ui.theme.InkCard
+import com.reelweft.ui.theme.Mist
+import com.reelweft.ui.theme.Muted
+import com.reelweft.ui.theme.OutlineSoft
 
 @Composable
 fun SettingsScreen(viewModel: AppViewModel) {
@@ -75,12 +75,12 @@ fun SettingsScreen(viewModel: AppViewModel) {
                     .border(1.dp, OutlineSoft, RoundedCornerShape(18.dp))
                     .padding(18.dp),
             ) {
-                Text("About MovieBox", color = Mist, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("About Reelweft", color = Mist, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
                 InfoRow("Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                 InfoRow("Commit", BuildConfig.GIT_SHA.take(12))
                 InfoRow("Licence", "GPL-3.0-only")
-                InfoRow("Engine", "moviebox-core (Rust)")
+                InfoRow("Engine", "reelweft-core (Rust)")
                 Spacer(Modifier.height(10.dp))
                 Text(
                     "A free software Android client for finding and streaming media from public providers. This app hosts no media and collects no telemetry.",
@@ -91,7 +91,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
                 Row(
                     Modifier.clickable {
                         context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/pdev-labs/MovieBox-GUI")),
+                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/pdev-labs/Reelweft")),
                         )
                     },
                     verticalAlignment = Alignment.CenterVertically,

@@ -1,4 +1,4 @@
-package com.pdevlabs.moviebox.core
+package com.reelweft.core
 
 import android.content.Context
 import org.json.JSONObject
@@ -8,7 +8,7 @@ class BridgeException(message: String) : Exception(message)
 
 /**
  * The only door into the Rust engine. Calls are synchronous and must be made from
- * Dispatchers.IO; [MovieBoxRepository] provides the suspend wrappers.
+ * Dispatchers.IO; [ReelweftRepository] provides the suspend wrappers.
  */
 object NativeBridge {
     @Volatile
@@ -22,13 +22,13 @@ object NativeBridge {
     @Synchronized
     fun ensureInitialized(context: Context) {
         if (initialized) return
-        System.loadLibrary("moviebox_ffi")
+        System.loadLibrary("reelweft_ffi")
         val root = context.filesDir
         val result = JSONObject(
             nativeInit(
                 File(root, "config").absolutePath,
                 File(root, "data").absolutePath,
-                File(context.cacheDir, "moviebox-core").absolutePath,
+                File(context.cacheDir, "reelweft-core").absolutePath,
             ),
         )
         if (!result.optBoolean("ok", false)) {

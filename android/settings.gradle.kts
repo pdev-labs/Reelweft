@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "MovieBox"
+rootProject.name = "Reelweft"
 include(":app")

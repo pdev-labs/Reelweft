@@ -1,4 +1,4 @@
-package com.pdevlabs.moviebox.ui.theme
+package com.reelweft.ui.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -35,7 +35,7 @@ private val MovieBoxColors = darkColorScheme(
 )
 
 @Composable
-fun MovieBoxTheme(content: @Composable () -> Unit) {
+fun ReelweftTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = MovieBoxColors,
         content = content,

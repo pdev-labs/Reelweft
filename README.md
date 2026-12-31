@@ -1,55 +1,61 @@
-# MovieBox-GUI
+# Reelweft
 
-An Android application for browsing, streaming and (in later milestones) downloading media from the providers supported by the Rust engine. The UI is native Kotlin and Jetpack Compose; provider logic, caching and the loopback relay are Rust.
+**Every story, woven in.**
 
-This repository is the Android successor to [MovieBox-Tui](https://github.com/mesamirh/MovieBox-Tui). It is licensed under **GPL-3.0-only**.
+Reelweft is a native Android app for browsing, streaming and downloading media from multiple providers, with an embedded player, VLC handoff, an offline MP4 library and a Material You interface. The UI is Kotlin and Jetpack Compose; provider logic, caching, downloads and the loopback relay are Rust.
+
+Reelweft is the GPLv3 Android successor to [MovieBox-Tui](https://github.com/mesamirh/MovieBox-Tui).
 
 ## Project status
 
-Under active development. The first milestone is a CI-signed development build with search, details and an embedded Media3 player. Downloads, live TV, addons, external-player handoff and TV-specific polish follow in later milestones.
+Under active development. The current milestone is a CI-signed development build with provider browsing, search, details, embedded Media3 playback, external-player handoff and GitHub-based updates. Offline downloads and the full Material You redesign are the next milestones.
 
+- **App ID:** `com.reelweft`
 - **Phone and tablet UI:** Compose Material 3, adaptive rail on large screens.
-- **Android TV:** same app, leanback launcher entry, remote-friendly focus and D-pad navigation.
-- **Playback:** Media3/ExoPlayer inside the app, with side-loaded subtitles. Signed URLs and DASH rewrites go through an in-process loopback relay; no child process is spawned.
-- **Updates:** development builds are published as GitHub prereleases. The app checks for them in Settings and can download and hand a verified APK to Android's package installer.
-- **Privacy:** no telemetry. The only automatic GitHub request is the update check (at most once per launch).
+- **Android TV:** same APK, leanback launcher entry, remote-friendly focus and D-pad navigation.
+- **Playback:** Media3/ExoPlayer with side-loaded subtitles. Signed URLs and DASH rewrites go through an in-process loopback relay; no child process is spawned.
+- **VLC and external players:** the playback sheet's **Another app** action starts a foreground relay service and hands a local stream URL to Android's app chooser.
+- **Updates:** development builds are published as GitHub prereleases. The app checks for them in Settings, downloads the right APK, verifies its checksum and signing certificate, and hands it to Android's package installer.
+- **Privacy:** no telemetry. The GitHub update check is the only automatic external request made by the app itself.
 
 ## Repository layout
 
 ```text
-rust/core/     Shared headless engine (providers, cache, relay, history, ...)
-rust/ffi/      Small JSON-over-JNI bridge used by Android
+rust/core/     Shared headless engine (providers, cache, relay, downloads, ...)
+rust/ffi/      Small JSON-over-JNI bridge used by Android (libreelweft_ffi.so)
 android/       Kotlin + Compose Android app
 licenses/      Upstream MIT and Apache-2.0 license texts
-.github/       CI, signing, publishing and (later) emulator workflows
+.github/       CI, signing, publishing and emulator workflows
 ```
 
 ## Building
 
-**All compilation, tests and packaging run in GitHub Actions.** This is deliberate: contributors do not need a local Rust/Android toolchain, and release artifacts are reproducible from CI.
+**All compilation, tests and packaging run in GitHub Actions.** Contributors do not need a local Rust or Android toolchain, and release artifacts are built reproducibly in CI.
 
 - Pull requests: Rust tests, Android unit tests, debug APK artifact.
-- Pushes to `main`: signed development APK published as a `dev-<run>` prerelease with `update-dev.json`.
+- Pushes to `main`: a signed development APK is built, exercised on an Android emulator, and published as a `dev-<run>` prerelease with `update-dev.json`.
 - Signing keys live only in encrypted GitHub Actions secrets and are never exposed to pull requests.
 
 Workflow definition: [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
-## Development updates
+## Development builds and updates
 
-Each successful `main` build gets a monotonically increasing `versionCode` derived from the UTC time in minutes. Releases are tagged `dev-<run>` and are immutable. The app reads the `update-dev.json` asset from GitHub Releases, compares `versionCode`, downloads the APK, verifies:
+Download the latest APK from [GitHub Releases](https://github.com/pdev-labs/Reelweft/releases). Each `dev-<run>` release contains `reelweft-dev.apk` and `update-dev.json`.
 
-1. package name,
-2. file size and SHA-256 from the manifest,
-3. signing certificate against the installed app.
+Each successful `main` build gets a monotonically increasing `versionCode` derived from UTC time in minutes. The app:
 
-Android always asks the user to confirm installation. Normal apps cannot silently self-update. Development and eventual stable builds use the same application ID and signing key so one installs over the other.
+1. Compares its `versionCode` with the newest development build.
+2. Downloads the APK and verifies package name, size, SHA-256, and signing certificate against the manifest and the installed app.
+3. Opens Android's package installer for confirmation.
+
+Android does not allow normal apps to install updates silently. Development and eventual stable builds share the same signing key and application ID, so each installs over the previous Reelweft build.
 
 ## Licensing
 
-MovieBox-GUI is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 3.
+Reelweft is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 3.
 
 The engine in `rust/core` and portions of the Android port derive from MovieBox-Tui, dual-licensed MIT OR Apache-2.0. Those license texts are retained in [`licenses/`](licenses/). Third-party dependencies remain under their respective licenses.
 
 ## Disclaimer
 
-MovieBox-GUI hosts and stores no media. It only resolves and plays streams provided by third parties. Users are responsible for complying with the laws and regulations that apply to them.
+Reelweft hosts and stores no media. It only resolves and plays streams provided by third parties. Users are responsible for complying with the laws and regulations that apply to them.

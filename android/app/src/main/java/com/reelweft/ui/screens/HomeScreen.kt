@@ -1,4 +1,4 @@
-package com.pdevlabs.moviebox.ui.screens
+package com.reelweft.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,17 +44,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
-import com.pdevlabs.moviebox.data.CatalogItem
-import com.pdevlabs.moviebox.ui.AppViewModel
-import com.pdevlabs.moviebox.ui.HomeTab
-import com.pdevlabs.moviebox.ui.components.ErrorState
-import com.pdevlabs.moviebox.ui.components.LoadingState
-import com.pdevlabs.moviebox.ui.components.PosterCard
-import com.pdevlabs.moviebox.ui.theme.Amber
-import com.pdevlabs.moviebox.ui.theme.InkCard
-import com.pdevlabs.moviebox.ui.theme.Mist
-import com.pdevlabs.moviebox.ui.theme.Muted
-import com.pdevlabs.moviebox.ui.theme.OutlineSoft
+import com.reelweft.data.CatalogItem
+import com.reelweft.ui.AppViewModel
+import com.reelweft.ui.HomeTab
+import com.reelweft.ui.components.ErrorState
+import com.reelweft.ui.components.LoadingState
+import com.reelweft.ui.components.PosterCard
+import com.reelweft.ui.theme.Amber
+import com.reelweft.ui.theme.InkCard
+import com.reelweft.ui.theme.Mist
+import com.reelweft.ui.theme.Muted
+import com.reelweft.ui.theme.OutlineSoft
 
 @Composable
 fun HomeScreen(viewModel: AppViewModel) {
@@ -70,7 +70,7 @@ fun HomeScreen(viewModel: AppViewModel) {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "MovieBox",
+                        "Reelweft",
                         color = Mist,
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.ExtraBold,
@@ -86,7 +86,7 @@ fun HomeScreen(viewModel: AppViewModel) {
                     }
                 }
                 Spacer(Modifier.height(4.dp))
-                Text("Find something worth watching.", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                Text("Every story, woven in.", color = Muted, style = MaterialTheme.typography.bodyMedium)
             }
         }
 
