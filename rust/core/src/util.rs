@@ -16,7 +16,9 @@ pub fn is_dash_url(url: &str) -> bool {
 pub fn sanitize_language_label(name: &str) -> String {
     let cleaned: String = name
         .chars()
-        .filter(|c| !matches!(*c as u32, 0x064B..=0x065F | 0x0670 | 0x06D6..=0x06E3 | 0x06E5..=0x06ED))
+        .filter(
+            |c| !matches!(*c as u32, 0x064B..=0x065F | 0x0670 | 0x06D6..=0x06E3 | 0x06E5..=0x06ED),
+        )
         .collect();
 
     match cleaned.trim() {
@@ -90,7 +92,10 @@ pub fn parse_duration_seconds(d: &str) -> Option<u64> {
             let h: u64 = parts[0].trim().parse().ok()?;
             let m: u64 = parts[1].trim().parse().ok()?;
             let s: u64 = parts[2].trim().parse().ok()?;
-            return h.checked_mul(3600)?.checked_add(m.checked_mul(60)?)?.checked_add(s);
+            return h
+                .checked_mul(3600)?
+                .checked_add(m.checked_mul(60)?)?
+                .checked_add(s);
         }
     }
     let mut total = 0u64;
@@ -125,5 +130,9 @@ pub fn parse_duration_seconds(d: &str) -> Option<u64> {
             found_any = true;
         }
     }
-    if found_any && total > 0 { Some(total) } else { None }
+    if found_any && total > 0 {
+        Some(total)
+    } else {
+        None
+    }
 }

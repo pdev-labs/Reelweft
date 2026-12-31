@@ -68,12 +68,20 @@ static MOBILE_PATHS: OnceLock<MobilePaths> = OnceLock::new();
 
 /// Configure storage roots before any other core function is called.
 /// Android passes its app-private directories here; desktop tests keep using dirs/env.
-pub fn configure_mobile_paths(config: PathBuf, data: PathBuf, cache: PathBuf) -> Result<(), String> {
+pub fn configure_mobile_paths(
+    config: PathBuf,
+    data: PathBuf,
+    cache: PathBuf,
+) -> Result<(), String> {
     for dir in [&config, &data, &cache] {
         std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
     }
     MOBILE_PATHS
-        .set(MobilePaths { config, data, cache })
+        .set(MobilePaths {
+            config,
+            data,
+            cache,
+        })
         .map_err(|_| "mobile paths already configured".to_string())
 }
 

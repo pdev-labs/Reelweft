@@ -12,10 +12,10 @@ use jni::JNIEnv;
 use jni::objects::{JClass, JString};
 use jni::sys::jstring;
 use moviebox_core::config;
-use moviebox_core::proxy::RelaySession;
 use moviebox_core::providers::models::{
     MediaDetails, PlaybackSource, ProviderError, ProviderKind, Release, ResolutionIntent,
 };
+use moviebox_core::proxy::RelaySession;
 use moviebox_core::service::MovieBoxService;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -182,7 +182,9 @@ async fn handle_call_blocking(method: String, args: String) -> String {
         })),
         "home" => match parse_args::<HomeArgs>(&args) {
             Ok(a) => match service().homepage(&a.tab_id, a.page).await {
-                Ok((items, _metrics)) => serde_json::to_value(json!({ "items": items })).map_err(|e| e.to_string()),
+                Ok((items, _metrics)) => {
+                    serde_json::to_value(json!({ "items": items })).map_err(|e| e.to_string())
+                }
                 Err(e) => Err(e),
             },
             Err(e) => Err(e),
@@ -193,16 +195,17 @@ async fn handle_call_blocking(method: String, args: String) -> String {
                     .search_typed(p, &a.query, a.page)
                     .await
                     .map_err(|e| provider_error(e, p))
-                    .and_then(|items| serde_json::to_value(json!({ "items": items })).map_err(|e| e.to_string())),
+                    .and_then(|items| {
+                        serde_json::to_value(json!({ "items": items })).map_err(|e| e.to_string())
+                    }),
                 Err(e) => Err(e),
             },
             Err(e) => Err(e),
         },
         "suggest" => match parse_args::<SearchArgs>(&args) {
-            Ok(a) => service()
-                .suggest(&a.query)
-                .await
-                .and_then(|items| serde_json::to_value(json!({ "items": items })).map_err(|e| e.to_string())),
+            Ok(a) => service().suggest(&a.query).await.and_then(|items| {
+                serde_json::to_value(json!({ "items": items })).map_err(|e| e.to_string())
+            }),
             Err(e) => Err(e),
         },
         "details" => match parse_args::<DetailsArgs>(&args) {
@@ -222,7 +225,9 @@ async fn handle_call_blocking(method: String, args: String) -> String {
                     .episode_streams(p, &a.id, a.season, a.episode)
                     .await
                     .map_err(|e| provider_error(e, p))
-                    .and_then(|r| serde_json::to_value(json!({ "items": r })).map_err(|e| e.to_string())),
+                    .and_then(|r| {
+                        serde_json::to_value(json!({ "items": r })).map_err(|e| e.to_string())
+                    }),
                 Err(e) => Err(e),
             },
             Err(e) => Err(e),
@@ -237,7 +242,9 @@ async fn handle_call_blocking(method: String, args: String) -> String {
                     a.episode,
                 )
                 .await
-                .and_then(|c| serde_json::to_value(json!({ "items": c })).map_err(|e| e.to_string())),
+                .and_then(|c| {
+                    serde_json::to_value(json!({ "items": c })).map_err(|e| e.to_string())
+                }),
             Err(e) => Err(e),
         },
         "resolve" => match parse_args::<ResolveArgs>(&args) {
@@ -358,11 +365,7 @@ pub extern "system" fn Java_com_pdevlabs_moviebox_core_NativeBridge_nativeInit(
         let config_dir = jstring_to_string(&mut env, &config_dir)?;
         let data_dir = jstring_to_string(&mut env, &data_dir)?;
         let cache_dir = jstring_to_string(&mut env, &cache_dir)?;
-        config::configure_mobile_paths(
-            config_dir.into(),
-            data_dir.into(),
-            cache_dir.into(),
-        )?;
+        config::configure_mobile_paths(config_dir.into(), data_dir.into(), cache_dir.into())?;
         Ok(json!({ "initialized": true }))
     })();
     let payload = match result {
@@ -397,7 +400,12 @@ mod tests {
     fn rejects_unknown_methods() {
         let response: Value = serde_json::from_str(&call("nope", "{}")).unwrap();
         assert_eq!(response["ok"], false);
-        assert!(response["error"].as_str().unwrap().contains("unknown bridge method"));
+        assert!(
+            response["error"]
+                .as_str()
+                .unwrap()
+                .contains("unknown bridge method")
+        );
     }
 
     #[test]

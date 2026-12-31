@@ -9,7 +9,7 @@ pub mod history;
 pub mod logging;
 pub mod models;
 pub mod net;
+pub mod providers;
 pub mod proxy;
 pub mod service;
 pub mod util;
-pub mod providers;

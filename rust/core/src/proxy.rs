@@ -224,7 +224,8 @@ pub async fn start_relay(
     let url = format!("http://{authority}{proxy_path}");
     let remote_subtitle = ctx.subtitle_url.clone();
     let subtitle_url = remote_subtitle.map(|remote| {
-        let encoded = percent_encoding::utf8_percent_encode(&remote, percent_encoding::NON_ALPHANUMERIC);
+        let encoded =
+            percent_encoding::utf8_percent_encode(&remote, percent_encoding::NON_ALPHANUMERIC);
         format!("http://{authority}/sub/{encoded}")
     });
 
@@ -260,7 +261,12 @@ pub async fn start_relay(
         }
     });
 
-    Ok(RelaySession { url, subtitle_url, shutdown: shutdown_tx, task })
+    Ok(RelaySession {
+        url,
+        subtitle_url,
+        shutdown: shutdown_tx,
+        task,
+    })
 }
 
 pub(crate) fn is_safe_proxy_url(raw_url: &str) -> bool {
