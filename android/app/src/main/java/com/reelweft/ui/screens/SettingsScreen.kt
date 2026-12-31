@@ -2,8 +2,8 @@ package com.reelweft.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,24 +16,31 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -42,80 +49,156 @@ import com.reelweft.BuildConfig
 import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.UpdateUi
 import com.reelweft.ui.components.formatBytes
-import com.reelweft.ui.theme.Amber
-import com.reelweft.ui.theme.InkCard
-import com.reelweft.ui.theme.Mist
-import com.reelweft.ui.theme.Muted
-import com.reelweft.ui.theme.OutlineSoft
+import com.reelweft.ui.theme.AppearanceSettings
+import com.reelweft.ui.theme.ThemeMode
 
 @Composable
 fun SettingsScreen(viewModel: AppViewModel) {
     val update by viewModel.updateUi.collectAsStateWithLifecycle()
+    val appearance by viewModel.appearance.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
 
     LazyColumn(
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 32.dp),
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 40.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         item {
             Column {
-                Text("Settings", color = Mist, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
-                Spacer(Modifier.height(4.dp))
-                Text("Updates, build information and legal notes.", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                Text("Settings", color = colors.onBackground, style = MaterialTheme.typography.displaySmall)
+                Spacer(Modifier.height(2.dp))
+                Text("Make Reelweft feel like yours.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
             }
         }
 
+        item { AppearanceCard(appearance, viewModel) }
         item { UpdatesCard(update, viewModel) }
 
         item {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .background(InkCard, RoundedCornerShape(18.dp))
-                    .border(1.dp, OutlineSoft, RoundedCornerShape(18.dp))
-                    .padding(18.dp),
+            Card(
+                shape = MaterialTheme.shapes.extraLarge,
+                colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             ) {
-                Text("About Reelweft", color = Mist, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(10.dp))
-                InfoRow("Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-                InfoRow("Commit", BuildConfig.GIT_SHA.take(12))
-                InfoRow("Licence", "GPL-3.0-only")
-                InfoRow("Engine", "reelweft-core (Rust)")
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "A free software Android client for finding and streaming media from public providers. This app hosts no media and collects no telemetry.",
-                    color = Muted,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    Modifier.clickable {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/pdev-labs/Reelweft")),
-                        )
-                    },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Source code", color = Amber, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.width(4.dp))
-                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, tint = Amber, modifier = Modifier.size(16.dp))
+                Column(Modifier.fillMaxWidth().padding(20.dp)) {
+                    Text("About Reelweft", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.height(12.dp))
+                    InfoRow("Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                    InfoRow("Commit", BuildConfig.GIT_SHA.take(12))
+                    InfoRow("Licence", "GPL-3.0-only")
+                    InfoRow("Engine", "reelweft-core (Rust)")
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Every story, woven in. Reelweft hosts no media and collects no telemetry.",
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Surface(
+                        onClick = {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/pdev-labs/Reelweft")),
+                            )
+                        },
+                        shape = MaterialTheme.shapes.large,
+                        color = colors.secondaryContainer,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Source code", color = colors.onSecondaryContainer, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.width(6.dp))
+                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, tint = colors.onSecondaryContainer, modifier = Modifier.size(16.dp))
+                        }
+                    }
                 }
             }
         }
 
         item {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .background(Color(0x14FFC857), RoundedCornerShape(18.dp))
-                    .padding(18.dp),
+            Card(
+                shape = MaterialTheme.shapes.extraLarge,
+                colors = CardDefaults.cardColors(containerColor = colors.tertiaryContainer, contentColor = colors.onTertiaryContainer),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             ) {
-                Text("Development builds", color = Amber, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "This build is delivered from the development channel on GitHub Releases. Updates are signed with the project key and verified before Android opens the installer. Android always asks for your confirmation; silent self-updates are not possible.",
-                    color = Muted,
-                    style = MaterialTheme.typography.bodySmall,
+                Column(Modifier.fillMaxWidth().padding(20.dp)) {
+                    Text("Development builds", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Updates come from GitHub Releases, are CI-signed, and are verified before Android opens the installer. Android always asks for confirmation; silent self-updates are not possible.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AppearanceCard(appearance: AppearanceSettings, viewModel: AppViewModel) {
+    val colors = MaterialTheme.colorScheme
+    val dynamicSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val modes = listOf(ThemeMode.SYSTEM to "System", ThemeMode.LIGHT to "Light", ThemeMode.DARK to "Dark")
+
+    Card(
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = CircleShape, color = colors.primaryContainer) {
+                    Icon(
+                        Icons.Rounded.Palette,
+                        contentDescription = null,
+                        tint = colors.onPrimaryContainer,
+                        modifier = Modifier.padding(10.dp).size(22.dp),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text("Material You", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
+                    Text("Colour, shape and tone across the app", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            Text("Theme", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(8.dp))
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                modes.forEachIndexed { index, (mode, label) ->
+                    SegmentedButton(
+                        selected = appearance.themeMode == mode,
+                        onClick = { viewModel.setThemeMode(mode) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
+                        icon = {},
+                    ) { Text(label, maxLines = 1) }
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Wallpaper colours", color = colors.onSurface, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (dynamicSupported) {
+                            "Use the Android 12+ Material You palette from your wallpaper. Off uses Reelweft blue."
+                        } else {
+                            "Wallpaper colours need Android 12 or newer. Reelweft blue is active on this device."
+                        },
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(
+                    checked = appearance.useDynamicColor && dynamicSupported,
+                    onCheckedChange = viewModel::setDynamicColor,
+                    enabled = dynamicSupported,
                 )
             }
         }
@@ -124,109 +207,118 @@ fun SettingsScreen(viewModel: AppViewModel) {
 
 @Composable
 private fun UpdatesCard(update: UpdateUi, viewModel: AppViewModel) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(InkCard, RoundedCornerShape(18.dp))
-            .border(1.dp, OutlineSoft, RoundedCornerShape(18.dp))
-            .padding(18.dp),
+    val colors = MaterialTheme.colorScheme
+    Card(
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = Amber)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text("App updates", color = Mist, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("Development channel · CI signed", color = Muted, style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-        InfoRow("Installed", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-
-        val info = update.info
-        if (info != null) {
-            Spacer(Modifier.height(12.dp))
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .background(Color(0x1AFFC857), RoundedCornerShape(14.dp))
-                    .padding(14.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Amber, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Update available", color = Amber, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = CircleShape, color = colors.secondaryContainer) {
+                    Icon(
+                        Icons.Rounded.SystemUpdate,
+                        contentDescription = null,
+                        tint = colors.onSecondaryContainer,
+                        modifier = Modifier.padding(10.dp).size(22.dp),
+                    )
                 }
-                Spacer(Modifier.height(6.dp))
-                Text(info.versionName, color = Mist, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                val meta = listOfNotNull(
-                    info.tag.takeIf { it.isNotBlank() },
-                    formatBytes(info.sizeBytes).takeIf { it.isNotBlank() },
-                    info.commit.take(8).takeIf { it.isNotBlank() },
-                ).joinToString(" · ")
-                if (meta.isNotBlank()) {
-                    Text(meta, color = Muted, style = MaterialTheme.typography.labelSmall)
-                }
-                if (info.notes.isNotBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(info.notes, color = Mist.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 8)
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text("App updates", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
+                    Text("Development channel · CI signed", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
             }
-        }
-
-        if (update.downloading) {
             Spacer(Modifier.height(14.dp))
-            LinearProgressIndicator(
-                progress = { update.progress },
-                modifier = Modifier.fillMaxWidth().height(6.dp),
-                color = Amber,
-                trackColor = OutlineSoft,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text("Downloading update… ${(update.progress * 100).toInt()}%", color = Muted, style = MaterialTheme.typography.bodySmall)
-        }
+            InfoRow("Installed", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
 
-        Spacer(Modifier.height(14.dp))
-        Button(
-            onClick = {
-                if (update.info == null) viewModel.checkForUpdates(manual = true) else viewModel.downloadOrInstallUpdate()
-            },
-            enabled = !update.checking && !update.downloading,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Amber, contentColor = Color(0xFF1B1400)),
-        ) {
-            if (update.checking) {
-                CircularProgressIndicator(color = Color(0xFF1B1400), strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Checking GitHub Releases…", fontWeight = FontWeight.Bold)
-            } else {
-                Text(
-                    when {
-                        info == null -> "Check for updates"
-                        update.downloadedApk != null -> "Install update"
-                        else -> "Download update"
-                    },
-                    fontWeight = FontWeight.Bold,
+            val info = update.info
+            if (info != null) {
+                Spacer(Modifier.height(14.dp))
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = colors.secondaryContainer,
+                    contentColor = colors.onSecondaryContainer,
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Update available", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(info.versionName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        val meta = listOfNotNull(
+                            info.tag.takeIf { it.isNotBlank() },
+                            formatBytes(info.sizeBytes).takeIf { it.isNotBlank() },
+                            info.commit.take(8).takeIf { it.isNotBlank() },
+                        ).joinToString(" · ")
+                        if (meta.isNotBlank()) {
+                            Text(meta, style = MaterialTheme.typography.labelSmall)
+                        }
+                        if (info.notes.isNotBlank()) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(info.notes, style = MaterialTheme.typography.bodySmall, maxLines = 8)
+                        }
+                    }
+                }
+            }
+
+            if (update.downloading) {
+                Spacer(Modifier.height(16.dp))
+                LinearProgressIndicator(
+                    progress = { update.progress },
+                    modifier = Modifier.fillMaxWidth().height(8.dp),
+                    trackColor = colors.surfaceContainerHighest,
                 )
+                Spacer(Modifier.height(8.dp))
+                Text("Downloading update… ${(update.progress * 100).toInt()}%", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
-        }
 
-        if (info != null && update.downloadedApk == null && !update.downloading) {
-            TextButton(onClick = { viewModel.checkForUpdates(manual = true) }, enabled = !update.checking) {
-                Text("Check again", color = Amber)
+            Spacer(Modifier.height(16.dp))
+            Button(
+                onClick = {
+                    if (update.info == null) viewModel.checkForUpdates(manual = true) else viewModel.downloadOrInstallUpdate()
+                },
+                enabled = !update.checking && !update.downloading,
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = MaterialTheme.shapes.large,
+            ) {
+                if (update.checking) {
+                    CircularProgressIndicator(color = colors.onPrimary, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("Checking GitHub Releases…", fontWeight = FontWeight.Bold)
+                } else {
+                    Text(
+                        when {
+                            info == null -> "Check for updates"
+                            update.downloadedApk != null -> "Install update"
+                            else -> "Download update"
+                        },
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
-        }
-        update.message?.let { message ->
-            Spacer(Modifier.height(8.dp))
-            Text(message, color = Muted, style = MaterialTheme.typography.bodySmall)
+
+            if (info != null && update.downloadedApk == null && !update.downloading) {
+                Spacer(Modifier.height(4.dp))
+                TextButton(onClick = { viewModel.checkForUpdates(manual = true) }, enabled = !update.checking) {
+                    Text("Check again")
+                }
+            }
+            update.message?.let { message ->
+                Spacer(Modifier.height(8.dp))
+                Text(message, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
         }
     }
 }
 
 @Composable
 private fun InfoRow(label: String, value: String) {
+    val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-        Text(label, color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(84.dp))
-        Text(value, color = Mist, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+        Text(label, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(88.dp))
+        Text(value, color = colors.onSurface, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
     }
 }

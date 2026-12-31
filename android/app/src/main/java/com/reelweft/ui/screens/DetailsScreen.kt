@@ -1,8 +1,7 @@
 package com.reelweft.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,35 +12,43 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -54,26 +61,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
-import com.reelweft.data.Episode
 import com.reelweft.data.MediaDetails
 import com.reelweft.data.Release
+import com.reelweft.data.SubtitleOption
 import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.DetailsUi
 import com.reelweft.ui.PendingPlayback
 import com.reelweft.ui.components.ErrorState
 import com.reelweft.ui.components.LoadingState
 import com.reelweft.ui.components.formatBytes
-import com.reelweft.ui.theme.Amber
-import com.reelweft.ui.theme.InkCard
-import com.reelweft.ui.theme.InkRaised
-import com.reelweft.ui.theme.Mist
-import com.reelweft.ui.theme.Muted
-import com.reelweft.ui.theme.OutlineSoft
 
 @Composable
 fun DetailsScreen(viewModel: AppViewModel) {
     val state by viewModel.details.collectAsStateWithLifecycle()
     val pending by viewModel.pendingPlayback.collectAsStateWithLifecycle()
+    val colors = MaterialTheme.colorScheme
 
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
@@ -87,32 +89,26 @@ fun DetailsScreen(viewModel: AppViewModel) {
             }
         }
         if (state.details != null) {
-            Surface(color = InkRaised, tonalElevation = 0.dp) {
+            Surface(color = colors.surfaceContainer, tonalElevation = 0.dp) {
                 Column {
-                    HorizontalDivider(color = OutlineSoft)
+                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
                     val release = state.releases.getOrNull(state.selectedRelease)
                     Button(
                         onClick = viewModel::playSelectedRelease,
                         enabled = release != null && !state.resolving,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).height(52.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Amber,
-                            contentColor = Color(0xFF1B1400),
-                            disabledContainerColor = Color(0xFF3A3A3A),
-                            disabledContentColor = Muted,
-                        ),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp).height(56.dp),
+                        shape = MaterialTheme.shapes.extraLarge,
                     ) {
                         if (state.resolving) {
-                            CircularProgressIndicator(color = Color(0xFF1B1400), strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                            CircularProgressIndicator(color = colors.onPrimary, strokeWidth = 2.5.dp, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(10.dp))
-                            Text("Preparing playback…", fontWeight = FontWeight.Bold)
+                            Text("Preparing playback…", style = MaterialTheme.typography.titleMedium)
                         } else {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(24.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                if (release != null) "Play · ${release.displayQuality}" else "Select a source to play",
-                                fontWeight = FontWeight.Bold,
+                                if (release != null) "Play · ${release.displayQuality}" else "Select a source",
+                                style = MaterialTheme.typography.titleMedium,
                             )
                         }
                     }
@@ -121,51 +117,40 @@ fun DetailsScreen(viewModel: AppViewModel) {
         }
     }
 
-    pending?.let { PendingPlaybackDialog(it, viewModel) }
+    pending?.let { PendingPlaybackSheet(it, viewModel) }
 }
 
 @Composable
 private fun DetailsContent(state: DetailsUi, loaded: MediaDetails, viewModel: AppViewModel) {
+    val colors = MaterialTheme.colorScheme
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         item {
-            Row(verticalAlignment = Alignment.Top) {
-                IconButton(onClick = { viewModel.selectTab(viewModel.activeTab.value) }) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Mist)
-                }
+            Surface(onClick = { viewModel.selectTab(viewModel.activeTab.value) }, shape = CircleShape, color = colors.surfaceContainerHigh) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = colors.onSurface, modifier = Modifier.padding(12.dp).size(24.dp))
             }
         }
         item {
             Row(Modifier.fillMaxWidth()) {
-                Box(
-                    Modifier
-                        .width(118.dp)
-                        .height(177.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(InkCard),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (!loaded.posterUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = loaded.posterUrl,
-                            contentDescription = loaded.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        Text(loaded.title.take(1), color = Muted, style = MaterialTheme.typography.headlineLarge)
-                    }
-                }
-                Spacer(Modifier.width(16.dp))
+                AsyncImage(
+                    model = loaded.posterUrl,
+                    contentDescription = loaded.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .width(124.dp)
+                        .height(186.dp)
+                        .clip(MaterialTheme.shapes.large)
+                        .background(colors.surfaceVariant),
+                )
+                Spacer(Modifier.width(18.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         loaded.title,
-                        color = Mist,
+                        color = colors.onSurface,
                         style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.ExtraBold,
                         maxLines = 4,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -176,67 +161,56 @@ private fun DetailsContent(state: DetailsUi, loaded: MediaDetails, viewModel: Ap
                         loaded.duration,
                     ).joinToString(" · ")
                     if (meta.isNotBlank()) {
-                        Text(meta, color = Muted, style = MaterialTheme.typography.bodyMedium)
+                        Text(meta, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     }
                     if (!loaded.imdbRating.isNullOrBlank()) {
-                        Spacer(Modifier.height(8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Star, contentDescription = null, tint = Amber, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text(loaded.imdbRating, color = Mist, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                            Text("  IMDb", color = Muted, style = MaterialTheme.typography.labelMedium)
+                        Spacer(Modifier.height(10.dp))
+                        Surface(shape = CircleShape, color = colors.tertiaryContainer) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.Star, contentDescription = null, tint = colors.onTertiaryContainer, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(loaded.imdbRating, color = colors.onTertiaryContainer, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                Text("  IMDb", color = colors.onTertiaryContainer, style = MaterialTheme.typography.labelSmall)
+                            }
                         }
                     }
                     if (loaded.genres.isNotEmpty()) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(loaded.genres.joinToString(" · "), color = Amber, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.height(10.dp))
+                        Text(loaded.genres.joinToString(" · "), color = colors.primary, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
         }
         if (!loaded.description.isNullOrBlank()) {
             item {
-                Text(
-                    loaded.description,
-                    color = Mist.copy(alpha = 0.82f),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                Text(loaded.description, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
             }
         }
         if (loaded.isSeries && loaded.seasons.isNotEmpty()) {
             item {
                 val season = loaded.seasons.getOrNull(state.seasonIndex)
                 Column {
-                    Text("Season ${season?.number ?: 1}", color = Mist, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Episodes", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(8.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         itemsIndexed(loaded.seasons) { index, item ->
-                            FilterChip(
-                                selected = index == state.seasonIndex,
-                                onClick = { viewModel.selectSeason(index) },
-                                label = { Text("Season ${item.number}") },
-                                colors = chipColors(index == state.seasonIndex),
-                            )
+                            SeasonChip("Season ${item.number}", index == state.seasonIndex) { viewModel.selectSeason(index) }
                         }
                     }
                     if (season != null && season.episodes.isNotEmpty()) {
-                        Spacer(Modifier.height(12.dp))
-                        Text("Episode", color = Muted, style = MaterialTheme.typography.labelLarge)
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(10.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             itemsIndexed(season.episodes) { index, episode ->
-                                FilterChip(
-                                    selected = index == state.episodeIndex,
-                                    onClick = { viewModel.selectEpisode(index) },
-                                    label = { Text("E${episode.number}") },
-                                    colors = chipColors(index == state.episodeIndex),
-                                )
+                                SeasonChip("E${episode.number}", index == state.episodeIndex) { viewModel.selectEpisode(index) }
                             }
                         }
                         val current = season.episodes.getOrNull(state.episodeIndex)
                         if (current != null && !current.title.isNullOrBlank()) {
                             Spacer(Modifier.height(8.dp))
-                            Text(current.title, color = Mist, style = MaterialTheme.typography.bodyMedium)
+                            Text(current.title, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
@@ -244,22 +218,20 @@ private fun DetailsContent(state: DetailsUi, loaded: MediaDetails, viewModel: Ap
         }
         item {
             Column {
-                Text("Sources", color = Mist, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("Sources", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(4.dp))
-                Text("Pick a quality and stream. Downloads are coming next.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                Text("Choose a quality to stream now or open it in another player.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             }
         }
         when {
             state.releasesLoading -> item {
                 Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center) {
-                    CircularProgressIndicator(color = Amber, strokeWidth = 3.dp, modifier = Modifier.size(28.dp))
+                    CircularProgressIndicator(modifier = Modifier.size(30.dp), strokeWidth = 4.dp)
                 }
             }
-            state.releasesError != null -> item {
-                ErrorState(state.releasesError!!, onRetry = viewModel::refreshReleases)
-            }
+            state.releasesError != null -> item { ErrorState(state.releasesError!!, onRetry = viewModel::refreshReleases) }
             state.releases.isEmpty() -> item {
-                Text("No sources found for this selection yet.", color = Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 12.dp))
+                Text("No sources found for this selection yet.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 12.dp))
             }
             else -> itemsIndexed(state.releases, key = { index, release -> "${release.filename}:$index" }) { index, release ->
                 ReleaseRow(
@@ -273,129 +245,190 @@ private fun DetailsContent(state: DetailsUi, loaded: MediaDetails, viewModel: Ap
 }
 
 @Composable
-private fun chipColors(selected: Boolean) = FilterChipDefaults.filterChipColors(
-    selectedContainerColor = Color(0x33FFC857),
-    selectedLabelColor = Amber,
-    containerColor = InkCard,
-    labelColor = Muted,
-)
+private fun SeasonChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label) },
+        shape = MaterialTheme.shapes.large,
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = colors.secondaryContainer,
+            selectedLabelColor = colors.onSecondaryContainer,
+            containerColor = colors.surfaceContainerLow,
+            labelColor = colors.onSurfaceVariant,
+        ),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = Color.Transparent,
+            selectedBorderColor = Color.Transparent,
+        ),
+    )
+}
 
 @Composable
 private fun ReleaseRow(release: Release, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) Color(0x14FFC857) else InkCard)
-            .border(
-                width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) Amber else OutlineSoft,
-                shape = RoundedCornerShape(14.dp),
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.large,
+        color = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
+        contentColor = if (selected) colors.onPrimaryContainer else colors.onSurface,
+        border = if (selected) BorderStroke(2.dp, colors.primary) else null,
     ) {
-        RadioButton(
-            selected = selected,
-            onClick = onClick,
-            colors = RadioButtonDefaults.colors(selectedColor = Amber, unselectedColor = Muted),
-        )
-        Column(Modifier.weight(1f)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(
+                selected = selected,
+                onClick = onClick,
+                colors = RadioButtonDefaults.colors(
+                    selectedColor = colors.primary,
+                    unselectedColor = colors.outline,
+                ),
+            )
+            Spacer(Modifier.width(6.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (selected) colors.primary else colors.tertiaryContainer,
+                    ) {
+                        Text(
+                            release.displayQuality,
+                            color = if (selected) colors.onPrimary else colors.onTertiaryContainer,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        release.mirrors.firstOrNull()?.label ?: release.provider,
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    release.filename,
+                    color = colors.onSurface,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val extras = listOfNotNull(
+                    release.language,
+                    release.codec,
+                    formatBytes(release.sizeBytes).takeIf { it.isNotBlank() },
+                ).joinToString(" · ")
+                if (extras.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(extras, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PendingPlaybackSheet(pending: PendingPlayback, viewModel: AppViewModel) {
+    val colors = MaterialTheme.colorScheme
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = viewModel::cancelPendingPlayback,
+        sheetState = sheetState,
+        containerColor = colors.surfaceContainerLow,
+        contentColor = colors.onSurface,
+        shape = MaterialTheme.shapes.extraLarge,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+        ) {
+            Text("Ready to play", color = colors.onSurface, style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(6.dp))
+            Text(pending.title, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0x22FFC857))
-                        .padding(horizontal = 7.dp, vertical = 2.dp),
-                ) {
-                    Text(release.displayQuality, color = Amber, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                Surface(shape = CircleShape, color = colors.secondaryContainer) {
+                    Text(
+                        pending.release.displayQuality,
+                        color = colors.onSecondaryContainer,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
                 }
                 Spacer(Modifier.width(8.dp))
-                Text(
-                    release.mirrors.firstOrNull()?.label ?: release.provider,
-                    color = Muted,
-                    style = MaterialTheme.typography.labelSmall,
-                )
+                Text(pending.filename, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                release.filename,
-                color = Mist,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val extras = listOfNotNull(
-                release.language,
-                release.codec,
-                formatBytes(release.sizeBytes).takeIf { it.isNotBlank() },
-            ).joinToString(" · ")
-            if (extras.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(extras, color = Muted, style = MaterialTheme.typography.labelSmall)
+            Spacer(Modifier.height(18.dp))
+            Text("Subtitles", color = colors.onSurface, style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
+            Column(Modifier.heightIn(max = 230.dp).verticalScroll(rememberScrollState())) {
+                CaptionChoice("Off", selected = pending.selectedCaption == -1) { viewModel.chooseCaption(-1) }
+                pending.captions.forEachIndexed { index, caption ->
+                    CaptionChoice(caption.name, selected = pending.selectedCaption == index) { viewModel.chooseCaption(index) }
+                }
+                if (pending.captions.isEmpty()) {
+                    Text(
+                        "No external subtitle tracks were found for this source.",
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = viewModel::openInExternalPlayer,
+                    modifier = Modifier.weight(1f).height(52.dp),
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Another app", maxLines = 1)
+                }
+                Button(
+                    onClick = viewModel::confirmPlayback,
+                    modifier = Modifier.weight(1f).height(52.dp),
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Play", fontWeight = FontWeight.Bold)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun PendingPlaybackDialog(pending: PendingPlayback, viewModel: AppViewModel) {
-    AlertDialog(
-        onDismissRequest = viewModel::cancelPendingPlayback,
-        containerColor = InkRaised,
-        titleContentColor = Mist,
-        textContentColor = Mist,
-        title = { Text("Ready to play", fontWeight = FontWeight.Bold) },
-        text = {
-            Column {
-                Text(pending.title, color = Mist, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(4.dp))
-                Text(pending.filename, color = Muted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(16.dp))
-                Text("Subtitles", color = Mist, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(4.dp))
-                Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
-                    ChoiceRow("Off", selected = pending.selectedCaption == -1) { viewModel.chooseCaption(-1) }
-                    pending.captions.forEachIndexed { index, caption ->
-                        ChoiceRow(caption.name, selected = pending.selectedCaption == index) { viewModel.chooseCaption(index) }
-                    }
-                    if (pending.captions.isEmpty()) {
-                        Text("No subtitle tracks were found for this source.", color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = viewModel::openInExternalPlayer) {
-                    Text("Another app", color = Muted, fontWeight = FontWeight.SemiBold)
-                }
-                TextButton(onClick = viewModel::confirmPlayback) {
-                    Text("Start playback", color = Amber, fontWeight = FontWeight.Bold)
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = viewModel::cancelPendingPlayback) {
-                Text("Cancel", color = Muted)
-            }
-        },
-    )
-}
-
-@Composable
-private fun ChoiceRow(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun CaptionChoice(label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
     Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(vertical = 2.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .selectable(selected = selected, onClick = onClick)
+            .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RadioButton(
             selected = selected,
-            onClick = onClick,
-            colors = RadioButtonDefaults.colors(selectedColor = Amber, unselectedColor = Muted),
+            onClick = null,
+            colors = RadioButtonDefaults.colors(selectedColor = colors.primary, unselectedColor = colors.outline),
         )
-        Text(label, color = if (selected) Mist else Muted, style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.width(10.dp))
+        Text(label, color = if (selected) colors.onSurface else colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
     }
 }

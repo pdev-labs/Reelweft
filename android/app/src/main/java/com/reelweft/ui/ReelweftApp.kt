@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -31,7 +32,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -42,10 +42,6 @@ import com.reelweft.ui.screens.HomeScreen
 import com.reelweft.ui.screens.PlayerScreen
 import com.reelweft.ui.screens.SearchScreen
 import com.reelweft.ui.screens.SettingsScreen
-import com.reelweft.ui.theme.Amber
-import com.reelweft.ui.theme.Ink
-import com.reelweft.ui.theme.InkRaised
-import com.reelweft.ui.theme.Muted
 
 private data class NavDestination(val tab: HomeTab, val label: String, val icon: ImageVector)
 
@@ -65,6 +61,7 @@ fun ReelweftApp(viewModel: AppViewModel) {
     val useRail = isTv || configuration.screenWidthDp >= 840
     val tabScreen = screen is Screen.Home || screen is Screen.Search || screen is Screen.Settings
     val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { snackbarHost.showSnackbar(it) }
@@ -99,16 +96,15 @@ fun ReelweftApp(viewModel: AppViewModel) {
 
     Box(Modifier.fillMaxSize()) {
         if (screen is Screen.Player) {
-            val request = (screen as Screen.Player).request
-            PlayerScreen(request = request, onBack = viewModel::closePlayer)
+            PlayerScreen(request = (screen as Screen.Player).request, onBack = viewModel::closePlayer)
         } else {
             Scaffold(
-                containerColor = Ink,
+                containerColor = colors.background,
                 contentWindowInsets = WindowInsets.safeDrawing,
                 snackbarHost = { SnackbarHost(snackbarHost) },
                 bottomBar = {
                     if (!useRail && tabScreen) {
-                        NavigationBar(containerColor = InkRaised, tonalElevation = 0.dp) {
+                        NavigationBar(containerColor = colors.surfaceContainer, tonalElevation = 0.dp) {
                             destinations.forEach { destination ->
                                 val selected = tabScreen && activeTab == destination.tab
                                 NavigationBarItem(
@@ -117,11 +113,11 @@ fun ReelweftApp(viewModel: AppViewModel) {
                                     icon = { Icon(destination.icon, contentDescription = destination.label) },
                                     label = { Text(destination.label) },
                                     colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = Amber,
-                                        selectedTextColor = Amber,
-                                        indicatorColor = Color(0x22FFC857),
-                                        unselectedIconColor = Muted,
-                                        unselectedTextColor = Muted,
+                                        selectedIconColor = colors.onSecondaryContainer,
+                                        selectedTextColor = colors.onSurface,
+                                        indicatorColor = colors.secondaryContainer,
+                                        unselectedIconColor = colors.onSurfaceVariant,
+                                        unselectedTextColor = colors.onSurfaceVariant,
                                     ),
                                 )
                             }
@@ -131,7 +127,7 @@ fun ReelweftApp(viewModel: AppViewModel) {
             ) { innerPadding ->
                 Row(Modifier.fillMaxSize().padding(innerPadding)) {
                     if (useRail && tabScreen) {
-                        NavigationRail(containerColor = InkRaised) {
+                        NavigationRail(containerColor = colors.surfaceContainer) {
                             destinations.forEach { destination ->
                                 val selected = activeTab == destination.tab
                                 NavigationRailItem(
@@ -140,18 +136,18 @@ fun ReelweftApp(viewModel: AppViewModel) {
                                     icon = { Icon(destination.icon, contentDescription = destination.label) },
                                     label = { Text(destination.label) },
                                     colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = Amber,
-                                        selectedTextColor = Amber,
-                                        indicatorColor = Color(0x22FFC857),
-                                        unselectedIconColor = Muted,
-                                        unselectedTextColor = Muted,
+                                        selectedIconColor = colors.onSecondaryContainer,
+                                        selectedTextColor = colors.onSurface,
+                                        indicatorColor = colors.secondaryContainer,
+                                        unselectedIconColor = colors.onSurfaceVariant,
+                                        unselectedTextColor = colors.onSurfaceVariant,
                                     ),
                                 )
                             }
                         }
                     }
                     Box(Modifier.weight(1f)) {
-                        when (val current = screen) {
+                        when (screen) {
                             is Screen.Home -> HomeScreen(viewModel)
                             is Screen.Search -> SearchScreen(viewModel)
                             is Screen.Details -> DetailsScreen(viewModel)

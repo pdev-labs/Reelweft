@@ -87,7 +87,7 @@ if tap_ui "$OUT/02-search.xml" --class-name EditText --pick first; then
     if tap_ui "$OUT/05-details-sources.xml" --text "Play ·" --pick bottom || tap_ui "$OUT/04-details.xml" --text "Play" --pick last; then
       if wait_for_file_text 06-ready "Ready to play" 15; then
         capture 06-ready
-        tap_ui "$OUT/06-ready.xml" --text "Start playback" --pick last || true
+        tap_ui "$OUT/06-ready.xml" --text "Play" --pick last || true
         sleep 20
         capture 07-player
         adb shell input swipe 540 1800 540 900 300 || true

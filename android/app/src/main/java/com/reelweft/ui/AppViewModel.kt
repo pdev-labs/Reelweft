@@ -14,6 +14,9 @@ import com.reelweft.data.SubtitleOption
 import com.reelweft.player.ExternalPlaybackService
 import com.reelweft.update.UpdateInfo
 import com.reelweft.update.UpdateManager
+import com.reelweft.ui.theme.AppearanceSettings
+import com.reelweft.ui.theme.AppearanceStore
+import com.reelweft.ui.theme.ThemeMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -93,7 +96,9 @@ data class UpdateUi(
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val repository: ReelweftRepository = NativeReelweftRepository(application)
     private val updates = UpdateManager(application)
+    private val appearanceStore = AppearanceStore(application)
 
+    val appearance = MutableStateFlow(appearanceStore.load())
     val screen = MutableStateFlow<Screen>(Screen.Home)
     val activeTab = MutableStateFlow(HomeTab.HOME)
     val home = MutableStateFlow(LoadState<List<CatalogItem>>(emptyList()))
@@ -117,6 +122,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     init {
         loadHome()
         checkForUpdates(manual = false)
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        appearanceStore.setThemeMode(mode)
+        appearance.value = appearance.value.copy(themeMode = mode)
+    }
+
+    fun setDynamicColor(enabled: Boolean) {
+        appearanceStore.setDynamicColor(enabled)
+        appearance.value = appearance.value.copy(useDynamicColor = enabled)
     }
 
     fun emit(message: String) {

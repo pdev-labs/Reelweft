@@ -8,12 +8,13 @@ Reelweft is the GPLv3 Android successor to [MovieBox-Tui](https://github.com/mes
 
 ## Project status
 
-Under active development. The current milestone is a CI-signed development build with provider browsing, search, details, embedded Media3 playback, external-player handoff and GitHub-based updates. Offline downloads and the full Material You redesign are the next milestones.
+Under active development. The current milestone is a CI-signed development build with provider browsing, search, details, embedded Media3 playback, external-player handoff, GitHub-based updates and a Material You interface in Reelweft blue. Offline downloads are the next milestone.
 
 - **App ID:** `com.reelweft`
-- **Phone and tablet UI:** Compose Material 3, adaptive rail on large screens.
-- **Android TV:** same APK, leanback launcher entry, remote-friendly focus and D-pad navigation.
-- **Playback:** Media3/ExoPlayer with side-loaded subtitles. Signed URLs and DASH rewrites go through an in-process loopback relay; no child process is spawned.
+- **Material You UI:** Compose Material 3 with tonal blue surfaces, large rounded shapes, system/light/dark appearance and optional Android 12+ wallpaper colours in Settings. The launcher icon, TV banner and player controls follow the same blue palette, with a monochrome themed-icon layer on Android 13+.
+- **Phone and tablet UI:** Compose Material 3, adaptive navigation bar and navigation rail on large screens.
+- **Android TV:** same APK, leanback launcher entry, blue TV banner, remote-friendly focus and D-pad navigation.
+- **Playback:** Media3/ExoPlayer with side-loaded subtitles and custom Material You controls (seek bar, ±10 seconds, play/pause). Signed URLs and DASH rewrites go through an in-process loopback relay; no child process is spawned.
 - **VLC and external players:** the playback sheet's **Another app** action starts a foreground relay service and hands a local stream URL to Android's app chooser.
 - **Updates:** development builds are published as GitHub prereleases. The app checks for them in Settings, downloads the right APK, verifies its checksum and signing certificate, and hands it to Android's package installer.
 - **Privacy:** no telemetry. The GitHub update check is the only automatic external request made by the app itself.

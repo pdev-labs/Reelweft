@@ -2,7 +2,6 @@ package com.reelweft.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,11 +11,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -38,10 +36,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.reelweft.data.CatalogItem
-import com.reelweft.ui.theme.Amber
-import com.reelweft.ui.theme.InkCard
-import com.reelweft.ui.theme.Mist
-import com.reelweft.ui.theme.Muted
 
 @Composable
 fun LoadingState(modifier: Modifier = Modifier, label: String = "Loading…") {
@@ -50,27 +44,31 @@ fun LoadingState(modifier: Modifier = Modifier, label: String = "Loading…") {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        CircularProgressIndicator(color = Amber, strokeWidth = 3.dp)
-        Spacer(Modifier.height(16.dp))
-        Text(label, color = Muted, style = MaterialTheme.typography.bodyMedium)
+        CircularProgressIndicator(strokeWidth = 4.dp)
+        Spacer(Modifier.height(18.dp))
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
     }
 }
 
 @Composable
 fun ErrorState(message: String, onRetry: (() -> Unit)? = null, modifier: Modifier = Modifier) {
     Column(
-        modifier = modifier.fillMaxWidth().padding(24.dp),
+        modifier = modifier.fillMaxWidth().padding(28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Something got in the way", color = Mist, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(8.dp))
-        Text(message, color = Muted, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+        Box(
+            modifier = Modifier
+                .clip(MaterialTheme.shapes.extraLarge)
+                .background(MaterialTheme.colorScheme.errorContainer)
+                .padding(horizontal = 18.dp, vertical = 8.dp),
+        ) {
+            Text("Something got in the way", color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.titleMedium)
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
         if (onRetry != null) {
-            Spacer(Modifier.height(16.dp))
-            Button(
-                onClick = onRetry,
-                colors = ButtonDefaults.buttonColors(containerColor = Amber, contentColor = Color(0xFF1B1400)),
-            ) { Text("Try again") }
+            Spacer(Modifier.height(18.dp))
+            Button(onClick = onRetry, shape = MaterialTheme.shapes.large) { Text("Try again") }
         }
     }
 }
@@ -81,30 +79,33 @@ fun EmptyState(title: String, body: String, modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxWidth().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(title, color = Mist, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(8.dp))
-        Text(body, color = Muted, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+        Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
-fun PosterCard(item: CatalogItem, onClick: () -> Unit, modifier: Modifier = Modifier, cardWidth: Int = 132) {
+fun PosterCard(item: CatalogItem, onClick: () -> Unit, modifier: Modifier = Modifier, cardWidth: Int = 136) {
     var focused by remember { mutableStateOf(false) }
-    Column(
+    Card(
+        onClick = onClick,
         modifier = modifier
             .width(cardWidth.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
             .onFocusChanged { focused = it.isFocused }
-            .border(
-                width = if (focused) 2.dp else 1.dp,
-                color = if (focused) Amber else Color(0x1FFFFFFF),
-                shape = RoundedCornerShape(14.dp),
-            )
-            .background(InkCard),
+            .then(
+                if (focused) {
+                    Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.large)
+                } else {
+                    Modifier
+                },
+            ),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Box(
-            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(InkCard),
+            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
             if (!item.posterUrl.isNullOrBlank()) {
@@ -117,29 +118,33 @@ fun PosterCard(item: CatalogItem, onClick: () -> Unit, modifier: Modifier = Modi
             } else {
                 Text(
                     item.title.take(1).uppercase(),
-                    color = Muted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.headlineMedium,
                 )
             }
             Box(
                 Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC0B0D10))),
+                    Brush.verticalGradient(
+                        0f to androidx.compose.ui.graphics.Color.Transparent,
+                        0.72f to androidx.compose.ui.graphics.Color.Transparent,
+                        1f to androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.35f),
+                    ),
                 ),
             )
         }
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Text(
                 item.title,
-                color = Mist,
-                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             val meta = listOfNotNull(item.year, if (item.mediaType == "series") "Series" else null).joinToString(" · ")
             if (meta.isNotBlank()) {
-                Spacer(Modifier.height(2.dp))
-                Text(meta, color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                Spacer(Modifier.height(3.dp))
+                Text(meta, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, maxLines = 1)
             }
         }
     }
