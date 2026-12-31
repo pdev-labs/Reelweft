@@ -13,6 +13,8 @@ import com.pdevlabs.moviebox.data.Release
 import com.pdevlabs.moviebox.data.SubtitleOption
 import com.pdevlabs.moviebox.update.UpdateInfo
 import com.pdevlabs.moviebox.update.UpdateManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -405,7 +407,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         error.message?.takeIf { it.isNotBlank() } ?: "Something went wrong. Please try again."
 
     override fun onCleared() {
-        currentRelaySession?.let { repository.stopRelay(it) }
+        currentRelaySession?.let { session ->
+            CoroutineScope(Dispatchers.IO).launch { repository.stopRelay(session) }
+        }
         super.onCleared()
     }
 }
