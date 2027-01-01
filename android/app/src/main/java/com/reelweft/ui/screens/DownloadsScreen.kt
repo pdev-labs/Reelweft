@@ -3,6 +3,8 @@ package com.reelweft.ui.screens
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,8 +18,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
@@ -45,14 +50,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.reelweft.download.DownloadItem
 import com.reelweft.download.DownloadState
 import com.reelweft.ui.AppViewModel
+import com.reelweft.ui.Motion
 import com.reelweft.ui.components.EmptyState
 import com.reelweft.ui.components.formatBytes
 import java.io.File
@@ -71,113 +79,124 @@ fun DownloadsScreen(viewModel: AppViewModel) {
         exportTarget = null
     }
 
-    val active = downloads.filter {
-        it.state != DownloadState.COMPLETED
-    }.sortedByDescending { it.createdAt }
-    val completed = downloads.filter {
-        it.state == DownloadState.COMPLETED
-    }.sortedByDescending { it.createdAt }
-    val libraryBytes = completed.sumOf { item ->
-        File(item.filePath).length().takeIf { it > 0L } ?: item.downloaded
+    val active = remember(downloads) {
+        downloads.filter { it.state != DownloadState.COMPLETED }.sortedByDescending { it.createdAt }
     }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 40.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        item {
-            Column {
-                Text("Downloads", color = colors.onBackground, style = MaterialTheme.typography.displaySmall)
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    "Saved inside Reelweft for offline playback. Export a copy whenever you want it in Movies/Reelweft.",
-                    color = colors.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            }
+    val completed = remember(downloads) {
+        downloads.filter { it.state == DownloadState.COMPLETED }.sortedByDescending { it.createdAt }
+    }
+    val libraryBytes = remember(completed) {
+        completed.sumOf { item ->
+            File(item.filePath).length().takeIf { it > 0L } ?: item.downloaded
         }
+    }
+    val freeBytes = remember(downloads) { deviceFreeBytes() }
 
-        if (downloads.isNotEmpty()) {
-            item {
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = colors.secondaryContainer,
-                    contentColor = colors.onSecondaryContainer,
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 320.dp),
+            modifier = Modifier
+                .widthIn(max = 1120.dp)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 40.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
+                Column {
+                    Text("Downloads", color = colors.onBackground, style = MaterialTheme.typography.displaySmall)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "Saved inside Reelweft for offline playback. Export a copy whenever you want it in Movies/Reelweft.",
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+            }
+
+            if (downloads.isNotEmpty()) {
+                item(key = "summary", span = { GridItemSpan(maxLineSpan) }, contentType = "summary") {
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = colors.secondaryContainer,
+                        contentColor = colors.onSecondaryContainer,
                     ) {
-                        Icon(Icons.Rounded.Storage, contentDescription = null, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            "${formatBytes(libraryBytes)} offline · ${completed.size} ${if (completed.size == 1) "title" else "titles"} · ${formatBytes(deviceFreeBytes())} free",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.Storage, contentDescription = null, modifier = Modifier.size(22.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                "${formatBytes(libraryBytes)} offline · ${completed.size} ${if (completed.size == 1) "title" else "titles"} · ${formatBytes(freeBytes)} free",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        if (downloads.isEmpty()) {
-            item {
-                EmptyState(
-                    title = "Take it with you",
-                    body = "Open any title, choose a source, then tap the download button. Direct MP4 files save here and play offline; DASH/HLS export is coming next.",
-                    modifier = Modifier.padding(top = 36.dp),
-                )
+            if (downloads.isEmpty()) {
+                item(key = "empty", span = { GridItemSpan(maxLineSpan) }, contentType = "state") {
+                    EmptyState(
+                        title = "Take it with you",
+                        body = "Open any title, choose a source, then tap the download button. Direct MP4 files save here and play offline; DASH/HLS export is coming next.",
+                        modifier = Modifier.padding(top = 36.dp),
+                    )
+                }
             }
-        }
 
-        if (active.isNotEmpty()) {
-            item {
-                Text("In progress", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
+            if (active.isNotEmpty()) {
+                item(key = "active-title", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
+                    Text("In progress", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
+                }
+                items(active, key = { "active:${it.id}" }, contentType = { "download" }) { item ->
+                    DownloadCard(
+                        item = item,
+                        modifier = Modifier.animateItem(),
+                        onPause = { viewModel.pauseDownload(item) },
+                        onResume = { viewModel.resumeDownload(item) },
+                        onCancel = { viewModel.cancelDownload(item) },
+                        onDelete = { deleteTarget = item },
+                        onPlay = { viewModel.playDownloaded(item) },
+                        onVlc = { viewModel.openDownloadInExternalPlayer(item) },
+                        onExport = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                viewModel.exportDownload(item)
+                            } else {
+                                exportTarget = item
+                                exportLauncher.launch(item.fileName)
+                            }
+                        },
+                    )
+                }
             }
-            items(active, key = { "active:${it.id}" }) { item ->
-                DownloadCard(
-                    item = item,
-                    onPause = { viewModel.pauseDownload(item) },
-                    onResume = { viewModel.resumeDownload(item) },
-                    onCancel = { viewModel.cancelDownload(item) },
-                    onDelete = { deleteTarget = item },
-                    onPlay = { viewModel.playDownloaded(item) },
-                    onVlc = { viewModel.openDownloadInExternalPlayer(item) },
-                    onExport = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            viewModel.exportDownload(item)
-                        } else {
-                            exportTarget = item
-                            exportLauncher.launch(item.fileName)
-                        }
-                    },
-                )
-            }
-        }
 
-        if (completed.isNotEmpty()) {
-            item {
-                Text("Offline library", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
-            }
-            items(completed, key = { "done:${it.id}" }) { item ->
-                DownloadCard(
-                    item = item,
-                    onPause = { viewModel.pauseDownload(item) },
-                    onResume = { viewModel.resumeDownload(item) },
-                    onCancel = { viewModel.cancelDownload(item) },
-                    onDelete = { deleteTarget = item },
-                    onPlay = { viewModel.playDownloaded(item) },
-                    onVlc = { viewModel.openDownloadInExternalPlayer(item) },
-                    onExport = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            viewModel.exportDownload(item)
-                        } else {
-                            exportTarget = item
-                            exportLauncher.launch(item.fileName)
-                        }
-                    },
-                )
+            if (completed.isNotEmpty()) {
+                item(key = "completed-title", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
+                    Text("Offline library", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
+                }
+                items(completed, key = { "done:${it.id}" }, contentType = { "download" }) { item ->
+                    DownloadCard(
+                        item = item,
+                        modifier = Modifier.animateItem(),
+                        onPause = { viewModel.pauseDownload(item) },
+                        onResume = { viewModel.resumeDownload(item) },
+                        onCancel = { viewModel.cancelDownload(item) },
+                        onDelete = { deleteTarget = item },
+                        onPlay = { viewModel.playDownloaded(item) },
+                        onVlc = { viewModel.openDownloadInExternalPlayer(item) },
+                        onExport = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                viewModel.exportDownload(item)
+                            } else {
+                                exportTarget = item
+                                exportLauncher.launch(item.fileName)
+                            }
+                        },
+                    )
+                }
             }
         }
     }
@@ -216,17 +235,34 @@ private fun DownloadCard(
     onPlay: () -> Unit,
     onVlc: () -> Unit,
     onExport: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
     val completed = item.state == DownloadState.COMPLETED
     val filePresent = remember(item.filePath, item.state) { File(item.filePath).isFile }
-    val fraction = if (item.total != null && item.total > 0L) {
+    val targetFraction = if (item.total != null && item.total > 0L) {
         (item.downloaded.toFloat() / item.total.toFloat()).coerceIn(0f, 1f)
     } else {
         0f
     }
+    val animatedFraction by animateFloatAsState(
+        targetValue = targetFraction,
+        animationSpec = tween(400),
+        label = "download-fraction",
+    )
+    val posterModel = remember(item.posterUrl, context) {
+        item.posterUrl?.takeIf { it.isNotBlank() }?.let { url ->
+            ImageRequest.Builder(context)
+                .data(url)
+                .size(220)
+                .crossfade(Motion.Medium)
+                .build()
+        }
+    }
 
     Card(
+        modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -241,9 +277,9 @@ private fun DownloadCard(
                         .background(colors.surfaceVariant),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (!item.posterUrl.isNullOrBlank()) {
+                    if (posterModel != null) {
                         AsyncImage(
-                            model = item.posterUrl,
+                            model = posterModel,
                             contentDescription = item.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
@@ -346,7 +382,7 @@ private fun DownloadCard(
             if (item.state == DownloadState.DOWNLOADING || item.state == DownloadState.PAUSING) {
                 if (item.total != null && item.total > 0L) {
                     LinearProgressIndicator(
-                        progress = { fraction },
+                        progress = { animatedFraction },
                         modifier = Modifier.fillMaxWidth().height(8.dp),
                         trackColor = colors.surfaceContainerHighest,
                     )
@@ -408,7 +444,13 @@ private fun statusText(item: DownloadItem): String = when (item.state) {
         } else {
             ""
         }
-        "$size$speed"
+        val eta = if (item.bytesPerSecond > 1.0 && item.total != null && item.total > item.downloaded) {
+            val seconds = ((item.total - item.downloaded) / item.bytesPerSecond).toLong()
+            " · ${formatEta(seconds)} left"
+        } else {
+            ""
+        }
+        "$size$speed$eta"
     }
     DownloadState.PAUSING -> "Pausing…"
     DownloadState.PAUSED -> "Paused · ${formatBytes(item.downloaded)} downloaded"
@@ -416,6 +458,18 @@ private fun statusText(item: DownloadItem): String = when (item.state) {
     DownloadState.COMPLETED -> {
         val subtitle = if (item.subtitlePath != null) " · subtitle saved" else ""
         "${formatBytes(item.downloaded)} · Saved offline$subtitle"
+    }
+}
+
+private fun formatEta(seconds: Long): String {
+    val safe = seconds.coerceAtLeast(0L)
+    val hours = safe / 3600
+    val minutes = (safe % 3600) / 60
+    val secs = safe % 60
+    return when {
+        hours > 0 -> "${hours}h ${minutes}m"
+        minutes > 0 -> "${minutes}m ${secs}s"
+        else -> "${secs}s"
     }
 }
 

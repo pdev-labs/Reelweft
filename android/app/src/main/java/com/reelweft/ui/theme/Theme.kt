@@ -30,6 +30,7 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 data class AppearanceSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val useDynamicColor: Boolean = false,
+    val playerGestures: Boolean = true,
 )
 
 /** Small SharedPreferences-backed store for appearance choices. */
@@ -40,6 +41,7 @@ class AppearanceStore(context: Context) {
         themeMode = runCatching { ThemeMode.valueOf(prefs.getString("theme_mode", ThemeMode.SYSTEM.name)!!) }
             .getOrDefault(ThemeMode.SYSTEM),
         useDynamicColor = prefs.getBoolean("dynamic_color", false),
+        playerGestures = prefs.getBoolean("player_gestures", true),
     )
 
     fun setThemeMode(mode: ThemeMode) {
@@ -48,6 +50,10 @@ class AppearanceStore(context: Context) {
 
     fun setDynamicColor(enabled: Boolean) {
         prefs.edit().putBoolean("dynamic_color", enabled).apply()
+    }
+
+    fun setPlayerGestures(enabled: Boolean) {
+        prefs.edit().putBoolean("player_gestures", enabled).apply()
     }
 }
 

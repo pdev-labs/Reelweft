@@ -7,9 +7,11 @@ import com.reelweft.data.Release
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import androidx.compose.runtime.Immutable
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.Executors
 
 enum class DownloadState(val wire: String) {
     QUEUED("queued"),
@@ -20,6 +22,7 @@ enum class DownloadState(val wire: String) {
     FAILED("failed"),
 }
 
+@Immutable
 data class DownloadItem(
     val id: String,
     val title: String,
@@ -107,6 +110,9 @@ object DownloadStore {
     private const val FILE_NAME = "downloads.json"
 
     private val lock = Any()
+    private val writer = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "reelweft-download-store").apply { isDaemon = true }
+    }
     private var appContext: Context? = null
     private var loaded = false
     private val _items = MutableStateFlow<List<DownloadItem>>(emptyList())
@@ -153,14 +159,22 @@ object DownloadStore {
     ): DownloadItem? {
         synchronized(lock) {
             var changed: DownloadItem? = null
+            var didChange = false
             _items.value = _items.value.map { item ->
                 if (item.id == id) {
-                    transform(item).also { changed = it }
+                    val next = transform(item)
+                    if (next != item) {
+                        changed = next
+                        didChange = true
+                        next
+                    } else {
+                        item
+                    }
                 } else {
                     item
                 }
             }
-            if (changed != null && persist) persistLocked()
+            if (didChange && persist) persistLocked()
             return changed
         }
     }
@@ -199,17 +213,20 @@ object DownloadStore {
 
     private fun persistLocked() {
         val context = appContext ?: return
-        runCatching {
-            val array = JSONArray()
-            _items.value.forEach { item -> array.put(itemToJson(item)) }
-            val target = File(context.filesDir, FILE_NAME)
-            val temp = File(context.filesDir, "$FILE_NAME.tmp")
-            temp.writeText(array.toString())
-            if (!temp.renameTo(target)) {
-                target.writeText(array.toString())
-                temp.delete()
-            }
-        }.onFailure { Log.w(TAG, "Could not save download queue: ${it.message}") }
+        val snapshot = _items.value.toList()
+        writer.execute {
+            runCatching {
+                val array = JSONArray()
+                snapshot.forEach { item -> array.put(itemToJson(item)) }
+                val target = File(context.filesDir, FILE_NAME)
+                val temp = File(context.filesDir, "$FILE_NAME.tmp")
+                temp.writeText(array.toString())
+                if (!temp.renameTo(target)) {
+                    target.writeText(array.toString())
+                    temp.delete()
+                }
+            }.onFailure { Log.w(TAG, "Could not save download queue: ${it.message}") }
+        }
     }
 
     private fun readItems(context: Context): List<DownloadItem> {

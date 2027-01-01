@@ -1,6 +1,17 @@
 package com.reelweft.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,17 +22,22 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.items as lazyGridItems
+import androidx.compose.foundation.lazy.items as lazyListItems
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -29,24 +45,33 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reelweft.ui.AppViewModel
+import com.reelweft.ui.Motion
 import com.reelweft.ui.components.EmptyState
 import com.reelweft.ui.components.ErrorState
 import com.reelweft.ui.components.LoadingState
 import com.reelweft.ui.components.PosterCard
+import com.reelweft.ui.rememberInteractionScale
 
 private val providers = listOf(
     "moviebox" to "MovieBox",
@@ -56,189 +81,345 @@ private val providers = listOf(
     "bdix_dhakaflix" to "DhakaFlix",
 )
 
+private enum class SearchPane { Suggestions, History, Loading, Error, Results, Empty }
+
 @Composable
 fun SearchScreen(viewModel: AppViewModel) {
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
     val suggestions by viewModel.searchSuggestions.collectAsStateWithLifecycle()
+    val history by viewModel.searchHistory.collectAsStateWithLifecycle()
     val state by viewModel.search.collectAsStateWithLifecycle()
     val provider by viewModel.searchProvider.collectAsStateWithLifecycle()
     val keyboard = LocalSoftwareKeyboardController.current
     val colors = MaterialTheme.colorScheme
+    var showClearHistory by remember { mutableStateOf(false) }
     val submit = {
         keyboard?.hide()
         viewModel.submitSearch()
     }
+    val pane = when {
+        suggestions.isNotEmpty() -> SearchPane.Suggestions
+        query.isBlank() && history.isNotEmpty() -> SearchPane.History
+        state.loading && state.data.isEmpty() -> SearchPane.Loading
+        state.error != null -> SearchPane.Error
+        state.data.isNotEmpty() -> SearchPane.Results
+        state.loading -> SearchPane.Loading
+        else -> SearchPane.Empty
+    }
 
-    Column(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp)) {
-            Text("Search", color = colors.onBackground, style = MaterialTheme.typography.displaySmall)
-            Spacer(Modifier.height(14.dp))
-            TextField(
-                value = query,
-                onValueChange = viewModel::onSearchQueryChange,
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Movies, series, anime…") },
-                singleLine = true,
-                shape = MaterialTheme.shapes.extraLarge,
-                textStyle = MaterialTheme.typography.bodyLarge,
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.onSurfaceVariant) },
-                trailingIcon = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = viewModel::clearSearch) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Clear search", tint = colors.onSurfaceVariant)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier
+                .widthIn(max = 1120.dp)
+                .fillMaxSize(),
+        ) {
+            Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp)) {
+                Text("Search", color = colors.onBackground, style = MaterialTheme.typography.displaySmall)
+                Spacer(Modifier.height(14.dp))
+                TextField(
+                    value = query,
+                    onValueChange = viewModel::onSearchQueryChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Movies, series, anime…") },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.extraLarge,
+                    textStyle = MaterialTheme.typography.bodyLarge,
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.onSurfaceVariant) },
+                    trailingIcon = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (query.isNotEmpty()) {
+                                IconButton(onClick = viewModel::clearSearch) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear search", tint = colors.onSurfaceVariant)
+                                }
+                            }
+                            IconButton(onClick = submit) {
+                                Icon(Icons.Rounded.ArrowForward, contentDescription = "Search", tint = colors.primary)
                             }
                         }
-                        IconButton(onClick = submit) {
-                            Icon(Icons.Rounded.ArrowForward, contentDescription = "Search", tint = colors.primary)
-                        }
-                    }
-                },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { submit() }),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = colors.surfaceContainerHighest,
-                    unfocusedContainerColor = colors.surfaceContainerHigh,
-                    disabledContainerColor = colors.surfaceContainerLow,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    disabledIndicatorColor = Color.Transparent,
-                    cursorColor = colors.primary,
-                    focusedTextColor = colors.onSurface,
-                    unfocusedTextColor = colors.onSurface,
-                    focusedPlaceholderColor = colors.onSurfaceVariant,
-                    unfocusedPlaceholderColor = colors.onSurfaceVariant,
-                ),
-            )
-        }
-
-        if (suggestions.isNotEmpty()) {
-            Spacer(Modifier.height(10.dp))
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 36.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                item(key = "suggestions-label") {
-                    Text(
-                        "Suggestions",
-                        color = colors.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
-                    )
-                }
-                items(count = suggestions.size, key = { index -> suggestions[index] }) { index ->
-                    val suggestion = suggestions[index]
-                    SuggestionRow(
-                        suggestion = suggestion,
-                        onClick = {
-                            keyboard?.hide()
-                            viewModel.selectSuggestion(suggestion)
-                        },
-                    )
-                }
-                item(key = "suggestions-hint") {
-                    Text(
-                        "Suggestions come from MovieBox. Pick one to search, or press the arrow for your exact text.",
-                        color = colors.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(start = 4.dp, top = 6.dp),
-                    )
-                }
-            }
-        } else {
-            Column(Modifier.padding(start = 20.dp, end = 20.dp)) {
-                Spacer(Modifier.height(12.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(providers.size) { index ->
-                        val (id, label) = providers[index]
-                        val selected = provider == id
-                        FilterChip(
-                            selected = selected,
-                            onClick = { viewModel.selectProvider(id) },
-                            label = { Text(label) },
-                            shape = MaterialTheme.shapes.large,
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = colors.secondaryContainer,
-                                selectedLabelColor = colors.onSecondaryContainer,
-                                containerColor = colors.surfaceContainerLow,
-                                labelColor = colors.onSurfaceVariant,
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = selected,
-                                borderColor = Color.Transparent,
-                                selectedBorderColor = Color.Transparent,
-                            ),
-                        )
-                    }
-                }
-            }
-
-            when {
-                state.loading && state.data.isEmpty() -> LoadingState(label = "Searching ${providerLabel(provider)}…")
-                state.error != null -> ErrorState(state.error!!, onRetry = { viewModel.submitSearch() }, modifier = Modifier.padding(top = 28.dp))
-                state.data.isNotEmpty() -> {
-                    Spacer(Modifier.height(10.dp))
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(138.dp),
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 36.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        items(state.data, key = { it.id.provider + ":" + it.id.value }) { item ->
-                            PosterCard(item = item, onClick = { viewModel.openDetails(item) }, cardWidth = 146)
-                        }
-                    }
-                }
-                state.loading -> LoadingState(label = "Searching…")
-                else -> EmptyState(
-                    title = "What are you in the mood for?",
-                    body = "Search across providers. Results stay on your device — no account needed.",
-                    modifier = Modifier.padding(top = 48.dp),
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { submit() }),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = colors.surfaceContainerHighest,
+                        unfocusedContainerColor = colors.surfaceContainerHigh,
+                        disabledContainerColor = colors.surfaceContainerLow,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        disabledIndicatorColor = Color.Transparent,
+                        cursorColor = colors.primary,
+                        focusedTextColor = colors.onSurface,
+                        unfocusedTextColor = colors.onSurface,
+                        focusedPlaceholderColor = colors.onSurfaceVariant,
+                        unfocusedPlaceholderColor = colors.onSurfaceVariant,
+                    ),
                 )
             }
+
+            AnimatedContent(
+                targetState = pane,
+                transitionSpec = {
+                    fadeIn(animationSpec = tween(Motion.Medium)) togetherWith
+                        fadeOut(animationSpec = tween(Motion.Fast))
+                },
+                label = "search-pane",
+                modifier = Modifier.fillMaxSize(),
+            ) { current ->
+                if (current == SearchPane.Suggestions) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 36.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        item(key = "suggestions-label", contentType = "header") {
+                            Text(
+                                "Suggestions",
+                                color = colors.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
+                            )
+                        }
+                        lazyListItems(suggestions, key = { it }, contentType = { "suggestion" }) { suggestion ->
+                            SearchActionRow(
+                                icon = Icons.Rounded.Search,
+                                label = suggestion,
+                                onClick = {
+                                    keyboard?.hide()
+                                    viewModel.selectSuggestion(suggestion)
+                                },
+                                trailing = {
+                                    Icon(
+                                        Icons.Rounded.ArrowForward,
+                                        contentDescription = null,
+                                        tint = colors.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                            )
+                        }
+                        item(key = "suggestions-hint", contentType = "footer") {
+                            Text(
+                                "Suggestions come from MovieBox. Pick one to search, or press the arrow for your exact text.",
+                                color = colors.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(start = 4.dp, top = 6.dp),
+                            )
+                        }
+                    }
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        Column(Modifier.padding(start = 20.dp, end = 20.dp)) {
+                            Spacer(Modifier.height(12.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(providers.size) { index ->
+                                    val (id, label) = providers[index]
+                                    val selected = provider == id
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { viewModel.selectProvider(id) },
+                                        label = { Text(label) },
+                                        shape = MaterialTheme.shapes.large,
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = colors.secondaryContainer,
+                                            selectedLabelColor = colors.onSecondaryContainer,
+                                            containerColor = colors.surfaceContainerLow,
+                                            labelColor = colors.onSurfaceVariant,
+                                        ),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = true,
+                                            selected = selected,
+                                            borderColor = Color.Transparent,
+                                            selectedBorderColor = Color.Transparent,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+
+                        when (current) {
+                            SearchPane.History -> HistoryPanel(
+                                history = history,
+                                onPick = { entry ->
+                                    keyboard?.hide()
+                                    viewModel.submitSearch(entry)
+                                },
+                                onDelete = viewModel::removeSearchHistory,
+                                onClearAll = { showClearHistory = true },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            SearchPane.Loading -> LoadingState(label = "Searching ${providerLabel(provider)}…")
+                            SearchPane.Error -> ErrorState(
+                                message = state.error.orEmpty(),
+                                onRetry = { viewModel.submitSearch() },
+                                modifier = Modifier.padding(top = 28.dp),
+                            )
+                            SearchPane.Results -> {
+                                Spacer(Modifier.height(10.dp))
+                                LazyVerticalGrid(
+                                    columns = GridCells.Adaptive(138.dp),
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 36.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                                ) {
+                                    lazyGridItems(
+                                        items = state.data,
+                                        key = { it.id.provider + ":" + it.id.value },
+                                        contentType = { "poster" },
+                                    ) { item ->
+                                        PosterCard(
+                                            item = item,
+                                            onClick = { viewModel.openDetails(item) },
+                                            modifier = Modifier.animateItem(),
+                                            cardWidth = null,
+                                        )
+                                    }
+                                }
+                            }
+                            SearchPane.Empty -> EmptyState(
+                                title = "What are you in the mood for?",
+                                body = "Search across providers. Results stay on your device — no account needed.",
+                                modifier = Modifier.padding(top = 48.dp),
+                            )
+                            SearchPane.Suggestions -> Unit
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showClearHistory) {
+        AlertDialog(
+            onDismissRequest = { showClearHistory = false },
+            title = { Text("Clear search history?") },
+            text = { Text("All recent searches on this device will be removed.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.clearSearchHistory()
+                        showClearHistory = false
+                    },
+                ) {
+                    Text("Clear all")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearHistory = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun HistoryPanel(
+    history: List<String>,
+    onPick: (String) -> Unit,
+    onDelete: (String) -> Unit,
+    onClearAll: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 36.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item(key = "history-header", contentType = "header") {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    "Recent searches",
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                TextButton(onClick = onClearAll) {
+                    Text("Clear all")
+                }
+            }
+        }
+        lazyListItems(history, key = { it.lowercase() }, contentType = { "history" }) { entry ->
+            SearchActionRow(
+                icon = Icons.Rounded.History,
+                label = entry,
+                onClick = { onPick(entry) },
+                modifier = Modifier.animateItem(),
+                trailing = {
+                    IconButton(onClick = { onDelete(entry) }) {
+                        Icon(
+                            Icons.Rounded.Delete,
+                            contentDescription = "Remove $entry",
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                },
+            )
         }
     }
 }
 
 @Composable
-private fun SuggestionRow(suggestion: String, onClick: () -> Unit) {
+private fun SearchActionRow(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
+) {
     val colors = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    val scale = rememberInteractionScale(interactionSource, focusedScale = 1.015f)
     Surface(
-        onClick = onClick,
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
         shape = MaterialTheme.shapes.large,
         color = colors.surfaceContainerLow,
         contentColor = colors.onSurface,
+        border = if (focused) BorderStroke(2.dp, colors.primary) else null,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                Icons.Rounded.Search,
+                icon,
                 contentDescription = null,
                 tint = colors.primary,
                 modifier = Modifier.size(20.dp),
             )
             Spacer(Modifier.width(12.dp))
             Text(
-                suggestion,
+                label,
                 color = colors.onSurface,
                 style = MaterialTheme.typography.bodyLarge,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).padding(vertical = 6.dp),
             )
-            Spacer(Modifier.width(8.dp))
-            Icon(
-                Icons.Rounded.ArrowForward,
-                contentDescription = null,
-                tint = colors.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
-            )
+            if (trailing != null) {
+                Spacer(Modifier.width(4.dp))
+                trailing()
+            }
         }
     }
 }

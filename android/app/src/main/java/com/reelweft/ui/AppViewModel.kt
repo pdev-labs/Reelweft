@@ -15,6 +15,7 @@ import com.reelweft.data.ReelweftRepository
 import com.reelweft.data.NativeReelweftRepository
 import com.reelweft.data.PlaybackSource
 import com.reelweft.data.Release
+import com.reelweft.data.SearchHistoryStore
 import com.reelweft.data.SubtitleOption
 import com.reelweft.data.releaseToJson
 import com.reelweft.download.DownloadExporter
@@ -114,8 +115,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val repository: ReelweftRepository = NativeReelweftRepository(application)
     private val updates = UpdateManager(application)
     private val appearanceStore = AppearanceStore(application)
+    private val historyStore = SearchHistoryStore(application)
 
     val appearance = MutableStateFlow(appearanceStore.load())
+    val searchHistory = MutableStateFlow(historyStore.load())
     val screen = MutableStateFlow<Screen>(Screen.Home)
     val activeTab = MutableStateFlow(HomeTab.HOME)
     val home = MutableStateFlow(LoadState<List<CatalogItem>>(emptyList()))
@@ -153,6 +156,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setDynamicColor(enabled: Boolean) {
         appearanceStore.setDynamicColor(enabled)
         appearance.value = appearance.value.copy(useDynamicColor = enabled)
+    }
+
+    fun setPlayerGestures(enabled: Boolean) {
+        appearanceStore.setPlayerGestures(enabled)
+        appearance.value = appearance.value.copy(playerGestures = enabled)
     }
 
     fun emit(message: String) {
@@ -266,6 +274,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val clean = value.trim()
         if (clean.length < 2) {
             searchSuggestions.value = emptyList()
+            if (clean.isEmpty()) {
+                searchJob?.cancel()
+                search.value = LoadState(emptyList())
+            }
             return
         }
         suggestJob = viewModelScope.launch {
@@ -298,6 +310,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         search.value = LoadState(emptyList())
     }
 
+    fun removeSearchHistory(query: String) {
+        searchHistory.value = historyStore.remove(query)
+    }
+
+    fun clearSearchHistory() {
+        searchHistory.value = historyStore.clear()
+    }
+
     fun submitSearch(query: String = searchQuery.value) {
         suggestJob?.cancel()
         searchSuggestions.value = emptyList()
@@ -307,6 +327,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             search.value = LoadState(emptyList())
             return
         }
+        searchHistory.value = historyStore.add(clean)
         searchJob?.cancel()
         search.value = search.value.copy(loading = true, error = null)
         searchJob = viewModelScope.launch {

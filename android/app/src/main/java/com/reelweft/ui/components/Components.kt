@@ -1,7 +1,11 @@
 package com.reelweft.ui.components
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -21,21 +24,25 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.reelweft.data.CatalogItem
+import com.reelweft.ui.Motion
+import com.reelweft.ui.rememberInteractionScale
 
 @Composable
 fun LoadingState(modifier: Modifier = Modifier, label: String = "Loading…") {
@@ -86,31 +93,56 @@ fun EmptyState(title: String, body: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun PosterCard(item: CatalogItem, onClick: () -> Unit, modifier: Modifier = Modifier, cardWidth: Int = 136) {
-    var focused by remember { mutableStateOf(false) }
+fun PosterCard(
+    item: CatalogItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    cardWidth: Int? = 136,
+) {
+    val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    val scale = rememberInteractionScale(interactionSource, focusedScale = 1.04f)
+    val poster = item.posterUrl
+    val imageModel = remember(poster, context) {
+        if (poster.isNullOrBlank()) {
+            null
+        } else {
+            ImageRequest.Builder(context)
+                .data(poster)
+                .size(360)
+                .crossfade(Motion.Medium)
+                .build()
+        }
+    }
+    val widthModifier = if (cardWidth != null) Modifier.width(cardWidth.dp) else Modifier.fillMaxWidth()
+
     Card(
-        onClick = onClick,
         modifier = modifier
-            .width(cardWidth.dp)
-            .onFocusChanged { focused = it.isFocused }
-            .then(
-                if (focused) {
-                    Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.large)
-                } else {
-                    Modifier
-                },
+            .then(widthModifier)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = onClick,
             ),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = if (focused) BorderStroke(2.dp, colors.primary) else null,
     ) {
         Box(
-            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(MaterialTheme.colorScheme.surfaceVariant),
+            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(colors.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
-            if (!item.posterUrl.isNullOrBlank()) {
+            if (imageModel != null) {
                 AsyncImage(
-                    model = item.posterUrl,
+                    model = imageModel,
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
@@ -118,16 +150,16 @@ fun PosterCard(item: CatalogItem, onClick: () -> Unit, modifier: Modifier = Modi
             } else {
                 Text(
                     item.title.take(1).uppercase(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = colors.onSurfaceVariant,
                     style = MaterialTheme.typography.headlineMedium,
                 )
             }
             Box(
                 Modifier.fillMaxSize().background(
                     Brush.verticalGradient(
-                        0f to androidx.compose.ui.graphics.Color.Transparent,
-                        0.72f to androidx.compose.ui.graphics.Color.Transparent,
-                        1f to androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.35f),
+                        0f to Color.Transparent,
+                        0.72f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = 0.35f),
                     ),
                 ),
             )
@@ -135,7 +167,7 @@ fun PosterCard(item: CatalogItem, onClick: () -> Unit, modifier: Modifier = Modi
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Text(
                 item.title,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = colors.onSurface,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
@@ -144,7 +176,7 @@ fun PosterCard(item: CatalogItem, onClick: () -> Unit, modifier: Modifier = Modi
             val meta = listOfNotNull(item.year, if (item.mediaType == "series") "Series" else null).joinToString(" · ")
             if (meta.isNotBlank()) {
                 Spacer(Modifier.height(3.dp))
-                Text(meta, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                Text(meta, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, maxLines = 1)
             }
         }
     }

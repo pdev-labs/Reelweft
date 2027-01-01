@@ -1,10 +1,13 @@
 package com.reelweft.data
 
+import androidx.compose.runtime.Immutable
 import org.json.JSONArray
 import org.json.JSONObject
 
+@Immutable
 data class MediaId(val provider: String, val value: String)
 
+@Immutable
 data class CatalogItem(
     val id: MediaId,
     val title: String,
@@ -14,16 +17,20 @@ data class CatalogItem(
     val seasonCount: Int?,
 )
 
+@Immutable
 data class Episode(
     val season: Int,
     val number: Int,
     val title: String?,
 )
 
+@Immutable
 data class Season(val number: Int, val episodes: List<Episode>)
 
+@Immutable
 data class AudioTrack(val subjectId: String, val language: String, val label: String)
 
+@Immutable
 data class MediaDetails(
     val id: MediaId,
     val title: String,
@@ -45,6 +52,7 @@ data class MediaDetails(
         (listOf(id.value) + dubs.map { it.subjectId }).filter { it.isNotBlank() }.distinct().sorted()
 }
 
+@Immutable
 data class SourceMirror(
     val label: String,
     val resolverUrl: String,
@@ -52,6 +60,7 @@ data class SourceMirror(
     val directFile: Boolean,
 )
 
+@Immutable
 data class Release(
     val provider: String,
     val filename: String,
@@ -68,8 +77,10 @@ data class Release(
         get() = quality?.takeIf { it.isNotBlank() } ?: "Auto"
 }
 
+@Immutable
 data class SubtitleOption(val name: String, val url: String)
 
+@Immutable
 data class PlaybackSource(
     val provider: String,
     val url: String,
@@ -79,8 +90,10 @@ data class PlaybackSource(
     val maxHeight: Int?,
 )
 
+@Immutable
 data class RelayInfo(val sessionId: String, val url: String, val subtitleUrl: String?)
 
+@Immutable
 data class DownloadJobStatus(
     val jobId: String,
     val state: String,

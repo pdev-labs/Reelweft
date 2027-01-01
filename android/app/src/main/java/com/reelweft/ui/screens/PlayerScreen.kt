@@ -3,37 +3,60 @@ package com.reelweft.ui.screens
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.media.AudioManager
 import android.net.Uri
+import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.BrightnessMedium
+import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -49,9 +72,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -63,20 +92,68 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.reelweft.ui.Motion
 import com.reelweft.ui.PlayerRequest
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private const val MAX_ZOOM = 3f
+
+private enum class GestureMode {
+    Undecided,
+    LongPress,
+    Scrub,
+    Brightness,
+    Volume,
+    Pinch,
+    Pan,
+}
+
+private data class PlayerHud(
+    val icon: ImageVector,
+    val text: String,
+    val fraction: Float? = null,
+)
 
 @Composable
-fun PlayerScreen(request: PlayerRequest, onBack: () -> Unit) {
+fun PlayerScreen(
+    request: PlayerRequest,
+    onBack: () -> Unit,
+    gesturesEnabled: Boolean = true,
+) {
     val context = LocalContext.current
     val view = LocalView.current
+    val activity = remember(context) { context.findActivity() }
+    val configuration = LocalConfiguration.current
+    val haptics = LocalHapticFeedback.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val audioManager = remember(context) {
+        context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    }
+    val initialBrightness = remember(activity) {
+        activity?.window?.attributes?.screenBrightness
+            ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+    }
+    val initialVolume = remember(audioManager) {
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max.toFloat()
+    }
+
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var buffering by remember { mutableStateOf(true) }
     var playing by remember { mutableStateOf(false) }
@@ -86,59 +163,102 @@ fun PlayerScreen(request: PlayerRequest, onBack: () -> Unit) {
     var durationMs by remember { mutableStateOf(0L) }
     var scrubbing by remember { mutableStateOf(false) }
     var scrubFraction by remember { mutableStateOf(0f) }
+    var zoom by remember { mutableStateOf(1f) }
+    var pan by remember { mutableStateOf(Offset.Zero) }
+    var locked by remember { mutableStateOf(false) }
+    var playbackSpeed by remember { mutableStateOf(1f) }
+    var brightness by remember(activity) {
+        mutableStateOf(if (initialBrightness >= 0f) initialBrightness else 0.5f)
+    }
+    var volumeFraction by remember(audioManager) { mutableStateOf(initialVolume) }
+    var hud by remember { mutableStateOf<PlayerHud?>(null) }
+    var hudVisible by remember { mutableStateOf(false) }
+    var hudToken by remember { mutableStateOf(0) }
+    val speedOptions = remember { listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f) }
+
+    fun showHud(icon: ImageVector, text: String, fraction: Float? = null) {
+        hud = PlayerHud(icon, text, fraction)
+        hudToken += 1
+        hudVisible = true
+    }
+
+    fun applyWindowBrightness(value: Float) {
+        val window = activity?.window ?: return
+        val attributes = window.attributes
+        attributes.screenBrightness = value.coerceIn(0.01f, 1f)
+        window.attributes = attributes
+    }
 
     val player = remember(request.streamUrl, request.subtitleUrl) {
-        ExoPlayer.Builder(context).build().apply {
-            val subtitles = if (request.subtitleUrl != null) {
-                listOf(
-                    MediaItem.SubtitleConfiguration.Builder(Uri.parse(request.subtitleUrl))
-                        .setMimeType(request.subtitleMimeType ?: "text/vtt")
-                        .setLanguage("und")
-                        .setLabel(request.subtitleName ?: "Subtitle")
-                        .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                        .build(),
-                )
-            } else {
-                emptyList()
-            }
-            val item = MediaItem.Builder()
-                .setUri(request.streamUrl)
-                .setSubtitleConfigurations(subtitles)
-                .build()
-            val listener = object : Player.Listener {
-                override fun onPlayerError(error: PlaybackException) {
-                    errorMessage = friendlyPlaybackError(error)
-                    buffering = false
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
+            .build()
+        ExoPlayer.Builder(context)
+            .setLoadControl(loadControl)
+            .setAudioAttributes(AudioAttributes.DEFAULT, true)
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+            .apply {
+                val subtitles = if (request.subtitleUrl != null) {
+                    listOf(
+                        MediaItem.SubtitleConfiguration.Builder(Uri.parse(request.subtitleUrl))
+                            .setMimeType(request.subtitleMimeType ?: "text/vtt")
+                            .setLanguage("und")
+                            .setLabel(request.subtitleName ?: "Subtitle")
+                            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                            .build(),
+                    )
+                } else {
+                    emptyList()
                 }
+                val item = MediaItem.Builder()
+                    .setUri(request.streamUrl)
+                    .setSubtitleConfigurations(subtitles)
+                    .build()
+                val listener = object : Player.Listener {
+                    override fun onPlayerError(error: PlaybackException) {
+                        errorMessage = friendlyPlaybackError(error)
+                        buffering = false
+                    }
 
-                override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    playing = isPlaying
-                }
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        playing = isPlaying
+                    }
 
-                override fun onPlaybackStateChanged(playbackState: Int) {
-                    buffering = playbackState == Player.STATE_BUFFERING
-                    if (playbackState == Player.STATE_ENDED) {
-                        controlsVisible = true
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        buffering = playbackState == Player.STATE_BUFFERING
+                        if (playbackState == Player.STATE_ENDED) {
+                            controlsVisible = true
+                        }
                     }
                 }
+                addListener(listener)
+                setMediaItem(item)
+                prepare()
+                playWhenReady = true
             }
-            addListener(listener)
-            setMediaItem(item)
-            prepare()
-            playWhenReady = true
-        }
     }
 
     DisposableEffect(player) {
         onDispose { player.release() }
     }
 
+    DisposableEffect(lifecycleOwner, player) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                player.pause()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     DisposableEffect(view) {
-        val activity = view.context.findActivity()
         val window = activity?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
         val previousKeepScreenOn = view.keepScreenOn
         val previousBehavior = controller?.systemBarsBehavior
+        val previousOrientation = activity?.requestedOrientation
         view.keepScreenOn = true
         controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller?.hide(WindowInsetsCompat.Type.systemBars())
@@ -146,6 +266,14 @@ fun PlayerScreen(request: PlayerRequest, onBack: () -> Unit) {
             view.keepScreenOn = previousKeepScreenOn
             controller?.systemBarsBehavior = previousBehavior ?: WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
             controller?.show(WindowInsetsCompat.Type.systemBars())
+            window?.let { playerWindow ->
+                val attributes = playerWindow.attributes
+                attributes.screenBrightness = initialBrightness
+                playerWindow.attributes = attributes
+            }
+            if (previousOrientation != null && activity != null) {
+                activity.requestedOrientation = previousOrientation
+            }
         }
     }
 
@@ -162,27 +290,39 @@ fun PlayerScreen(request: PlayerRequest, onBack: () -> Unit) {
         }
     }
 
-    LaunchedEffect(controlsVisible, interactionTick, playing) {
-        if (controlsVisible && playing) {
+    LaunchedEffect(controlsVisible, interactionTick, playing, scrubbing, locked) {
+        if (controlsVisible && playing && !scrubbing && !locked) {
             delay(4000)
             controlsVisible = false
+        }
+    }
+
+    LaunchedEffect(configuration.orientation, configuration.screenWidthDp) {
+        zoom = 1f
+        pan = Offset.Zero
+    }
+
+    LaunchedEffect(hudToken) {
+        if (hudToken > 0) {
+            delay(1100)
+            hudVisible = false
         }
     }
 
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) {
-                controlsVisible = !controlsVisible
-                if (controlsVisible) interactionTick++
-            },
+            .background(Color.Black),
     ) {
         AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = zoom
+                    scaleY = zoom
+                    translationX = pan.x
+                    translationY = pan.y
+                },
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     this.player = player
@@ -195,21 +335,291 @@ fun PlayerScreen(request: PlayerRequest, onBack: () -> Unit) {
             update = { it.player = player },
         )
 
-        if (buffering && errorMessage == null) {
+        val gestureModifier = when {
+            locked -> Modifier
+            gesturesEnabled -> Modifier.pointerInput("player-gestures", player) {
+                var lastTapTime = 0L
+                var lastTapPosition = Offset.Zero
+                coroutineScope {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val startPosition = down.position
+                        val startWallTime = System.currentTimeMillis()
+                        val startPlaybackPosition = player.currentPosition.coerceAtLeast(0L)
+                        val startBrightness = brightness
+                        val startVolume = volumeFraction
+                        val startZoom = zoom
+                        val doubleTapSlop = viewConfiguration.touchSlop * 4f
+                        var mode = GestureMode.Undecided
+                        var total = Offset.Zero
+                        var lastMovePosition = startPosition
+                        var scrubTarget = startPlaybackPosition
+                        var upPosition = startPosition
+                        var upWallTime = startWallTime
+                        var longPressActive = false
+                        var longPressEnded = false
+
+                        val longPressJob = launch {
+                            delay(viewConfiguration.longPressTimeoutMillis.toLong())
+                            if (mode == GestureMode.Undecided) {
+                                mode = GestureMode.LongPress
+                                longPressActive = true
+                                player.setPlaybackSpeed(2f)
+                                showHud(Icons.Rounded.Speed, "2× speed", null)
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
+                        }
+
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val pressed = event.changes.filter { it.pressed }
+                                if (pressed.isEmpty()) {
+                                    val upChange = event.changes.firstOrNull { it.id == down.id }
+                                        ?: event.changes.firstOrNull()
+                                    if (upChange != null) upPosition = upChange.position
+                                    upWallTime = System.currentTimeMillis()
+                                    break
+                                }
+                                if (pressed.size >= 2) {
+                                    mode = GestureMode.Pinch
+                                    val zoomChange = event.calculateZoom()
+                                    val panChange = event.calculatePan()
+                                    val nextZoom = (zoom * zoomChange).coerceIn(1f, MAX_ZOOM)
+                                    if (nextZoom <= 1.001f) {
+                                        zoom = 1f
+                                        pan = Offset.Zero
+                                    } else {
+                                        zoom = nextZoom
+                                        pan = clampPan(pan + panChange, zoom, size.width, size.height)
+                                    }
+                                    event.changes.forEach { it.consume() }
+                                    lastMovePosition = pressed.first().position
+                                    showHud(Icons.Rounded.ZoomIn, "Zoom ${(zoom * 100).roundToInt()}%", null)
+                                    continue
+                                }
+                                val change = pressed.firstOrNull { it.id == down.id } ?: pressed.first()
+                                val currentPosition = change.position
+                                total = currentPosition - startPosition
+                                if (mode == GestureMode.Pinch) {
+                                    mode = GestureMode.Pan
+                                    lastMovePosition = currentPosition
+                                }
+                                if (mode == GestureMode.Undecided && total.getDistance() > viewConfiguration.touchSlop) {
+                                    mode = when {
+                                        startZoom > 1.01f -> GestureMode.Pan
+                                        abs(total.x) >= abs(total.y) -> GestureMode.Scrub
+                                        startPosition.x < size.width / 2f -> GestureMode.Brightness
+                                        else -> GestureMode.Volume
+                                    }
+                                }
+                                when (mode) {
+                                    GestureMode.Scrub -> {
+                                        val dur = durationMs
+                                        val width = size.width.coerceAtLeast(1).toFloat()
+                                        if (dur > 0L) {
+                                            val deltaMs = (total.x / width * dur.toFloat()).toLong()
+                                            val target = (startPlaybackPosition + deltaMs).coerceIn(0L, dur)
+                                            scrubTarget = target
+                                            val deltaSeconds = (target - startPlaybackPosition) / 1000L
+                                            scrubbing = true
+                                            scrubFraction = target.toFloat() / dur.toFloat()
+                                            val sign = if (deltaSeconds >= 0) "+" else "-"
+                                            showHud(
+                                                Icons.Rounded.FastForward,
+                                                "${formatTime(target)} ($sign${abs(deltaSeconds)}s)",
+                                                null,
+                                            )
+                                        }
+                                        change.consume()
+                                    }
+                                    GestureMode.Brightness -> {
+                                        val height = size.height.coerceAtLeast(1).toFloat()
+                                        val next = (startBrightness - total.y / (height * 0.72f)).coerceIn(0.01f, 1f)
+                                        brightness = next
+                                        applyWindowBrightness(next)
+                                        showHud(Icons.Rounded.BrightnessMedium, "${(next * 100).roundToInt()}%", next)
+                                        change.consume()
+                                    }
+                                    GestureMode.Volume -> {
+                                        val height = size.height.coerceAtLeast(1).toFloat()
+                                        val next = (startVolume - total.y / (height * 0.72f)).coerceIn(0f, 1f)
+                                        volumeFraction = next
+                                        val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                        val target = (next * maxVolume).roundToInt().coerceIn(0, maxVolume)
+                                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+                                        showHud(
+                                            if (next <= 0.001f) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                                            "${(next * 100).roundToInt()}%",
+                                            next,
+                                        )
+                                        change.consume()
+                                    }
+                                    GestureMode.Pan -> {
+                                        pan = clampPan(pan + (currentPosition - lastMovePosition), zoom, size.width, size.height)
+                                        change.consume()
+                                    }
+                                    else -> Unit
+                                }
+                                lastMovePosition = currentPosition
+                            }
+                        } finally {
+                            longPressJob.cancel()
+                            if (longPressActive) {
+                                player.setPlaybackSpeed(playbackSpeed)
+                                longPressActive = false
+                                longPressEnded = true
+                            }
+                            if (scrubbing) scrubbing = false
+                        }
+
+                        when {
+                            longPressEnded || mode == GestureMode.LongPress -> {
+                                showHud(Icons.Rounded.Speed, "Speed ${formatSpeed(playbackSpeed)}", null)
+                            }
+                            mode == GestureMode.Scrub -> {
+                                if (durationMs > 0L) {
+                                    player.seekTo(scrubTarget)
+                                    positionMs = scrubTarget
+                                    interactionTick++
+                                }
+                                scrubbing = false
+                            }
+                            mode == GestureMode.Brightness || mode == GestureMode.Volume -> {
+                                interactionTick++
+                            }
+                            mode == GestureMode.Pinch || mode == GestureMode.Pan -> {
+                                interactionTick++
+                                if (zoom > 1.01f) {
+                                    showHud(Icons.Rounded.ZoomIn, "Zoom ${(zoom * 100).roundToInt()}%", null)
+                                } else {
+                                    zoom = 1f
+                                    pan = Offset.Zero
+                                }
+                            }
+                            mode == GestureMode.Undecided -> {
+                                val now = System.currentTimeMillis()
+                                val tapDistance = (upPosition - startPosition).getDistance()
+                                val isTap = tapDistance <= doubleTapSlop && upWallTime - startWallTime <= 450L
+                                if (isTap) {
+                                    val isDoubleTap = lastTapTime != 0L &&
+                                        now - lastTapTime <= 320L &&
+                                        (upPosition - lastTapPosition).getDistance() <= doubleTapSlop
+                                    if (isDoubleTap) {
+                                        lastTapTime = 0L
+                                        val width = size.width.coerceAtLeast(1).toFloat()
+                                        when {
+                                            upPosition.x < width / 3f -> {
+                                                val target = (player.currentPosition - 10_000L).coerceAtLeast(0L)
+                                                player.seekTo(target)
+                                                positionMs = target
+                                                interactionTick++
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                showHud(Icons.Rounded.Replay10, "10 seconds back", null)
+                                            }
+                                            upPosition.x > width * 2f / 3f -> {
+                                                val current = player.currentPosition.coerceAtLeast(0L)
+                                                val target = if (durationMs > 0L) {
+                                                    (current + 10_000L).coerceAtMost(durationMs)
+                                                } else {
+                                                    current + 10_000L
+                                                }
+                                                player.seekTo(target)
+                                                positionMs = target
+                                                interactionTick++
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                showHud(Icons.Rounded.Forward10, "10 seconds forward", null)
+                                            }
+                                            else -> {
+                                                val wasPlaying = player.isPlaying
+                                                if (wasPlaying) player.pause() else player.play()
+                                                interactionTick++
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                showHud(
+                                                    if (wasPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                                    if (wasPlaying) "Paused" else "Playing",
+                                                    null,
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        lastTapTime = now
+                                        lastTapPosition = upPosition
+                                        controlsVisible = !controlsVisible
+                                        if (controlsVisible) interactionTick++
+                                    }
+                                }
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+            }
+            else -> Modifier.clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {
+                controlsVisible = !controlsVisible
+                if (controlsVisible) interactionTick++
+            }
+        }
+        Box(Modifier.fillMaxSize().then(gestureModifier))
+
+        AnimatedVisibility(
+            visible = buffering && errorMessage == null,
+            enter = fadeIn(tween(Motion.Fast)),
+            exit = fadeOut(tween(Motion.Fast)),
+            modifier = Modifier.align(Alignment.Center),
+        ) {
             CircularProgressIndicator(
-                modifier = Modifier.align(Alignment.Center).size(48.dp),
+                modifier = Modifier.size(48.dp),
                 color = MaterialTheme.colorScheme.primary,
                 strokeWidth = 4.dp,
             )
         }
 
         AnimatedVisibility(
-            visible = controlsVisible,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            visible = hudVisible,
+            enter = fadeIn(tween(Motion.Fast)),
+            exit = fadeOut(tween(260)),
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+            hud?.let { PlayerHudPill(it) }
+        }
+
+        if (locked) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(16.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.9f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ) {
+                IconButton(
+                    onClick = {
+                        locked = false
+                        controlsVisible = true
+                        interactionTick++
+                    },
+                ) {
+                    Icon(Icons.Rounded.LockOpen, contentDescription = "Unlock controls")
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = controlsVisible && !locked,
+            enter = fadeIn(tween(Motion.Medium)),
+            exit = fadeOut(tween(Motion.Medium)),
             modifier = Modifier.fillMaxSize(),
         ) {
-            Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing),
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -222,15 +632,11 @@ fun PlayerScreen(request: PlayerRequest, onBack: () -> Unit) {
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f),
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ) {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                        }
-                    }
+                    PlayerIconButton(
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        onClick = onBack,
+                    )
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -245,7 +651,51 @@ fun PlayerScreen(request: PlayerRequest, onBack: () -> Unit) {
                                 .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f))
                                 .padding(horizontal = 14.dp, vertical = 7.dp),
                         )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            request.sourceLabel,
+                            color = Color.White.copy(alpha = 0.78f),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 6.dp),
+                        )
                     }
+                    if (zoom > 1.01f) {
+                        Spacer(Modifier.width(4.dp))
+                        PlayerIconButton(
+                            icon = Icons.Rounded.ZoomOutMap,
+                            contentDescription = "Reset zoom",
+                            onClick = {
+                                zoom = 1f
+                                pan = Offset.Zero
+                                interactionTick++
+                            },
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    PlayerIconButton(
+                        icon = Icons.Rounded.ScreenRotation,
+                        contentDescription = "Rotate screen",
+                        onClick = {
+                            val next = if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+                                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                            } else {
+                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            }
+                            activity?.requestedOrientation = next
+                            interactionTick++
+                        },
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    PlayerIconButton(
+                        icon = Icons.Rounded.Lock,
+                        contentDescription = "Lock controls",
+                        onClick = {
+                            locked = true
+                            controlsVisible = false
+                        },
+                    )
                 }
 
                 Column(
@@ -300,21 +750,24 @@ fun PlayerScreen(request: PlayerRequest, onBack: () -> Unit) {
                         ) {
                             Text(
                                 "${formatTime(if (scrubbing) (scrubFraction * durationMs).toLong() else positionMs)} / ${formatTime(durationMs)}",
-                                style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             )
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(
                                 onClick = {
-                                    player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L))
+                                    val target = (player.currentPosition - 10_000L).coerceAtLeast(0L)
+                                    player.seekTo(target)
+                                    positionMs = target
                                     interactionTick++
                                 },
-                                colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+                                colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
                             ) {
                                 Icon(Icons.Rounded.Replay10, contentDescription = "Back 10 seconds")
                             }
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(4.dp))
                             FilledIconButton(
                                 onClick = {
                                     if (player.isPlaying) player.pause() else player.play()
@@ -332,33 +785,42 @@ fun PlayerScreen(request: PlayerRequest, onBack: () -> Unit) {
                                     modifier = Modifier.size(30.dp),
                                 )
                             }
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(4.dp))
                             IconButton(
                                 onClick = {
+                                    val current = player.currentPosition.coerceAtLeast(0L)
                                     val target = if (durationMs > 0) {
-                                        (player.currentPosition + 10_000L).coerceAtMost(durationMs)
+                                        (current + 10_000L).coerceAtMost(durationMs)
                                     } else {
-                                        player.currentPosition + 10_000L
+                                        current + 10_000L
                                     }
                                     player.seekTo(target)
+                                    positionMs = target
                                     interactionTick++
                                 },
-                                colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+                                colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
                             ) {
                                 Icon(Icons.Rounded.Forward10, contentDescription = "Forward 10 seconds")
                             }
                         }
                         Surface(
+                            onClick = {
+                                val index = speedOptions.indexOfFirst { abs(it - playbackSpeed) < 0.001f }
+                                val next = speedOptions[(index + 1).mod(speedOptions.size)]
+                                playbackSpeed = next
+                                player.setPlaybackSpeed(next)
+                                interactionTick++
+                                showHud(Icons.Rounded.Speed, "${formatSpeed(next)} speed", null)
+                            },
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f),
                             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                         ) {
                             Text(
-                                request.sourceLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                formatSpeed(playbackSpeed),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             )
                         }
                     }
@@ -410,6 +872,65 @@ fun PlayerScreen(request: PlayerRequest, onBack: () -> Unit) {
         }
     }
 }
+
+@Composable
+private fun PlayerIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.9f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        IconButton(onClick = onClick) {
+            Icon(icon, contentDescription = contentDescription)
+        }
+    }
+}
+
+@Composable
+private fun PlayerHudPill(hud: PlayerHud) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = colors.surfaceContainerHighest.copy(alpha = 0.94f),
+        contentColor = colors.onSurface,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(hud.icon, contentDescription = null, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(hud.text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
+            hud.fraction?.let { value ->
+                Spacer(Modifier.height(10.dp))
+                LinearProgressIndicator(
+                    progress = { value.coerceIn(0f, 1f) },
+                    modifier = Modifier.width(150.dp).height(6.dp),
+                    trackColor = colors.surfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+private fun clampPan(pan: Offset, zoom: Float, width: Int, height: Int): Offset {
+    if (zoom <= 1.01f) return Offset.Zero
+    val maxX = (width * (zoom - 1f)) / 2f
+    val maxY = (height * (zoom - 1f)) / 2f
+    return Offset(
+        pan.x.coerceIn(-maxX, maxX),
+        pan.y.coerceIn(-maxY, maxY),
+    )
+}
+
+private fun formatSpeed(speed: Float): String =
+    if (speed == speed.toInt().toFloat()) "${speed.toInt()}×" else "${speed}×"
 
 private fun formatTime(milliseconds: Long): String {
     val totalSeconds = (milliseconds.coerceAtLeast(0L) / 1000L)

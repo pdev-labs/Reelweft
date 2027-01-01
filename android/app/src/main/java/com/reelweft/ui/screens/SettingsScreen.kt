@@ -3,25 +3,29 @@ package com.reelweft.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Gesture
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -39,6 +43,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -56,81 +63,204 @@ import com.reelweft.ui.theme.ThemeMode
 fun SettingsScreen(viewModel: AppViewModel) {
     val update by viewModel.updateUi.collectAsStateWithLifecycle()
     val appearance by viewModel.appearance.collectAsStateWithLifecycle()
+    val history by viewModel.searchHistory.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
+    var confirmClearHistory by remember { mutableStateOf(false) }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 40.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
-    ) {
-        item {
-            Column {
-                Text("Settings", color = colors.onBackground, style = MaterialTheme.typography.displaySmall)
-                Spacer(Modifier.height(2.dp))
-                Text("Make Reelweft feel like yours.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier
+                .widthIn(max = 840.dp)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 40.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            item(key = "header", contentType = "header") {
+                Column {
+                    Text("Settings", color = colors.onBackground, style = MaterialTheme.typography.displaySmall)
+                    Spacer(Modifier.height(2.dp))
+                    Text("Make Reelweft feel like yours.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                }
             }
-        }
 
-        item { AppearanceCard(appearance, viewModel) }
-        item { UpdatesCard(update, viewModel) }
+            item(key = "appearance", contentType = "card") { AppearanceCard(appearance, viewModel) }
+            item(key = "playback", contentType = "card") { PlaybackCard(appearance, viewModel) }
+            item(key = "search-history", contentType = "card") {
+                SearchHistoryCard(
+                    historyCount = history.size,
+                    onClear = { confirmClearHistory = true },
+                )
+            }
+            item(key = "updates", contentType = "card") { UpdatesCard(update, viewModel) }
 
-        item {
-            Card(
-                shape = MaterialTheme.shapes.extraLarge,
-                colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-            ) {
-                Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                    Text("About Reelweft", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
-                    Spacer(Modifier.height(12.dp))
-                    InfoRow("Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-                    InfoRow("Commit", BuildConfig.GIT_SHA.take(12))
-                    InfoRow("Licence", "GPL-3.0-only")
-                    InfoRow("Engine", "reelweft-core (Rust)")
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        "Every story, woven in. Reelweft hosts no media and collects no telemetry.",
-                        color = colors.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Surface(
-                        onClick = {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/pdev-labs/Reelweft")),
-                            )
-                        },
-                        shape = MaterialTheme.shapes.large,
-                        color = colors.secondaryContainer,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+            item(key = "about", contentType = "card") {
+                Card(
+                    shape = MaterialTheme.shapes.extraLarge,
+                    colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(20.dp)) {
+                        Text("About Reelweft", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
+                        Spacer(Modifier.height(12.dp))
+                        InfoRow("Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                        InfoRow("Commit", BuildConfig.GIT_SHA.take(12))
+                        InfoRow("Licence", "GPL-3.0-only")
+                        InfoRow("Engine", "reelweft-core (Rust)")
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "Every story, woven in. Reelweft hosts no media and collects no telemetry.",
+                            color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Surface(
+                            onClick = {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/pdev-labs/Reelweft")),
+                                )
+                            },
+                            shape = MaterialTheme.shapes.large,
+                            color = colors.secondaryContainer,
                         ) {
-                            Text("Source code", color = colors.onSecondaryContainer, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                            Spacer(Modifier.width(6.dp))
-                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, tint = colors.onSecondaryContainer, modifier = Modifier.size(16.dp))
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Source code", color = colors.onSecondaryContainer, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                Spacer(Modifier.width(6.dp))
+                                Icon(Icons.Rounded.OpenInNew, contentDescription = null, tint = colors.onSecondaryContainer, modifier = Modifier.size(16.dp))
+                            }
                         }
                     }
                 }
             }
-        }
 
-        item {
-            Card(
-                shape = MaterialTheme.shapes.extraLarge,
-                colors = CardDefaults.cardColors(containerColor = colors.tertiaryContainer, contentColor = colors.onTertiaryContainer),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-            ) {
-                Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                    Text("Development builds", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "Updates come from GitHub Releases, are CI-signed, and are verified before Android opens the installer. Android always asks for confirmation; silent self-updates are not possible.",
-                        style = MaterialTheme.typography.bodyMedium,
+            item(key = "development", contentType = "card") {
+                Card(
+                    shape = MaterialTheme.shapes.extraLarge,
+                    colors = CardDefaults.cardColors(containerColor = colors.tertiaryContainer, contentColor = colors.onTertiaryContainer),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(20.dp)) {
+                        Text("Development builds", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Updates come from GitHub Releases, are CI-signed, and are verified before Android opens the installer. Android always asks for confirmation; silent self-updates are not possible.",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (confirmClearHistory) {
+        AlertDialog(
+            onDismissRequest = { confirmClearHistory = false },
+            title = { Text("Clear search history?") },
+            text = { Text("All recent searches on this device will be removed.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.clearSearchHistory()
+                        confirmClearHistory = false
+                    },
+                ) {
+                    Text("Clear all")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearHistory = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SearchHistoryCard(historyCount: Int, onClear: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Card(
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = CircleShape, color = colors.secondaryContainer) {
+                    Icon(
+                        Icons.Rounded.History,
+                        contentDescription = null,
+                        tint = colors.onSecondaryContainer,
+                        modifier = Modifier.padding(10.dp).size(22.dp),
                     )
                 }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Search history", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        if (historyCount == 0) {
+                            "No recent searches saved yet."
+                        } else {
+                            "$historyCount recent ${if (historyCount == 1) "search" else "searches"} stored only on this device."
+                        },
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                TextButton(onClick = onClear, enabled = historyCount > 0) {
+                    Text("Clear")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaybackCard(appearance: AppearanceSettings, viewModel: AppViewModel) {
+    val colors = MaterialTheme.colorScheme
+    Card(
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = CircleShape, color = colors.tertiaryContainer) {
+                    Icon(
+                        Icons.Rounded.Gesture,
+                        contentDescription = null,
+                        tint = colors.onTertiaryContainer,
+                        modifier = Modifier.padding(10.dp).size(22.dp),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text("Player", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
+                    Text("Touch and remote controls", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Player gestures", color = colors.onSurface, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Double-tap to seek or pause, drag for brightness and volume, pinch to zoom and hold for 2× speed. Button controls stay available when this is off.",
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(
+                    checked = appearance.playerGestures,
+                    onCheckedChange = viewModel::setPlayerGestures,
+                )
             }
         }
     }

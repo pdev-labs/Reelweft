@@ -112,6 +112,20 @@ if tap_ui "$OUT/09-main.xml" --text "Downloads" --pick bottom; then
   capture 10-downloads
 fi
 
+# 7. Search history: clear the query, view recent searches, remove one entry.
+if tap_ui "$OUT/10-downloads.xml" --text "Search" --pick bottom; then
+  sleep 2
+  capture 11-search-results
+  if tap_ui "$OUT/11-search-results.xml" --desc "Clear search" --pick first; then
+    sleep 2
+    capture 12-search-history
+    if tap_ui "$OUT/12-search-history.xml" --desc "Remove Avatar" --pick first; then
+      sleep 2
+      capture 13-search-history-removed
+    fi
+  fi
+fi
+
 adb shell dumpsys activity activities > "$OUT/activities.txt" 2>&1 || true
 adb logcat -d > "$OUT/logcat.txt" 2>&1 || true
 if ! adb shell pidof "$PKG" >/dev/null 2>&1; then

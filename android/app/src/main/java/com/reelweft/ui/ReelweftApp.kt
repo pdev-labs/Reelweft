@@ -4,19 +4,21 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.core.content.ContextCompat
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -40,12 +42,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reelweft.ui.screens.DetailsScreen
 import com.reelweft.ui.screens.DownloadsScreen
@@ -68,14 +73,15 @@ fun ReelweftApp(viewModel: AppViewModel) {
     val screen by viewModel.screen.collectAsStateWithLifecycle()
     val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    val appearance by viewModel.appearance.collectAsStateWithLifecycle()
     val snackbarHost = remember { SnackbarHostState() }
     var askedNotificationPermission by rememberSaveable { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { }
-    val configuration = LocalConfiguration.current
-    val isTv = (configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
-    val useRail = isTv || configuration.screenWidthDp >= 840
+    val widthSize = rememberWidthSize()
+    val isTv = rememberIsTelevision()
+    val useRail = isTv || widthSize != WidthSize.Compact
     val tabScreen = screen is Screen.Home || screen is Screen.Search ||
         screen is Screen.Downloads || screen is Screen.Settings
     val context = LocalContext.current
@@ -125,7 +131,11 @@ fun ReelweftApp(viewModel: AppViewModel) {
 
     Box(Modifier.fillMaxSize()) {
         if (screen is Screen.Player) {
-            PlayerScreen(request = (screen as Screen.Player).request, onBack = viewModel::closePlayer)
+            PlayerScreen(
+                request = (screen as Screen.Player).request,
+                onBack = viewModel::closePlayer,
+                gesturesEnabled = appearance.playerGestures,
+            )
         } else {
             Scaffold(
                 containerColor = colors.background,
@@ -175,14 +185,25 @@ fun ReelweftApp(viewModel: AppViewModel) {
                             }
                         }
                     }
-                    Box(Modifier.weight(1f)) {
-                        when (screen) {
-                            is Screen.Home -> HomeScreen(viewModel)
-                            is Screen.Search -> SearchScreen(viewModel)
-                            is Screen.Downloads -> DownloadsScreen(viewModel)
-                            is Screen.Details -> DetailsScreen(viewModel)
-                            is Screen.Settings -> SettingsScreen(viewModel)
-                            is Screen.Player -> Unit
+                    Box(Modifier.weight(1f).fillMaxHeight()) {
+                        AnimatedContent(
+                            targetState = screen,
+                            transitionSpec = {
+                                (fadeIn(animationSpec = tween(Motion.Medium)) +
+                                    slideInHorizontally(animationSpec = tween(Motion.Medium)) { it / 12 })
+                                    .togetherWith(fadeOut(animationSpec = tween(Motion.Fast)))
+                            },
+                            label = "app-screen",
+                            modifier = Modifier.fillMaxSize(),
+                        ) { current ->
+                            when (current) {
+                                is Screen.Home -> HomeScreen(viewModel)
+                                is Screen.Search -> SearchScreen(viewModel)
+                                is Screen.Downloads -> DownloadsScreen(viewModel)
+                                is Screen.Details -> DetailsScreen(viewModel)
+                                is Screen.Settings -> SettingsScreen(viewModel)
+                                is Screen.Player -> Unit
+                            }
                         }
                     }
                 }

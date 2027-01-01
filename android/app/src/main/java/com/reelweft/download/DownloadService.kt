@@ -35,6 +35,7 @@ class DownloadService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val repository: ReelweftRepository by lazy { NativeReelweftRepository(this) }
     private var loopJob: Job? = null
+    private var lastNotificationStamp: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -45,7 +46,8 @@ class DownloadService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
         val jobId = intent?.getStringExtra(EXTRA_JOB_ID)
-        startForegroundWith(currentProgressNotification())
+        lastNotificationStamp = null
+        updateProgressNotification(force = true)
 
         when (action) {
             ACTION_PAUSE -> if (jobId != null) scope.launch { handlePause(jobId) }
@@ -92,7 +94,7 @@ class DownloadService : Service() {
             }
 
             refreshStatuses()
-            startForegroundWith(currentProgressNotification())
+            updateProgressNotification()
             ticks++
             if (ticks % 10 == 0) DownloadStore.persist()
             delay(500)
@@ -260,6 +262,19 @@ class DownloadService : Service() {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         }
         stopSelf()
+    }
+
+    private fun updateProgressNotification(force: Boolean = false) {
+        val items = DownloadStore.items.value
+        val active = items.firstOrNull {
+            it.state == DownloadState.DOWNLOADING || it.state == DownloadState.PAUSING
+        } ?: items.firstOrNull { it.state == DownloadState.QUEUED }
+        val stamp = active?.let {
+            "${it.id}|${it.state.wire}|${it.downloaded / 65_536L}|${it.total}|${(it.bytesPerSecond / 131_072.0).toInt()}"
+        } ?: "idle"
+        if (!force && stamp == lastNotificationStamp) return
+        lastNotificationStamp = stamp
+        startForegroundWith(currentProgressNotification())
     }
 
     private fun startForegroundWith(notification: Notification) {
