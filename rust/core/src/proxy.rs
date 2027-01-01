@@ -2511,7 +2511,10 @@ mod tests {
         assert!(all_too_tall.contains("720p/index.m3u8"));
 
         let media_playlist = "#EXTM3U\n#EXTINF:6.0,\nseg1.ts\n";
-        assert_eq!(filter_hls_variants(media_playlist, Some(720)), media_playlist);
+        assert_eq!(
+            filter_hls_variants(media_playlist, Some(720)),
+            media_playlist
+        );
     }
 
     #[test]
