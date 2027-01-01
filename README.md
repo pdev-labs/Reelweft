@@ -8,7 +8,7 @@ Reelweft is the GPLv3 Android successor to [MovieBox-Tui](https://github.com/mes
 
 ## Project status
 
-Reelweft is under active development. Development builds are built, signed and tested in GitHub Actions, then published as `dev-<run>` prereleases.
+Reelweft uses two branches and matching update channels. `dev` is the default branch; every push builds, signs and tests a `dev-<run>` prerelease. `stable` publishes versioned releases from `android/version.properties`.
 
 - The interface uses Compose Material 3 in Reelweft blue, with system, light and dark modes plus optional Android 12+ wallpaper colours. The launcher icon, TV banner and player controls use the same palette, and Android 13+ gets a monochrome themed-icon layer.
 - Phones use a floating curved bottom dock over the content. Tablets get a navigation rail from 600 dp, adaptive poster and download grids, and a two-pane details layout. System bars are transparent and content clears the dock and system insets.
@@ -18,7 +18,7 @@ Reelweft is under active development. Development builds are built, signed and t
 - Search has debounced MovieBox suggestions and an on-device history of up to 20 recent searches, with per-row delete and a clear-all confirmation.
 - The external-player action starts a foreground relay service and opens Android's app chooser with a local stream URL.
 - Offline downloads save every selected source as a standalone MP4 in Reelweft's app library. Direct MP4 files use the Rust downloader and keep resume metadata. DASH and HLS sources are read through the loopback relay by a bundled FFmpeg executable: stream copy is tried first, with H.264/AAC transcode as the fallback. The persistent queue supports pause, resume, cancel and retry, runs with a foreground progress notification, and saves subtitle sidecars. A paused DASH or HLS conversion starts again when resumed. Export copies a finished file into public `Movies/Reelweft` with MediaStore on Android 10+ or the system file picker on Android 8 and 9. VLC opens an offline file through a FileProvider `content://` URI with temporary read permission.
-- Updates check the newest development release on GitHub Releases without HTTP caching. Reelweft verifies the APK size, SHA-256, version code, package ID and signing certificate, then stages it with a PackageInstaller session. Settings has a persistent Recheck for updates button, and Android asks for confirmation before installing.
+- Updates check the newest release for the channel selected in Settings (Stable or Dev) on GitHub Releases without HTTP caching. Reelweft verifies the APK size, SHA-256, version code, package ID and signing certificate, then stages it with a PackageInstaller session. Settings has a persistent Recheck for updates button, and Android asks for confirmation before installing.
 - Reelweft sends no telemetry. The GitHub update check is the only automatic request the app makes.
 
 ## Repository layout
@@ -40,24 +40,29 @@ The workflow has four jobs:
 
 - `rust` runs the Rust tests and Clippy, then cross-compiles `libreelweft_ffi.so` for arm64-v8a, armeabi-v7a and x86_64.
 - `ffmpeg` builds minimal FFmpeg 7.1 binaries for the same three ABIs from source with NDK r27c. It builds static x264 and libxml2 first and writes each FFmpeg binary as `libffmpeg.so`. The job caches sources and finished binaries.
-- `android` runs unit tests, builds the debug APK and signed release APK, verifies signatures with `apksigner`, and checks that each ABI contains both native libraries. Pushes to `main` publish the signed APK and `update-dev.json`.
-- `emulator` installs the signed development APK on an Android 15 emulator and runs `scripts/emulator-smoke.sh`.
+- `android` runs unit tests, builds the debug APK and signed release APK, verifies signatures with `apksigner`, and checks that each ABI contains both native libraries. Pushes to `dev` publish `reelweft-dev.apk` and `update-dev.json` as a prerelease. Pushes to `stable` publish `reelweft.apk` and `update.json` as a versioned release when the tag is new; bump `android/version.properties` to cut a stable release.
+- `emulator` installs the signed APK from either branch on an Android 15 emulator and runs `scripts/emulator-smoke.sh`.
 
 Pull requests stop after the Android build. Signing keys live only in encrypted GitHub Actions secrets and are never exposed to pull requests.
 
 Workflow definition: [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
-## Development builds and updates
+## Branches, update channels and versioning
 
-Download the latest APK from [GitHub Releases](https://github.com/pdev-labs/Reelweft/releases). Each `dev-<run>` release contains `reelweft-dev.apk` and `update-dev.json`.
+Download the latest APK from [GitHub Releases](https://github.com/pdev-labs/Reelweft/releases).
 
-Each successful `main` build gets a monotonically increasing `versionCode` derived from UTC time in minutes. The app:
+- `dev` is the default branch. Every successful push publishes a `dev-<run>` prerelease containing `reelweft-dev.apk` and `update-dev.json`, with a version like `1.0.0-dev.42`.
+- `stable` holds stable releases. Bump `versionName` in `android/version.properties`, move the change to `stable`, and CI creates a `v<versionName>` release containing `reelweft.apk` and `update.json`. If that tag already exists, CI still builds and tests the branch but skips publishing.
 
-1. Compares its `versionCode` with the newest development build.
+The base version lives in [`android/version.properties`](android/version.properties) and is currently `1.0.0`. Bump it before pushing to `stable` to publish the next stable release.
+
+Settings has a Stable/Dev channel switch. A stable build starts on Stable and a dev build starts on Dev; your choice is saved on the device. The app:
+
+1. Compares its `versionCode` with the newest build on the selected channel.
 2. Downloads the APK and verifies package name, size, SHA-256 and signing certificate against the manifest and the installed app.
 3. Opens Android's package installer for confirmation.
 
-Android does not allow normal apps to install updates silently. Development and eventual stable builds share the same signing key and application ID, so each installs over the previous Reelweft build.
+`versionCode` comes from UTC time in minutes, with stable builds offset above dev builds from the same minute. Android does not allow installing an older build over a newer one. If a dev build is newer than the latest stable release, Reelweft waits for the next stable release instead of trying to downgrade. Both channels share the same application ID and signing key, so each installs over the other when the version is newer. Android does not allow normal apps to install updates silently.
 
 ## Licensing
 

@@ -52,7 +52,7 @@ class UpdateManager(private val context: Context) {
             setRequestProperty("Pragma", "no-cache")
         }
 
-    suspend fun checkForUpdate(): UpdateInfo? = withContext(Dispatchers.IO) {
+    suspend fun checkForUpdate(channel: UpdateChannel): UpdateInfo? = withContext(Dispatchers.IO) {
         val releasesUrl = "https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases?per_page=100"
         val connection = apiConnection(releasesUrl)
         try {
@@ -68,7 +68,11 @@ class UpdateManager(private val context: Context) {
                 .mapNotNull { releases.optJSONObject(it) }
                 .filter { release ->
                     !release.optBoolean("draft", false) &&
-                        matchesChannel(release, release.optString("tag_name"))
+                        releaseMatchesChannel(
+                            channel = channel,
+                            prerelease = release.optBoolean("prerelease", false),
+                            tag = release.optString("tag_name"),
+                        )
                 }
                 .sortedByDescending { release ->
                     release.optString("published_at").ifBlank { release.optString("created_at") }
@@ -76,7 +80,7 @@ class UpdateManager(private val context: Context) {
 
             for (release in candidates) {
                 val assets = release.optJSONArray("assets") ?: continue
-                val manifestAsset = findAsset(assets, MANIFEST_NAME) ?: continue
+                val manifestAsset = findAsset(assets, manifestAssetName(channel)) ?: continue
                 val manifest = runCatching {
                     fetchObject(manifestAsset.optString("browser_download_url"))
                 }.getOrNull() ?: continue
@@ -88,11 +92,6 @@ class UpdateManager(private val context: Context) {
         } finally {
             connection.disconnect()
         }
-    }
-
-    private fun matchesChannel(release: JSONObject, tag: String): Boolean = when (BuildConfig.UPDATE_CHANNEL) {
-        "dev" -> release.optBoolean("prerelease", false) && tag.startsWith("dev-")
-        else -> !release.optBoolean("prerelease", false) && !tag.startsWith("dev-")
     }
 
     private fun findAsset(assets: JSONArray, name: String): JSONObject? {
@@ -323,9 +322,5 @@ class UpdateManager(private val context: Context) {
             runCatching { installer.abandonSession(sessionId) }
             throw e
         }
-    }
-
-    companion object {
-        const val MANIFEST_NAME = "update-dev.json"
     }
 }

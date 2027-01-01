@@ -10,6 +10,12 @@ val buildProps = Properties().apply {
     val file = rootProject.file("build-info.properties")
     if (file.exists()) file.inputStream().use { load(it) }
 }
+val versionProps = Properties().apply {
+    val file = rootProject.file("version.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+val baseVersionName = versionProps.getProperty("versionName")?.trim()?.takeIf { it.isNotBlank() } ?: "1.0.0"
+val defaultUpdateChannel = buildProps.getProperty("updateChannel")?.trim()?.takeIf { it.isNotBlank() } ?: "dev"
 
 android {
     namespace = "com.reelweft"
@@ -20,9 +26,9 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = (buildProps.getProperty("versionCode") ?: "1").toInt()
-        versionName = buildProps.getProperty("versionName") ?: "0.1.0-dev.local"
+        versionName = buildProps.getProperty("versionName") ?: "${baseVersionName}-dev.local"
         buildConfigField("String", "UPDATE_REPO", "\"pdev-labs/Reelweft\"")
-        buildConfigField("String", "UPDATE_CHANNEL", "\"dev\"")
+        buildConfigField("String", "DEFAULT_UPDATE_CHANNEL", "\"${defaultUpdateChannel}\"")
         buildConfigField("String", "GIT_SHA", "\"${buildProps.getProperty("gitSha") ?: "unknown"}\"")
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")

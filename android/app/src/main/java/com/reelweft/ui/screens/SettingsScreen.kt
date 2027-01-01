@@ -51,20 +51,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reelweft.BuildConfig
+import com.reelweft.R
 import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.LocalNavDockClearance
 import com.reelweft.ui.UpdateUi
 import com.reelweft.ui.components.formatBytes
 import com.reelweft.ui.theme.AppearanceSettings
 import com.reelweft.ui.theme.ThemeMode
+import com.reelweft.update.UpdateChannel
 
 @Composable
 fun SettingsScreen(viewModel: AppViewModel) {
     val update by viewModel.updateUi.collectAsStateWithLifecycle()
+    val updateChannel by viewModel.updateChannel.collectAsStateWithLifecycle()
     val appearance by viewModel.appearance.collectAsStateWithLifecycle()
     val history by viewModel.searchHistory.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -96,7 +100,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
                     onClear = { confirmClearHistory = true },
                 )
             }
-            item(key = "updates", contentType = "card") { UpdatesCard(update, viewModel) }
+            item(key = "updates", contentType = "card") { UpdatesCard(update, updateChannel, viewModel) }
 
             item(key = "about", contentType = "card") {
                 Card(
@@ -148,14 +152,26 @@ fun SettingsScreen(viewModel: AppViewModel) {
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 ) {
                     Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                        Text("Development builds", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("Channels and signing", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Updates are published on GitHub Releases and signed by CI. Reelweft verifies each package before opening Android's installer, and Android asks for confirmation before installing.",
+                            "Dev builds follow every push to dev. Stable builds come from versioned releases on stable. Both use the same signing key, so they install over each other when the version is newer. Reelweft verifies each package before Android's installer opens, and Android asks before installing.",
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
                 }
+            }
+
+            item(key = "credits", contentType = "credits") {
+                CreditsFooter(
+                    onOpenProfile = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/pdev-labs")),
+                            )
+                        }
+                    },
+                )
             }
         }
     }
@@ -340,9 +356,11 @@ private fun AppearanceCard(appearance: AppearanceSettings, viewModel: AppViewMod
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun UpdatesCard(update: UpdateUi, viewModel: AppViewModel) {
+private fun UpdatesCard(update: UpdateUi, channel: UpdateChannel, viewModel: AppViewModel) {
     val colors = MaterialTheme.colorScheme
+    val busy = update.checking || update.downloading || update.installing
     Card(
         shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
@@ -361,11 +379,36 @@ private fun UpdatesCard(update: UpdateUi, viewModel: AppViewModel) {
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text("App updates", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
-                    Text("Development builds, signed by CI", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    Text("${channel.label} channel · signed by CI", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
             }
             Spacer(Modifier.height(14.dp))
             InfoRow("Installed", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+
+            Spacer(Modifier.height(14.dp))
+            Text("Update channel", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(8.dp))
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                UpdateChannel.entries.forEachIndexed { index, option ->
+                    SegmentedButton(
+                        selected = channel == option,
+                        onClick = { viewModel.setUpdateChannel(option) },
+                        enabled = !busy,
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = UpdateChannel.entries.size),
+                        icon = {},
+                    ) { Text(option.label, maxLines = 1) }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                if (channel == UpdateChannel.STABLE) {
+                    "Stable builds come from versioned releases on the stable branch. If this is a newer dev build, Reelweft waits for the next stable release because Android can't install an older version."
+                } else {
+                    "Dev builds follow every push to the dev branch. They can be newer than stable, and you can switch channels here at any time."
+                },
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
 
             val info = update.info
             if (info != null) {
@@ -470,5 +513,55 @@ private fun InfoRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         Text(label, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(88.dp))
         Text(value, color = colors.onSurface, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun CreditsFooter(onOpenProfile: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("Reelweft is made by", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(8.dp))
+        Surface(
+            onClick = onOpenProfile,
+            shape = MaterialTheme.shapes.extraLarge,
+            color = colors.surfaceContainerLow,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_github),
+                    contentDescription = null,
+                    tint = colors.onSurface,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text(
+                        "pdev-labs",
+                        color = colors.onSurface,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        "github.com/pdev-labs",
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    Icons.Rounded.OpenInNew,
+                    contentDescription = null,
+                    tint = colors.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
     }
 }

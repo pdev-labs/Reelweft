@@ -29,6 +29,8 @@ import com.reelweft.download.DownloadService
 import com.reelweft.download.DownloadState
 import com.reelweft.download.DownloadStore
 import com.reelweft.player.ExternalPlaybackService
+import com.reelweft.update.UpdateChannel
+import com.reelweft.update.UpdateChannelStore
 import com.reelweft.update.UpdateInfo
 import com.reelweft.update.UpdateManager
 import com.reelweft.ui.theme.AppearanceSettings
@@ -135,10 +137,12 @@ data class UpdateUi(
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val repository: ReelweftRepository = NativeReelweftRepository(application)
     private val updates = UpdateManager(application)
+    private val updateChannelStore = UpdateChannelStore(application)
     private val appearanceStore = AppearanceStore(application)
     private val historyStore = SearchHistoryStore(application)
 
     val appearance = MutableStateFlow(appearanceStore.load())
+    val updateChannel = MutableStateFlow(updateChannelStore.load())
     val searchHistory = MutableStateFlow(historyStore.load())
     val screen = MutableStateFlow<Screen>(Screen.Home)
     val activeTab = MutableStateFlow(HomeTab.HOME)
@@ -186,6 +190,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setPlayerGestures(enabled: Boolean) {
         appearanceStore.setPlayerGestures(enabled)
         appearance.value = appearance.value.copy(playerGestures = enabled)
+    }
+
+    fun setUpdateChannel(channel: UpdateChannel) {
+        if (updateChannel.value == channel) return
+        val current = updateUi.value
+        if (current.checking || current.downloading || current.installing) return
+        updateChannelStore.save(channel)
+        updateChannel.value = channel
+        updateUi.value = UpdateUi()
+        checkForUpdates(manual = true)
     }
 
     fun emit(message: String) {
@@ -897,10 +911,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun checkForUpdates(manual: Boolean = true) {
         val current = updateUi.value
         if (current.checking || current.downloading || current.installing) return
+        val channel = updateChannel.value
         updateUi.value = current.copy(checking = true, message = null)
         viewModelScope.launch {
             try {
-                val info = updates.checkForUpdate()
+                val info = updates.checkForUpdate(channel)
+                if (updateChannel.value != channel) return@launch
                 val existing = if (info != null) updates.verifiedCachedApk(info) else null
                 updateUi.value = updateUi.value.copy(
                     info = info,
@@ -908,17 +924,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     downloadedApk = existing,
                     message = when {
                         info != null -> null
-                        manual -> "You are on the latest development build."
+                        manual -> noUpdateMessage(channel)
                         else -> null
                     },
                 )
             } catch (e: Exception) {
+                if (updateChannel.value != channel) return@launch
                 updateUi.value = updateUi.value.copy(
                     checking = false,
                     message = if (manual) "Could not check for updates: ${friendly(e)}" else null,
                 )
             }
         }
+    }
+
+    private fun noUpdateMessage(channel: UpdateChannel): String = when {
+        channel == UpdateChannel.STABLE && BuildConfig.VERSION_NAME.contains("-dev.") ->
+            "This dev build is newer than the latest stable release. Android can't install an older build over a newer one, so Stable will work once a newer stable release is published."
+        channel == UpdateChannel.STABLE -> "You're on the latest stable build."
+        else -> "You're on the latest development build."
     }
 
     fun downloadOrInstallUpdate() {
