@@ -35,6 +35,7 @@ X264_URL="https://code.videolan.org/videolan/x264.git"
 X264_FALLBACK_URL="https://github.com/mirror/x264.git"
 
 mkdir -p "$CACHE_DIR" "$BUILD_DIR" "$OUT_DIR"
+OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 
 fetch() {
   local url="$1"
