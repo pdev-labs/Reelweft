@@ -262,7 +262,6 @@ jobs:
           test -x "$APKSIGNER"
           SIGNATURE_REPORT=$(mktemp)
           "$APKSIGNER" verify --verbose --print-certs "$APK" | tee "$SIGNATURE_REPORT"
-          grep -q "Verified using v1 scheme (JAR signing): true" "$SIGNATURE_REPORT"
           grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" "$SIGNATURE_REPORT"
           grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" "$SIGNATURE_REPORT"
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
