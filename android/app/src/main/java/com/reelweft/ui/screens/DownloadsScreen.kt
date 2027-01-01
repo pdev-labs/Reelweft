@@ -381,9 +381,16 @@ private fun DownloadCard(
             }
 
             Spacer(Modifier.height(12.dp))
-            if (item.state == DownloadState.DOWNLOADING || item.state == DownloadState.PAUSING) {
+            if (item.state == DownloadState.QUEUED ||
+                item.state == DownloadState.DOWNLOADING ||
+                item.state == DownloadState.PAUSING
+            ) {
                 WavyProgressIndicator(
-                    progress = if (item.total != null && item.total > 0L) animatedFraction else null,
+                    progress = when {
+                        item.state == DownloadState.QUEUED -> null
+                        item.total != null && item.total > 0L -> animatedFraction
+                        else -> null
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))

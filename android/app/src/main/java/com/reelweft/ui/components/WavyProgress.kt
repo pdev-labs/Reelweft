@@ -68,8 +68,8 @@ fun WavyProgressIndicator(
         val clipShape = Path().apply {
             addRoundRect(RoundRect(barRect, corner))
         }
-        val amplitude = barHeight * 0.17f
-        val baseline = top + barHeight * 0.46f
+        val amplitude = barHeight * 0.34f
+        val baseline = top + barHeight * 0.5f
         val wavelength = size.width.coerceAtLeast(1f) / 2.8f
         val step = (size.width / 84f).coerceAtLeast(1f)
         val phaseRad = phase * twoPi
@@ -102,27 +102,40 @@ fun WavyProgressIndicator(
         }
 
         if (fraction == null) {
-            val windowWidth = size.width * 0.42f
-            val travel = (phase * 1.35f) % 1f
-            val start = -windowWidth + travel * (size.width + windowWidth)
+            // Indeterminate: a soft wavy fill runs across the track while a brighter
+            // wave window keeps travelling so queued/preparing downloads feel alive.
             clipPath(clipShape) {
-                clipRect(
-                    left = start.coerceIn(0f, size.width),
-                    top = 0f,
-                    right = (start + windowWidth).coerceIn(0f, size.width),
-                    bottom = size.height,
-                ) {
-                    val path = Path()
-                    var x = 0f
-                    path.moveTo(0f, bottom)
-                    while (x <= size.width + step) {
-                        val y = baseline + sin((x / wavelength) * twoPi + phaseRad) * amplitude
-                        path.lineTo(x, y)
-                        x += step
+                val basePath = Path()
+                var x = 0f
+                basePath.moveTo(0f, bottom)
+                while (x <= size.width + step) {
+                    val y = baseline + sin((x / wavelength) * twoPi + phaseRad) * amplitude * 0.62f
+                    basePath.lineTo(x, y)
+                    x += step
+                }
+                basePath.lineTo(size.width, bottom)
+                basePath.close()
+                drawPath(basePath, color = color.copy(alpha = 0.28f))
+
+                val windowWidth = size.width * 0.46f
+                val travel = (phase * 1.35f) % 1f
+                val start = -windowWidth + travel * (size.width + windowWidth)
+                val left = start.coerceIn(0f, size.width)
+                val right = (start + windowWidth).coerceIn(0f, size.width)
+                if (right > left) {
+                    clipRect(left = left, top = 0f, right = right, bottom = size.height) {
+                        val brightPath = Path()
+                        var bx = 0f
+                        brightPath.moveTo(0f, bottom)
+                        while (bx <= size.width + step) {
+                            val y = baseline + sin((bx / wavelength) * twoPi + phaseRad + 0.8f) * amplitude
+                            brightPath.lineTo(bx, y)
+                            bx += step
+                        }
+                        brightPath.lineTo(size.width, bottom)
+                        brightPath.close()
+                        drawPath(brightPath, color = color)
                     }
-                    path.lineTo(size.width, bottom)
-                    path.close()
-                    drawPath(path, color = color)
                 }
             }
         } else if (fraction > 0f) {
