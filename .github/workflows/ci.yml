@@ -260,7 +260,16 @@ jobs:
           APK="android/app/build/outputs/apk/release/app-release.apk"
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           test -x "$APKSIGNER"
-          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          SIGNATURE_REPORT=$(mktemp)
+          "$APKSIGNER" verify --verbose --print-certs "$APK" | tee "$SIGNATURE_REPORT"
+          grep -q "Verified using v1 scheme (JAR signing): true" "$SIGNATURE_REPORT"
+          grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" "$SIGNATURE_REPORT"
+          grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" "$SIGNATURE_REPORT"
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          if [ -x "$AAPT" ] && "$AAPT" dump badging "$APK" | grep -q "application-debuggable"; then
+            echo "Release APK must not be debuggable" >&2
+            exit 1
+          fi
           for abi in arm64-v8a armeabi-v7a x86_64; do
             unzip -l "$APK" | grep -q "lib/$abi/libffmpeg.so" || {
               echo "Missing libffmpeg.so for $abi" >&2
