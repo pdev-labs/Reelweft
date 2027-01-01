@@ -32,11 +32,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BrightnessMedium
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Lock
@@ -45,6 +48,8 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -106,6 +111,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.reelweft.ui.Motion
+import com.reelweft.ui.PlayerNavigation
 import com.reelweft.ui.PlayerRequest
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -134,9 +140,14 @@ private data class PlayerHud(
 @Composable
 fun PlayerScreen(
     request: PlayerRequest,
+    navigation: PlayerNavigation = PlayerNavigation(),
     onBack: () -> Unit,
+    onPrevious: () -> Unit = {},
+    onNext: () -> Unit = {},
+    onDismissNavigationError: () -> Unit = {},
     gesturesEnabled: Boolean = true,
 ) {
+    val playbackKey = request.streamUrl to request.subtitleUrl
     val context = LocalContext.current
     val view = LocalView.current
     val activity = remember(context) { context.findActivity() }
@@ -155,26 +166,28 @@ fun PlayerScreen(
         audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max.toFloat()
     }
 
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var buffering by remember { mutableStateOf(true) }
-    var playing by remember { mutableStateOf(false) }
-    var controlsVisible by remember { mutableStateOf(true) }
-    var interactionTick by remember { mutableStateOf(0) }
-    var positionMs by remember { mutableStateOf(0L) }
-    var durationMs by remember { mutableStateOf(0L) }
-    var scrubbing by remember { mutableStateOf(false) }
-    var scrubFraction by remember { mutableStateOf(0f) }
-    var zoom by remember { mutableStateOf(1f) }
-    var pan by remember { mutableStateOf(Offset.Zero) }
+    var errorMessage by remember(playbackKey) { mutableStateOf<String?>(null) }
+    var buffering by remember(playbackKey) { mutableStateOf(true) }
+    var playing by remember(playbackKey) { mutableStateOf(false) }
+    var controlsVisible by remember(playbackKey) { mutableStateOf(true) }
+    var interactionTick by remember(playbackKey) { mutableStateOf(0) }
+    var positionMs by remember(playbackKey) { mutableStateOf(0L) }
+    var durationMs by remember(playbackKey) { mutableStateOf(0L) }
+    var scrubbing by remember(playbackKey) { mutableStateOf(false) }
+    var scrubFraction by remember(playbackKey) { mutableStateOf(0f) }
+    var playbackEnded by remember(playbackKey) { mutableStateOf(false) }
+    var autoAdvanceHandled by remember(playbackKey) { mutableStateOf(false) }
+    var zoom by remember(playbackKey) { mutableStateOf(1f) }
+    var pan by remember(playbackKey) { mutableStateOf(Offset.Zero) }
     var locked by remember { mutableStateOf(false) }
     var playbackSpeed by remember { mutableStateOf(1f) }
     var brightness by remember(activity) {
         mutableStateOf(if (initialBrightness >= 0f) initialBrightness else 0.5f)
     }
     var volumeFraction by remember(audioManager) { mutableStateOf(initialVolume) }
-    var hud by remember { mutableStateOf<PlayerHud?>(null) }
-    var hudVisible by remember { mutableStateOf(false) }
-    var hudToken by remember { mutableStateOf(0) }
+    var hud by remember(playbackKey) { mutableStateOf<PlayerHud?>(null) }
+    var hudVisible by remember(playbackKey) { mutableStateOf(false) }
+    var hudToken by remember(playbackKey) { mutableStateOf(0) }
     val speedOptions = remember { listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f) }
 
     fun showHud(icon: ImageVector, text: String, fraction: Float? = null) {
@@ -190,7 +203,7 @@ fun PlayerScreen(
         window.attributes = attributes
     }
 
-    val player = remember(request.streamUrl, request.subtitleUrl) {
+    val player = remember(playbackKey) {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
             .build()
@@ -220,6 +233,7 @@ fun PlayerScreen(
                     override fun onPlayerError(error: PlaybackException) {
                         errorMessage = friendlyPlaybackError(error)
                         buffering = false
+                        playbackEnded = false
                     }
 
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -228,13 +242,15 @@ fun PlayerScreen(
 
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         buffering = playbackState == Player.STATE_BUFFERING
-                        if (playbackState == Player.STATE_ENDED) {
+                        playbackEnded = playbackState == Player.STATE_ENDED
+                        if (playbackEnded) {
                             controlsVisible = true
                         }
                     }
                 }
                 addListener(listener)
                 setMediaItem(item)
+                setPlaybackSpeed(playbackSpeed)
                 prepare()
                 playWhenReady = true
             }
@@ -310,6 +326,21 @@ fun PlayerScreen(
         }
     }
 
+    LaunchedEffect(playbackKey, navigation.switching) {
+        if (navigation.switching) {
+            player.pause()
+        }
+    }
+
+    LaunchedEffect(playbackKey, playbackEnded, request.hasNext) {
+        if (playbackEnded && request.hasNext && !autoAdvanceHandled) {
+            autoAdvanceHandled = true
+            if (!navigation.switching) {
+                onNext()
+            }
+        }
+    }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -338,7 +369,7 @@ fun PlayerScreen(
 
         val gestureModifier = when {
             locked -> Modifier
-            gesturesEnabled -> Modifier.pointerInput("player-gestures", player) {
+            gesturesEnabled && !navigation.switching -> Modifier.pointerInput("player-gestures", player) {
                 var lastTapTime = 0L
                 var lastTapPosition = Offset.Zero
                 coroutineScope {
@@ -567,7 +598,7 @@ fun PlayerScreen(
         Box(Modifier.fillMaxSize().then(gestureModifier))
 
         AnimatedVisibility(
-            visible = buffering && errorMessage == null,
+            visible = buffering && errorMessage == null && !navigation.switching,
             enter = fadeIn(tween(Motion.Fast)),
             exit = fadeOut(tween(Motion.Fast)),
             modifier = Modifier.align(Alignment.Center),
@@ -580,12 +611,82 @@ fun PlayerScreen(
         }
 
         AnimatedVisibility(
+            visible = navigation.switching,
+            enter = fadeIn(tween(Motion.Fast)),
+            exit = fadeOut(tween(Motion.Fast)),
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+            Surface(
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        strokeWidth = 2.5.dp,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        if (navigation.direction < 0) "Loading previous episode…" else "Loading next episode…",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(
             visible = hudVisible,
             enter = fadeIn(tween(Motion.Fast)),
             exit = fadeOut(tween(260)),
             modifier = Modifier.align(Alignment.Center),
         ) {
             hud?.let { PlayerHudPill(it) }
+        }
+
+        navigation.error?.let { message ->
+            Surface(
+                onClick = onDismissNavigationError,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(top = 68.dp, start = 16.dp, end = 16.dp)
+                    .widthIn(max = 520.dp),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.96f),
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                tonalElevation = 4.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Rounded.ErrorOutline,
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = "Dismiss",
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
         }
 
         if (locked) {
@@ -654,7 +755,7 @@ fun PlayerScreen(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            request.sourceLabel,
+                            listOfNotNull(request.episodeLabel, request.sourceLabel).joinToString(" · "),
                             color = Color.White.copy(alpha = 0.78f),
                             style = MaterialTheme.typography.labelSmall,
                             maxLines = 1,
@@ -756,54 +857,6 @@ fun PlayerScreen(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             )
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = {
-                                    val target = (player.currentPosition - 10_000L).coerceAtLeast(0L)
-                                    player.seekTo(target)
-                                    positionMs = target
-                                    interactionTick++
-                                },
-                                colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
-                            ) {
-                                Icon(Icons.Rounded.Replay10, contentDescription = "Back 10 seconds")
-                            }
-                            Spacer(Modifier.width(4.dp))
-                            FilledIconButton(
-                                onClick = {
-                                    if (player.isPlaying) player.pause() else player.play()
-                                    interactionTick++
-                                },
-                                modifier = Modifier.size(56.dp),
-                                colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                                ),
-                            ) {
-                                Icon(
-                                    if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = if (playing) "Pause" else "Play",
-                                    modifier = Modifier.size(30.dp),
-                                )
-                            }
-                            Spacer(Modifier.width(4.dp))
-                            IconButton(
-                                onClick = {
-                                    val current = player.currentPosition.coerceAtLeast(0L)
-                                    val target = if (durationMs > 0) {
-                                        (current + 10_000L).coerceAtMost(durationMs)
-                                    } else {
-                                        current + 10_000L
-                                    }
-                                    player.seekTo(target)
-                                    positionMs = target
-                                    interactionTick++
-                                },
-                                colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
-                            ) {
-                                Icon(Icons.Rounded.Forward10, contentDescription = "Forward 10 seconds")
-                            }
-                        }
                         Surface(
                             onClick = {
                                 val index = speedOptions.indexOfFirst { abs(it - playbackSpeed) < 0.001f }
@@ -823,6 +876,85 @@ fun PlayerScreen(
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             )
+                        }
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        IconButton(
+                            onClick = onPrevious,
+                            enabled = request.hasPrevious && !navigation.switching,
+                            colors = IconButtonDefaults.iconButtonColors(
+                                contentColor = Color.White,
+                                disabledContentColor = Color.White.copy(alpha = 0.28f),
+                            ),
+                        ) {
+                            Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous episode")
+                        }
+                        IconButton(
+                            onClick = {
+                                val target = (player.currentPosition - 10_000L).coerceAtLeast(0L)
+                                player.seekTo(target)
+                                positionMs = target
+                                interactionTick++
+                            },
+                            colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
+                        ) {
+                            Icon(Icons.Rounded.Replay10, contentDescription = "Back 10 seconds")
+                        }
+                        FilledIconButton(
+                            onClick = {
+                                if (playbackEnded) {
+                                    playbackEnded = false
+                                    player.seekToDefaultPosition()
+                                    player.play()
+                                } else if (player.isPlaying) {
+                                    player.pause()
+                                } else {
+                                    player.play()
+                                }
+                                interactionTick++
+                            },
+                            modifier = Modifier.size(56.dp),
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            ),
+                        ) {
+                            Icon(
+                                if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (playing) "Pause" else "Play",
+                                modifier = Modifier.size(30.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                val current = player.currentPosition.coerceAtLeast(0L)
+                                val target = if (durationMs > 0) {
+                                    (current + 10_000L).coerceAtMost(durationMs)
+                                } else {
+                                    current + 10_000L
+                                }
+                                player.seekTo(target)
+                                positionMs = target
+                                interactionTick++
+                            },
+                            colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
+                        ) {
+                            Icon(Icons.Rounded.Forward10, contentDescription = "Forward 10 seconds")
+                        }
+                        IconButton(
+                            onClick = onNext,
+                            enabled = request.hasNext && !navigation.switching,
+                            colors = IconButtonDefaults.iconButtonColors(
+                                contentColor = Color.White,
+                                disabledContentColor = Color.White.copy(alpha = 0.28f),
+                            ),
+                        ) {
+                            Icon(Icons.Rounded.SkipNext, contentDescription = "Next episode")
                         }
                     }
                 }

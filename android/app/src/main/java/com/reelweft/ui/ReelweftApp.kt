@@ -76,6 +76,7 @@ private val destinations = listOf(
 fun ReelweftApp(viewModel: AppViewModel) {
     val screen by viewModel.screen.collectAsStateWithLifecycle()
     val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
+    val playerNavigation by viewModel.playerNavigation.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val appearance by viewModel.appearance.collectAsStateWithLifecycle()
     val snackbarHost = remember { SnackbarHostState() }
@@ -137,7 +138,11 @@ fun ReelweftApp(viewModel: AppViewModel) {
         if (screen is Screen.Player) {
             PlayerScreen(
                 request = (screen as Screen.Player).request,
+                navigation = playerNavigation,
                 onBack = viewModel::closePlayer,
+                onPrevious = viewModel::playPreviousEpisode,
+                onNext = viewModel::playNextEpisode,
+                onDismissNavigationError = viewModel::dismissPlayerNavigationError,
                 gesturesEnabled = appearance.playerGestures,
             )
         } else {
