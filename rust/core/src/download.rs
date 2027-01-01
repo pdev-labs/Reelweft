@@ -259,9 +259,7 @@ where
         .await
         .map_err(DownloadError::Stream)?;
     let is_hls = crate::util::is_hls_url(url);
-    log::info!(
-        "stream download started (hls={is_hls}, max_height={max_height:?}) via local relay"
-    );
+    log::info!("stream download started (hls={is_hls}, max_height={max_height:?}) via local relay");
 
     for (attempt, transcode) in [(1usize, false), (2usize, true)] {
         let _ = tokio::fs::remove_file(&partial).await;
@@ -370,9 +368,7 @@ where
 
         let bytes = file_len(&partial).await;
         if status.is_some_and(|s| s.success()) && bytes > 0 {
-            log::info!(
-                "stream download converted to MP4 (transcode={transcode}, bytes={bytes})"
-            );
+            log::info!("stream download converted to MP4 (transcode={transcode}, bytes={bytes})");
             if tokio::fs::rename(&partial, destination).await.is_err() {
                 let _ = tokio::fs::remove_file(destination).await;
                 tokio::fs::rename(&partial, destination)
