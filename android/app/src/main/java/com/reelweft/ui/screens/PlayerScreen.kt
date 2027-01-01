@@ -7,6 +7,7 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -22,9 +23,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,6 +37,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -42,9 +49,12 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.ScreenRotation
@@ -73,7 +83,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,21 +108,20 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.media3.common.AudioAttributes
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.reelweft.data.CatalogItem
+import com.reelweft.data.providerLabel
+import com.reelweft.player.PlaybackController
 import com.reelweft.ui.Motion
 import com.reelweft.ui.PlayerNavigation
 import com.reelweft.ui.PlayerRequest
+import com.reelweft.ui.components.ErrorState
+import com.reelweft.ui.components.PosterCard
+import com.reelweft.ui.components.SkeletonPosterCard
+import com.reelweft.ui.components.rememberSkeletonBrush
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -141,22 +149,35 @@ private data class PlayerHud(
 @Composable
 fun PlayerScreen(
     request: PlayerRequest,
+    playback: PlaybackController,
     navigation: PlayerNavigation = PlayerNavigation(),
     onBack: () -> Unit,
+    onClose: () -> Unit = onBack,
     onPrevious: () -> Unit = {},
     onNext: () -> Unit = {},
     onDismissNavigationError: () -> Unit = {},
     gesturesEnabled: Boolean = true,
-    onProgress: (Long, Long, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
+    recommendations: List<CatalogItem> = emptyList(),
+    recommendationsLoading: Boolean = false,
+    recommendationsError: String? = null,
+    onLoadRecommendations: (String, String?, String?) -> Unit = { _, _, _ -> },
+    onOpenRecommendation: (CatalogItem) -> Unit = {},
+    onTitleActions: (CatalogItem) -> Unit = {},
+    onEnterPip: () -> Unit = {},
+    inPictureInPicture: Boolean = false,
 ) {
     val playbackKey = request.streamUrl to request.subtitleUrl
-    val reportProgress by rememberUpdatedState(onProgress)
     val context = LocalContext.current
     val view = LocalView.current
     val activity = remember(context) { context.findActivity() }
     val configuration = LocalConfiguration.current
     val haptics = LocalHapticFeedback.current
-    val lifecycleOwner = LocalLifecycleOwner.current
+    val player = playback.player
+    val errorMessage by playback.error.collectAsStateWithLifecycle()
+    val buffering by playback.buffering.collectAsStateWithLifecycle()
+    val playing by playback.playing.collectAsStateWithLifecycle()
+    val playbackEnded by playback.ended.collectAsStateWithLifecycle()
+    var fullscreen by remember { mutableStateOf(configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) }
     val audioManager = remember(context) {
         context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     }
@@ -169,21 +190,16 @@ fun PlayerScreen(
         audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max.toFloat()
     }
 
-    var errorMessage by remember(playbackKey) { mutableStateOf<String?>(null) }
-    var buffering by remember(playbackKey) { mutableStateOf(true) }
-    var playing by remember(playbackKey) { mutableStateOf(false) }
     var controlsVisible by remember(playbackKey) { mutableStateOf(true) }
     var interactionTick by remember(playbackKey) { mutableStateOf(0) }
     var positionMs by remember(playbackKey) { mutableStateOf(0L) }
     var durationMs by remember(playbackKey) { mutableStateOf(0L) }
     var scrubbing by remember(playbackKey) { mutableStateOf(false) }
     var scrubFraction by remember(playbackKey) { mutableStateOf(0f) }
-    var playbackEnded by remember(playbackKey) { mutableStateOf(false) }
-    var autoAdvanceHandled by remember(playbackKey) { mutableStateOf(false) }
     var zoom by remember(playbackKey) { mutableStateOf(1f) }
     var pan by remember(playbackKey) { mutableStateOf(Offset.Zero) }
     var locked by remember { mutableStateOf(false) }
-    var playbackSpeed by remember { mutableStateOf(1f) }
+    var playbackSpeed by remember { mutableStateOf(playback.currentSpeed) }
     var brightness by remember(activity) {
         mutableStateOf(if (initialBrightness >= 0f) initialBrightness else 0.5f)
     }
@@ -206,99 +222,17 @@ fun PlayerScreen(
         window.attributes = attributes
     }
 
-    val player = remember(playbackKey) {
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
-            .build()
-        ExoPlayer.Builder(context)
-            .setLoadControl(loadControl)
-            .setAudioAttributes(AudioAttributes.DEFAULT, true)
-            .setHandleAudioBecomingNoisy(true)
-            .build()
-            .apply {
-                val subtitles = if (request.subtitleUrl != null) {
-                    listOf(
-                        MediaItem.SubtitleConfiguration.Builder(Uri.parse(request.subtitleUrl))
-                            .setMimeType(request.subtitleMimeType ?: "text/vtt")
-                            .setLanguage("und")
-                            .setLabel(request.subtitleName ?: "Subtitle")
-                            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                            .build(),
-                    )
-                } else {
-                    emptyList()
-                }
-                val item = MediaItem.Builder()
-                    .setUri(request.streamUrl)
-                    .setSubtitleConfigurations(subtitles)
-                    .build()
-                val listener = object : Player.Listener {
-                    override fun onPlayerError(error: PlaybackException) {
-                        errorMessage = friendlyPlaybackError(error)
-                        buffering = false
-                        playbackEnded = false
-                    }
-
-                    override fun onIsPlayingChanged(isPlaying: Boolean) {
-                        playing = isPlaying
-                        if (!isPlaying) {
-                            val pos = currentPosition.coerceAtLeast(0L)
-                            if (pos >= 1_000L) {
-                                val dur = duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: durationMs
-                                reportProgress(pos, dur, false, true)
-                            }
-                        }
-                    }
-
-                    override fun onPlaybackStateChanged(playbackState: Int) {
-                        buffering = playbackState == Player.STATE_BUFFERING
-                        playbackEnded = playbackState == Player.STATE_ENDED
-                        if (playbackEnded) {
-                            controlsVisible = true
-                        }
-                    }
-                }
-                addListener(listener)
-                setMediaItem(item)
-                if (request.initialPositionMs > 0L) {
-                    seekTo(request.initialPositionMs)
-                }
-                setPlaybackSpeed(playbackSpeed)
-                prepare()
-                playWhenReady = true
-            }
-    }
-
-    DisposableEffect(player) {
-        onDispose { player.release() }
-    }
-
-    DisposableEffect(lifecycleOwner, player) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                val pos = player.currentPosition.coerceAtLeast(0L)
-                val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: durationMs
-                reportProgress(pos, dur, player.playbackState == Player.STATE_ENDED, true)
-                player.pause()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    DisposableEffect(view) {
+    val previousOrientation = remember(activity) { activity?.requestedOrientation }
+    DisposableEffect(activity, view) {
         val window = activity?.window
-        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        val insetsController = window?.let { WindowCompat.getInsetsController(it, view) }
         val previousKeepScreenOn = view.keepScreenOn
-        val previousBehavior = controller?.systemBarsBehavior
-        val previousOrientation = activity?.requestedOrientation
+        val previousBehavior = insetsController?.systemBarsBehavior
         view.keepScreenOn = true
-        controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller?.hide(WindowInsetsCompat.Type.systemBars())
         onDispose {
             view.keepScreenOn = previousKeepScreenOn
-            controller?.systemBarsBehavior = previousBehavior ?: WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
-            controller?.show(WindowInsetsCompat.Type.systemBars())
+            insetsController?.systemBarsBehavior = previousBehavior ?: WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+            insetsController?.show(WindowInsetsCompat.Type.systemBars())
             window?.let { playerWindow ->
                 val attributes = playerWindow.attributes
                 attributes.screenBrightness = initialBrightness
@@ -310,6 +244,26 @@ fun PlayerScreen(
         }
     }
 
+    DisposableEffect(fullscreen, activity, view) {
+        val window = activity?.window
+        val insetsController = window?.let { WindowCompat.getInsetsController(it, view) }
+        if (fullscreen) {
+            insetsController?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            insetsController?.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            insetsController?.show(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { }
+    }
+
+    LaunchedEffect(configuration.orientation) {
+        fullscreen = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    }
+
+    LaunchedEffect(request.mediaProvider, request.mediaId, request.title) {
+        onLoadRecommendations(request.title, request.mediaProvider, request.mediaId)
+    }
+
     LaunchedEffect(player, scrubbing) {
         while (true) {
             if (!scrubbing) {
@@ -319,18 +273,7 @@ fun PlayerScreen(
             if (reportedDuration != C.TIME_UNSET && reportedDuration > 0) {
                 durationMs = reportedDuration
             }
-            if (!scrubbing && player.playbackState != Player.STATE_IDLE) {
-                reportProgress(positionMs, durationMs, false, false)
-            }
             delay(400)
-        }
-    }
-
-    LaunchedEffect(playbackEnded) {
-        if (playbackEnded) {
-            val reportedDuration = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: durationMs
-            val finalPosition = player.currentPosition.coerceAtLeast(reportedDuration)
-            reportProgress(finalPosition, reportedDuration, true, true)
         }
     }
 
@@ -359,20 +302,15 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(playbackKey, playbackEnded, request.hasNext) {
-        if (playbackEnded && request.hasNext && !autoAdvanceHandled) {
-            autoAdvanceHandled = true
-            val reportedDuration = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: durationMs
-            reportProgress(reportedDuration.coerceAtLeast(player.currentPosition), reportedDuration, true, true)
-            if (!navigation.switching) {
-                onNext()
-            }
-        }
-    }
-
-    Box(
+    Column(
         Modifier
             .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .then(if (fullscreen) Modifier.fillMaxSize() else Modifier.aspectRatio(16f / 9f))
             .background(Color.Black),
     ) {
         AndroidView(
@@ -398,7 +336,7 @@ fun PlayerScreen(
 
         val gestureModifier = when {
             locked -> Modifier
-            gesturesEnabled && !navigation.switching -> Modifier.pointerInput("player-gestures", player) {
+            fullscreen && gesturesEnabled && !navigation.switching -> Modifier.pointerInput("player-gestures", player) {
                 var lastTapTime = 0L
                 var lastTapPosition = Offset.Zero
                 coroutineScope {
@@ -527,7 +465,7 @@ fun PlayerScreen(
                         } finally {
                             longPressJob.cancel()
                             if (longPressActive) {
-                                player.setPlaybackSpeed(playbackSpeed)
+                                playback.setSpeed(playbackSpeed)
                                 longPressActive = false
                                 longPressEnded = true
                             }
@@ -741,7 +679,7 @@ fun PlayerScreen(
         }
 
         AnimatedVisibility(
-            visible = controlsVisible && !locked,
+            visible = controlsVisible && !locked && !inPictureInPicture,
             enter = fadeIn(tween(Motion.Medium)),
             exit = fadeOut(tween(Motion.Medium)),
             modifier = Modifier.fillMaxSize(),
@@ -804,17 +742,29 @@ fun PlayerScreen(
                             },
                         )
                     }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        Spacer(Modifier.width(4.dp))
+                        PlayerIconButton(
+                            icon = Icons.Rounded.PictureInPictureAlt,
+                            contentDescription = "Play in picture-in-picture",
+                            onClick = {
+                                interactionTick++
+                                onEnterPip()
+                            },
+                        )
+                    }
                     Spacer(Modifier.width(4.dp))
                     PlayerIconButton(
-                        icon = Icons.Rounded.ScreenRotation,
-                        contentDescription = "Rotate screen",
+                        icon = if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                        contentDescription = if (fullscreen) "Exit fullscreen" else "Fullscreen",
                         onClick = {
-                            val next = if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-                                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                            } else {
+                            val next = !fullscreen
+                            fullscreen = next
+                            activity?.requestedOrientation = if (next) {
                                 ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            } else {
+                                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                             }
-                            activity?.requestedOrientation = next
                             interactionTick++
                         },
                     )
@@ -891,7 +841,7 @@ fun PlayerScreen(
                                 val index = speedOptions.indexOfFirst { abs(it - playbackSpeed) < 0.001f }
                                 val next = speedOptions[(index + 1).mod(speedOptions.size)]
                                 playbackSpeed = next
-                                player.setPlaybackSpeed(next)
+                                playback.setSpeed(next)
                                 interactionTick++
                                 showHud(Icons.Rounded.Speed, "${formatSpeed(next)} speed", null)
                             },
@@ -937,13 +887,9 @@ fun PlayerScreen(
                         FilledIconButton(
                             onClick = {
                                 if (playbackEnded) {
-                                    playbackEnded = false
-                                    player.seekToDefaultPosition()
-                                    player.play()
-                                } else if (player.isPlaying) {
-                                    player.pause()
+                                    playback.replay()
                                 } else {
-                                    player.play()
+                                    playback.togglePlayPause()
                                 }
                                 interactionTick++
                             },
@@ -1022,14 +968,99 @@ fun PlayerScreen(
                         )
                         Spacer(Modifier.height(20.dp))
                         Button(
-                            onClick = onBack,
+                            onClick = onClose,
                             shape = MaterialTheme.shapes.large,
                             modifier = Modifier.fillMaxWidth().height(50.dp),
                         ) {
-                            Text("Back", fontWeight = FontWeight.Bold)
+                            Text("Close player", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
+            }
+        }
+    }
+        if (!fullscreen && !inPictureInPicture) {
+            PlayerRecommendationsSection(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                recommendations = recommendations,
+                loading = recommendationsLoading,
+                error = recommendationsError,
+                onOpen = onOpenRecommendation,
+                onActions = onTitleActions,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerRecommendationsSection(
+    modifier: Modifier = Modifier,
+    recommendations: List<CatalogItem>,
+    loading: Boolean,
+    error: String?,
+    onOpen: (CatalogItem) -> Unit,
+    onActions: (CatalogItem) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val skeletonBrush = rememberSkeletonBrush()
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 142.dp),
+        modifier = modifier,
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item(key = "up-next", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
+            Column {
+                Text(
+                    "Up next",
+                    color = colors.onSurface,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    if (recommendations.isEmpty() && !loading && error == null) {
+                        "No similar titles found yet."
+                    } else {
+                        "More stories picked from your providers"
+                    },
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        when {
+            loading -> {
+                items(6) {
+                    SkeletonPosterCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        brush = skeletonBrush,
+                    )
+                }
+            }
+            error != null -> item(span = { GridItemSpan(maxLineSpan) }) {
+                Text(
+                    error,
+                    color = colors.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            }
+            else -> items(
+                items = recommendations,
+                key = { it.id.provider + ":" + it.id.value },
+                contentType = { "recommendation" },
+            ) { item ->
+                PosterCard(
+                    item = item,
+                    onClick = { onOpen(item) },
+                    onLongClick = { onActions(item) },
+                    onMenuClick = { onActions(item) },
+                    modifier = Modifier.fillMaxWidth(),
+                    cardWidth = null,
+                    sourceLabel = providerLabel(item.id.provider),
+                )
             }
         }
     }

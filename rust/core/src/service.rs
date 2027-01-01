@@ -202,6 +202,10 @@ impl MovieBoxService {
             .map_err(Into::into)
     }
 
+    pub async fn set_netmirror_base(&self, base_url: Option<&str>) -> Result<String, String> {
+        self.netmirror_client.set_base_url(base_url).await
+    }
+
     pub async fn resolve_netmirror_release(
         &self,
         release: &crate::providers::models::Release,

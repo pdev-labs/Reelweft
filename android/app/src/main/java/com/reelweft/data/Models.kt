@@ -52,6 +52,15 @@ data class MediaDetails(
         (listOf(id.value) + dubs.map { it.subjectId }).filter { it.isNotBlank() }.distinct().sorted()
 }
 
+fun MediaDetails.toCatalogItem(): CatalogItem = CatalogItem(
+    id = id,
+    title = title,
+    mediaType = mediaType,
+    year = year,
+    posterUrl = posterUrl,
+    seasonCount = seasons.size.takeIf { it > 0 },
+)
+
 @Immutable
 data class SourceMirror(
     val label: String,

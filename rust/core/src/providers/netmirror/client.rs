@@ -58,7 +58,7 @@ type BaseCache = Arc<tokio::sync::Mutex<Option<(String, Instant)>>>;
 #[derive(Clone)]
 pub struct NetMirrorClient {
     client: Client,
-    fixed_api_root: Option<String>,
+    base_override: Arc<tokio::sync::Mutex<Option<String>>>,
     base_cache: BaseCache,
     token_cache: TokenCache,
     post_cache: PostCache,
@@ -86,7 +86,7 @@ impl NetMirrorClient {
         });
         Self {
             client,
-            fixed_api_root,
+            base_override: Arc::new(tokio::sync::Mutex::new(fixed_api_root)),
             base_cache: Arc::new(tokio::sync::Mutex::new(None)),
             token_cache: Arc::new(tokio::sync::Mutex::new(None)),
             post_cache: Arc::new(Mutex::new(HashMap::new())),
@@ -94,9 +94,32 @@ impl NetMirrorClient {
         }
     }
 
+    /// Replaces the NewTV API base URL for this client and every clone. Passing
+    /// `None` or an empty string returns to automatic bootstrap discovery.
+    pub async fn set_base_url(&self, base_url: Option<&str>) -> Result<String, String> {
+        let normalized = match base_url.map(str::trim).filter(|value| !value.is_empty()) {
+            Some(raw) => validate_base_url(raw)?,
+            None => String::new(),
+        };
+        *self.base_override.lock().await = if normalized.is_empty() {
+            None
+        } else {
+            Some(normalized.clone())
+        };
+        *self.base_cache.lock().await = None;
+        *self.token_cache.lock().await = None;
+        if let Ok(mut cache) = self.post_cache.lock() {
+            cache.clear();
+        }
+        if let Ok(mut cache) = self.episodes_cache.lock() {
+            cache.clear();
+        }
+        Ok(normalized)
+    }
+
     async fn api_root(&self) -> String {
-        if let Some(fixed) = &self.fixed_api_root {
-            return fixed.clone();
+        if let Some(fixed) = self.base_override.lock().await.clone() {
+            return fixed;
         }
         {
             let guard = self.base_cache.lock().await;
@@ -779,6 +802,42 @@ fn api_headers(
         request = request.header("Usertoken", token);
     }
     request
+}
+
+pub(crate) fn validate_base_url(raw: &str) -> Result<String, String> {
+    let mut candidate = raw.trim().trim_end_matches('/').to_string();
+    if candidate.is_empty() {
+        return Err("Enter a NetMirror server URL.".to_string());
+    }
+    if candidate.to_ascii_lowercase().ends_with("/newtv") {
+        let cut = candidate.len() - "/newtv".len();
+        candidate.truncate(cut);
+        while candidate.ends_with('/') {
+            candidate.pop();
+        }
+    }
+    let parsed = url::Url::parse(&candidate)
+        .map_err(|_| "Enter a full URL that starts with https://.".to_string())?;
+    if parsed.scheme() != "https" {
+        return Err("The NetMirror URL must start with https://.".to_string());
+    }
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "The URL needs a host name.".to_string())?;
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("The URL must not include a username or password.".to_string());
+    }
+    if parsed.query().is_some() || parsed.fragment().is_some() {
+        return Err("Remove the query string or fragment from the URL.".to_string());
+    }
+    if !parsed.path().trim_matches('/').is_empty() {
+        return Err("Enter only the base address, such as https://tv.imgcdn.kim.".to_string());
+    }
+    let port = parsed
+        .port()
+        .map(|value| format!(":{value}"))
+        .unwrap_or_default();
+    Ok(format!("https://{host}{port}"))
 }
 
 fn endpoint(root: &str, path: &str) -> String {

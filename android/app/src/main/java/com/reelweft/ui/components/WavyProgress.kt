@@ -13,12 +13,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -26,8 +26,9 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Download progress drawn as two travelling wave lines instead of a flat bar.
- * Pass null for [progress] when the total size is unknown.
+ * A linear progress bar with a flat remaining track and a moving wavy liquid
+ * fill for the downloaded portion. Pass null for [progress] when the total size
+ * is unknown to show an indeterminate travelling wave.
  */
 @Composable
 fun WavyProgressIndicator(
@@ -51,80 +52,83 @@ fun WavyProgressIndicator(
     val twoPi = (2f * PI).toFloat()
 
     Canvas(modifier.fillMaxWidth().height(height)) {
-        val midY = size.height / 2f
-        val amplitude = size.height * 0.2f
-        val wavelength = size.width.coerceAtLeast(1f) / 3.1f
-        val stroke = 3.dp.toPx()
+        val barHeight = size.height * 0.58f
+        val top = (size.height - barHeight) / 2f
+        val bottom = top + barHeight
+        val corner = CornerRadius(barHeight / 2f, barHeight / 2f)
+        val barRect = Rect(0f, top, size.width, bottom)
+
+        drawRoundRect(
+            color = trackColor,
+            topLeft = barRect.topLeft,
+            size = barRect.size,
+            cornerRadius = corner,
+        )
+
+        val clipShape = Path().apply {
+            addRoundRect(RoundRect(barRect, corner))
+        }
+        val amplitude = barHeight * 0.17f
+        val baseline = top + barHeight * 0.46f
+        val wavelength = size.width.coerceAtLeast(1f) / 2.8f
+        val step = (size.width / 84f).coerceAtLeast(1f)
         val phaseRad = phase * twoPi
-        val step = (size.width / 72f).coerceAtLeast(1f)
 
-        fun yAt(x: Float, shift: Float, ampScale: Float, yOffset: Float = 0f): Float =
-            midY + yOffset + sin((x / wavelength) * twoPi + phaseRad + shift) * amplitude * ampScale
-
-        fun wavePath(shift: Float, ampScale: Float, yOffset: Float = 0f): Path {
+        fun waveFill(shift: Float, ampScale: Float, alpha: Float, widthLimit: Float) {
+            if (widthLimit <= 0f) return
             val path = Path()
             var x = 0f
-            while (x <= size.width + step) {
-                val y = yAt(x, shift, ampScale, yOffset)
-                if (x == 0f) path.moveTo(x, y) else path.lineTo(x, y)
+            path.moveTo(0f, bottom)
+            var first = true
+            while (x <= widthLimit + step) {
+                val px = x.coerceAtMost(widthLimit)
+                val y = baseline + sin((px / wavelength) * twoPi + phaseRad + shift) * amplitude * ampScale
+                if (first) {
+                    path.lineTo(px, y)
+                    first = false
+                } else {
+                    path.lineTo(px, y)
+                }
+                if (px >= widthLimit) break
                 x += step
             }
-            return path
+            path.lineTo(widthLimit, bottom)
+            path.close()
+            clipPath(clipShape) {
+                clipRect(left = 0f, top = 0f, right = widthLimit, bottom = size.height) {
+                    drawPath(path, color = color.copy(alpha = alpha))
+                }
+            }
         }
 
-        val trackStyle = Stroke(
-            width = stroke * 0.8f,
-            cap = StrokeCap.Round,
-            join = StrokeJoin.Round,
-        )
-        val mainStyle = Stroke(
-            width = stroke,
-            cap = StrokeCap.Round,
-            join = StrokeJoin.Round,
-        )
-        val echoStyle = Stroke(
-            width = stroke * 0.7f,
-            cap = StrokeCap.Round,
-            join = StrokeJoin.Round,
-        )
-
-        drawPath(
-            path = wavePath(shift = 0f, ampScale = 0.5f),
-            color = trackColor,
-            style = trackStyle,
-        )
-
         if (fraction == null) {
-            drawPath(
-                path = wavePath(shift = 0.4f, ampScale = 1f),
-                color = color.copy(alpha = 0.92f),
-                style = mainStyle,
-            )
-            drawPath(
-                path = wavePath(shift = 1.9f, ampScale = 0.65f, yOffset = -stroke * 0.35f),
-                color = color.copy(alpha = 0.42f),
-                style = echoStyle,
-            )
-        } else if (fraction > 0f) {
-            val endX = size.width * fraction
-            clipRect(left = 0f, top = 0f, right = endX, bottom = size.height) {
-                drawPath(
-                    path = wavePath(shift = 0f, ampScale = 1f),
-                    color = color,
-                    style = mainStyle,
-                )
-                drawPath(
-                    path = wavePath(shift = 1.5f, ampScale = 0.65f, yOffset = -stroke * 0.35f),
-                    color = color.copy(alpha = 0.45f),
-                    style = echoStyle,
-                )
+            val windowWidth = size.width * 0.42f
+            val travel = (phase * 1.35f) % 1f
+            val start = -windowWidth + travel * (size.width + windowWidth)
+            clipPath(clipShape) {
+                clipRect(
+                    left = start.coerceIn(0f, size.width),
+                    top = 0f,
+                    right = (start + windowWidth).coerceIn(0f, size.width),
+                    bottom = size.height,
+                ) {
+                    val path = Path()
+                    var x = 0f
+                    path.moveTo(0f, bottom)
+                    while (x <= size.width + step) {
+                        val y = baseline + sin((x / wavelength) * twoPi + phaseRad) * amplitude
+                        path.lineTo(x, y)
+                        x += step
+                    }
+                    path.lineTo(size.width, bottom)
+                    path.close()
+                    drawPath(path, color = color)
+                }
             }
-            val dotX = endX.coerceIn(stroke, (size.width - stroke).coerceAtLeast(stroke))
-            drawCircle(
-                color = color,
-                radius = stroke * 1.05f,
-                center = Offset(dotX, yAt(dotX, 0f, 1f)),
-            )
+        } else if (fraction > 0f) {
+            val widthLimit = size.width * fraction
+            waveFill(shift = 0f, ampScale = 1f, alpha = 1f, widthLimit = widthLimit)
+            waveFill(shift = 1.6f, ampScale = 0.72f, alpha = 0.42f, widthLimit = widthLimit)
         }
     }
 }

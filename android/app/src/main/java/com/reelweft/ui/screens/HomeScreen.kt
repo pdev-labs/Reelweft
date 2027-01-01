@@ -7,9 +7,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +35,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -166,6 +169,8 @@ fun HomeScreen(viewModel: AppViewModel) {
                             item = featured,
                             wide = wideHero,
                             onClick = { viewModel.openDetails(featured) },
+                            onLongClick = { viewModel.openTitleActions(featured) },
+                            onMenuClick = { viewModel.openTitleActions(featured) },
                             modifier = Modifier.animateItem(),
                         )
                     }
@@ -184,6 +189,8 @@ fun HomeScreen(viewModel: AppViewModel) {
                         PosterCard(
                             item = item,
                             onClick = { viewModel.openDetails(item) },
+                            onLongClick = { viewModel.openTitleActions(item) },
+                            onMenuClick = { viewModel.openTitleActions(item) },
                             modifier = Modifier.animateItem(),
                             cardWidth = null,
                         )
@@ -261,12 +268,15 @@ private fun UpdateBanner(info: com.reelweft.update.UpdateInfo, onView: () -> Uni
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FeaturedHero(
     item: CatalogItem,
     wide: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    onMenuClick: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -292,10 +302,12 @@ private fun FeaturedHero(
                 scaleX = scale
                 scaleY = scale
             }
-            .clickable(
+            .combinedClickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
                 role = Role.Button,
+                onLongClickLabel = "Title actions",
+                onLongClick = onLongClick,
                 onClick = onClick,
             ),
         shape = MaterialTheme.shapes.extraLarge,
@@ -325,6 +337,21 @@ private fun FeaturedHero(
                     ),
                 ),
             )
+            if (onMenuClick != null) {
+                Surface(
+                    onClick = onMenuClick,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.55f),
+                    contentColor = Color.White,
+                ) {
+                    Icon(
+                        Icons.Rounded.MoreVert,
+                        contentDescription = "More actions for ${item.title}",
+                        modifier = Modifier.padding(8.dp).size(22.dp),
+                    )
+                }
+            }
             Column(
                 modifier = Modifier.align(Alignment.BottomStart).padding(22.dp),
             ) {

@@ -91,6 +91,7 @@ fun WatchlistScreen(viewModel: AppViewModel) {
                         item = item,
                         onClick = { viewModel.openWatchlistItem(item) },
                         onRemove = { viewModel.removeWatchlistItem(item) },
+                        onActions = { viewModel.openTitleActions(item.toCatalogItem()) },
                         modifier = Modifier.animateItem(),
                     )
                 }

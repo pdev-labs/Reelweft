@@ -1,6 +1,8 @@
 package com.reelweft.ui.screens
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,6 +44,7 @@ import com.reelweft.data.watchProgressFraction
 import com.reelweft.data.watchProgressLabel
 import com.reelweft.ui.components.PosterCard
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun WatchHistoryRow(
     entry: WatchHistoryEntry,
@@ -48,13 +52,19 @@ internal fun WatchHistoryRow(
     onClick: () -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
+    onActions: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     val posterModel = rememberPosterModel(entry.posterUrl, context)
     Surface(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = onClick,
+                onLongClickLabel = "Title actions",
+                onLongClick = onActions,
+            ),
         shape = MaterialTheme.shapes.large,
         color = colors.surfaceContainerLow,
     ) {
@@ -137,6 +147,15 @@ internal fun WatchHistoryRow(
                 )
             }
             Spacer(Modifier.width(4.dp))
+            if (onActions != null) {
+                IconButton(onClick = onActions) {
+                    Icon(
+                        Icons.Rounded.MoreVert,
+                        contentDescription = "More actions for ${entry.title}",
+                        tint = colors.onSurfaceVariant,
+                    )
+                }
+            }
             IconButton(onClick = onRemove) {
                 Icon(
                     Icons.Rounded.Delete,
@@ -148,19 +167,26 @@ internal fun WatchHistoryRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ContinueWatchingCard(
     entry: WatchHistoryEntry,
     resuming: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onActions: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     val posterModel = rememberPosterModel(entry.posterUrl, context)
     Surface(
-        onClick = onClick,
-        modifier = modifier.width(280.dp),
+        modifier = modifier
+            .width(280.dp)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClickLabel = "Title actions",
+                onLongClick = onActions,
+            ),
         shape = MaterialTheme.shapes.large,
         color = colors.surfaceContainerLow,
     ) {
@@ -240,6 +266,15 @@ internal fun ContinueWatchingCard(
                     fontWeight = FontWeight.SemiBold,
                 )
             }
+            if (onActions != null) {
+                IconButton(onClick = onActions) {
+                    Icon(
+                        Icons.Rounded.MoreVert,
+                        contentDescription = "More actions for ${entry.title}",
+                        tint = colors.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }
@@ -250,17 +285,20 @@ internal fun WatchlistPosterCard(
     onClick: () -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
+    onActions: (() -> Unit)? = null,
 ) {
     Box(modifier = modifier) {
         PosterCard(
             item = item.toCatalogItem(),
             onClick = onClick,
+            onLongClick = onActions,
+            onMenuClick = onActions,
             cardWidth = null,
             modifier = Modifier.fillMaxWidth(),
         )
         Surface(
             onClick = onRemove,
-            modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
+            modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
             shape = CircleShape,
             color = Color.Black.copy(alpha = 0.68f),
             contentColor = Color.White,

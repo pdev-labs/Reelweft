@@ -7,13 +7,20 @@ import android.net.Uri
 import android.os.Build
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
+import androidx.media3.common.Player
 import androidx.lifecycle.viewModelScope
 import com.reelweft.BuildConfig
 import com.reelweft.data.CatalogItem
 import com.reelweft.data.Episode
 import com.reelweft.data.EpisodeNavigator
 import com.reelweft.data.EpisodeQueue
+import com.reelweft.data.MAX_PLAYLISTS
 import com.reelweft.data.MediaDetails
+import com.reelweft.data.MediaId
+import com.reelweft.data.NetMirrorUrlStore
+import com.reelweft.data.Playlist
+import com.reelweft.data.PlaylistItem
+import com.reelweft.data.PlaylistStore
 import com.reelweft.data.ReelweftRepository
 import com.reelweft.data.NativeReelweftRepository
 import com.reelweft.data.PlaybackSource
@@ -27,10 +34,12 @@ import com.reelweft.data.WatchHistoryStore
 import com.reelweft.data.WatchlistItem
 import com.reelweft.data.WatchlistStore
 import com.reelweft.data.isWatchCompleted
+import com.reelweft.data.normalizePlaylistName
 import com.reelweft.data.normalizeProviderId
 import com.reelweft.data.parseRelease
 import com.reelweft.data.releaseToJson
 import com.reelweft.data.resumePositionMs
+import com.reelweft.data.selectPlayerRecommendations
 import com.reelweft.download.DownloadExporter
 import com.reelweft.download.DownloadItem
 import com.reelweft.download.DownloadPaths
@@ -38,6 +47,9 @@ import com.reelweft.download.DownloadService
 import com.reelweft.download.DownloadState
 import com.reelweft.download.DownloadStore
 import com.reelweft.player.ExternalPlaybackService
+import com.reelweft.player.PlaybackController
+import com.reelweft.player.PlaybackRuntime
+import com.reelweft.player.PlaybackService
 import com.reelweft.update.UpdateChannel
 import com.reelweft.update.UpdateChannelStore
 import com.reelweft.update.UpdateInfo
@@ -75,6 +87,8 @@ sealed interface Screen {
     data object Settings : Screen
     data object WatchHistory : Screen
     data object Watchlist : Screen
+    data object Playlists : Screen
+    data class PlaylistDetail(val playlistId: String) : Screen
 }
 
 data class LoadState<T>(
@@ -94,6 +108,8 @@ data class PlayerRequest(
     val hasPrevious: Boolean = false,
     val hasNext: Boolean = false,
     val initialPositionMs: Long = 0L,
+    val mediaProvider: String? = null,
+    val mediaId: String? = null,
 )
 
 data class PlayerNavigation(
@@ -129,14 +145,32 @@ data class PendingPlayback(
 
 private data class ActivePlayback(
     val queue: EpisodeQueue?,
+    val playlist: PlaylistQueue? = null,
     val release: Release?,
     val captionName: String?,
+)
+
+private data class PlaylistQueue(
+    val playlistId: String,
+    val playlistName: String,
+    val items: List<PlaylistItem>,
+    val index: Int,
+)
+
+private data class PreparedPlayback(
+    val media: MediaDetails,
+    val release: Release,
+    val source: PlaybackSource,
+    val captions: List<SubtitleOption>,
+    val episodeQueue: EpisodeQueue?,
 )
 
 private enum class PlayerOrigin {
     DETAILS,
     DOWNLOADS,
     YOU,
+    PLAYLIST,
+    PREVIOUS,
 }
 
 data class ExternalPlaybackRequest(
@@ -163,6 +197,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val historyStore = SearchHistoryStore(application)
     private val providerStore = SearchProviderStore(application)
     private val initialSearchProvider = providerStore.load()
+    private val netMirrorUrlStore = NetMirrorUrlStore(application)
 
     val appearance = MutableStateFlow(appearanceStore.load())
     val updateChannel = MutableStateFlow(updateChannelStore.load())
@@ -182,7 +217,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val downloads = DownloadStore.items
     val watchHistory = WatchHistoryStore.entries
     val watchlist = WatchlistStore.items
+    val playlists = PlaylistStore.playlists
     val resumingWatchKey = MutableStateFlow<String?>(null)
+    val playlistOpeningKey = MutableStateFlow<String?>(null)
+    val playerRecommendations = MutableStateFlow<LoadState<List<CatalogItem>>>(emptyList())
+    val titleActionsItem = MutableStateFlow<CatalogItem?>(null)
+    val addToPlaylistItem = MutableStateFlow<CatalogItem?>(null)
+    val activePlayerRequest = MutableStateFlow<PlayerRequest?>(null)
+    val inPip = MutableStateFlow(false)
+    val netMirrorUrl = MutableStateFlow(netMirrorUrlStore.load())
 
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val events = _events.asSharedFlow()
@@ -194,18 +237,49 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var activePlayback: ActivePlayback? = null
     private var currentWatchEntry: WatchHistoryEntry? = null
     private var playerOrigin = PlayerOrigin.DETAILS
+    private var playerReturnScreen: Screen? = null
+    private var playerReturnPlaylistId: String? = null
     private var playbackGeneration = 0L
     private var lastWatchUiUpdateAt = 0L
     private var lastWatchPersistAt = 0L
+    private var autoAdvanceHandled = false
+    private var recommendationJob: kotlinx.coroutines.Job? = null
     private var searchJob: kotlinx.coroutines.Job? = null
     private var suggestJob: kotlinx.coroutines.Job? = null
     private var detailJob: kotlinx.coroutines.Job? = null
     private var releasesJob: kotlinx.coroutines.Job? = null
 
+    private val controller = PlaybackController(
+        context = application,
+        onProgress = { positionMs, durationMs, ended, persistNow ->
+            onPlaybackProgress(positionMs, durationMs, ended, persistNow)
+        },
+        onEnded = { handlePlaybackEnded() },
+        onPlayingChanged = { playing -> updatePlaybackService(playing) },
+        onError = { message -> emit(message) },
+    )
+
+    val playback: PlaybackController get() = controller
+
     init {
         DownloadStore.ensureLoaded(application)
         WatchHistoryStore.ensureLoaded(application)
         WatchlistStore.ensureLoaded(application)
+        PlaylistStore.ensureLoaded(application)
+        PlaybackRuntime.controller = controller
+        PlaybackRuntime.onStopRequested = {
+            viewModelScope.launch { closePlayer() }
+        }
+        viewModelScope.launch {
+            runCatching {
+                repository.setNetMirrorBase(netMirrorUrl.value.takeIf { it.isNotBlank() })
+            }.onSuccess { normalized ->
+                if (normalized != netMirrorUrl.value) {
+                    netMirrorUrl.value = normalized
+                    netMirrorUrlStore.save(normalized)
+                }
+            }
+        }
         loadHome()
         checkForUpdates(manual = false)
     }
@@ -262,6 +336,40 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun openWatchlist() {
         activeTab.value = HomeTab.YOU
         screen.value = Screen.Watchlist
+    }
+
+    fun openPlaylists() {
+        activeTab.value = HomeTab.YOU
+        screen.value = Screen.Playlists
+    }
+
+    fun openPlaylistScreen(playlistId: String) {
+        activeTab.value = HomeTab.YOU
+        screen.value = Screen.PlaylistDetail(playlistId)
+    }
+
+    fun backToPlaylists() {
+        activeTab.value = HomeTab.YOU
+        screen.value = Screen.Playlists
+    }
+
+    fun setNetMirrorBaseUrl(raw: String) {
+        viewModelScope.launch {
+            try {
+                val normalized = repository.setNetMirrorBase(raw)
+                netMirrorUrlStore.save(normalized)
+                netMirrorUrl.value = normalized
+                emit(
+                    if (normalized.isBlank()) {
+                        "NetMirror is back on automatic discovery."
+                    } else {
+                        "NetMirror server updated."
+                    },
+                )
+            } catch (e: Exception) {
+                emit("Could not save that NetMirror URL: ${friendly(e)}")
+            }
+        }
     }
 
     fun setDefaultSearchProvider(providerId: String) {
@@ -460,9 +568,387 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (searchQuery.value.isNotBlank()) submitSearch()
     }
 
+    fun loadPlayerRecommendations(title: String, provider: String?, mediaId: String?) {
+        recommendationJob?.cancel()
+        val clean = title.trim()
+        if (clean.isEmpty()) {
+            playerRecommendations.value = LoadState(emptyList())
+            return
+        }
+        playerRecommendations.value = LoadState(emptyList(), loading = true)
+        recommendationJob = viewModelScope.launch {
+            try {
+                val results = repository.search("all", clean, 1)
+                val filtered = selectPlayerRecommendations(results, provider, mediaId, clean)
+                playerRecommendations.value = LoadState(filtered)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                playerRecommendations.value = LoadState(emptyList(), error = friendly(e))
+            }
+        }
+    }
+
+    fun openPlayerRecommendation(item: CatalogItem) {
+        recommendationJob?.cancel()
+        playerRecommendations.value = LoadState(emptyList())
+        if (activePlayerRequest.value != null) minimizePlayer() else closePlayer()
+        openDetails(item)
+    }
+
+    private fun playbackSubtitle(request: PlayerRequest): String =
+        listOfNotNull(request.episodeLabel, request.sourceLabel).joinToString(" · ").ifBlank { "Reelweft" }
+
+    private fun updatePlaybackService(playing: Boolean) {
+        val request = activePlayerRequest.value ?: return
+        PlaybackService.update(getApplication(), request.title, playbackSubtitle(request), playing)
+    }
+
+    private fun startEngine(request: PlayerRequest) {
+        activePlayerRequest.value = request
+        autoAdvanceHandled = false
+        controller.start(request)
+        screen.value = Screen.Player(request)
+        PlaybackService.start(
+            getApplication(),
+            request.title,
+            playbackSubtitle(request),
+            controller.playing.value,
+        )
+    }
+
+    private fun stopEngine() {
+        activePlayerRequest.value = null
+        controller.stop()
+        PlaybackService.stop(getApplication())
+        inPip.value = false
+        recommendationJob?.cancel()
+        playerRecommendations.value = LoadState(emptyList())
+    }
+
+    private fun handlePlaybackEnded() {
+        if (autoAdvanceHandled) return
+        val active = activePlayback ?: return
+        val hasNext = active.playlist?.let { it.index < it.items.lastIndex } ?: (active.queue?.hasNext == true)
+        if (!hasNext) return
+        autoAdvanceHandled = true
+        if (!playerNavigation.value.switching) {
+            playNextEpisode()
+        }
+    }
+
+    private fun currentOriginScreen(): Screen = when (playerOrigin) {
+        PlayerOrigin.DETAILS -> details.value.item?.let { Screen.Details(it) } ?: Screen.Home
+        PlayerOrigin.DOWNLOADS -> Screen.Downloads
+        PlayerOrigin.YOU -> Screen.You
+        PlayerOrigin.PLAYLIST -> playerReturnPlaylistId?.let { Screen.PlaylistDetail(it) } ?: Screen.You
+        PlayerOrigin.PREVIOUS -> playerReturnScreen ?: Screen.Home
+    }
+
+    fun minimizePlayer() {
+        if (activePlayerRequest.value == null) return
+        if (screen.value !is Screen.Player) return
+        screen.value = currentOriginScreen()
+    }
+
+    fun expandPlayer() {
+        val request = activePlayerRequest.value ?: return
+        screen.value = Screen.Player(request)
+    }
+
+    fun setPipMode(active: Boolean) {
+        inPip.value = active
+    }
+
+    fun canEnterPictureInPicture(): Boolean =
+        screen.value is Screen.Player &&
+            activePlayerRequest.value != null &&
+            controller.player.playbackState != Player.STATE_IDLE
+
+    private suspend fun resolvePreparedPlayback(provider: String, mediaId: String): PreparedPlayback {
+        val media = repository.details(provider, mediaId)
+        val episodeQueue = if (media.isSeries) {
+            val ordered = EpisodeNavigator.orderedEpisodes(media.seasons)
+            if (ordered.isNotEmpty()) EpisodeQueue(media = media, episodes = ordered, index = 0) else null
+        } else {
+            null
+        }
+        val currentEpisode = episodeQueue?.current
+        val seasonNumber = currentEpisode?.season ?: 0
+        val episodeNumber = currentEpisode?.number ?: 0
+        val releases = repository.releases(media.id.provider, media.id.value, seasonNumber, episodeNumber)
+        if (releases.isEmpty()) error("No playable source is available for \"${media.title}\".")
+        val release = releases.first()
+        val source = repository.resolve(release)
+        val captions = try {
+            if (release.provider == "moviebox" && !release.resourceId.isNullOrBlank()) {
+                repository.captions(
+                    subjectId = media.id.value,
+                    resourceId = release.resourceId,
+                    siblingIds = media.siblingIds(),
+                    season = seasonNumber,
+                    episode = episodeNumber,
+                )
+            } else {
+                emptyList()
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+        return PreparedPlayback(
+            media = media,
+            release = release,
+            source = source,
+            captions = captions,
+            episodeQueue = episodeQueue,
+        )
+    }
+
+    private fun buildPlaylistQueue(playlist: Playlist, index: Int): PlaylistQueue? {
+        if (index !in playlist.items.indices) return null
+        return PlaylistQueue(
+            playlistId = playlist.id,
+            playlistName = playlist.name,
+            items = playlist.items,
+            index = index,
+        )
+    }
+
+    private fun onlineFreshEntry(prepared: PreparedPlayback, caption: SubtitleOption?): Pair<WatchHistoryEntry, WatchHistoryEntry?> {
+        val fresh = onlineHistoryEntry(
+            prepared.media,
+            prepared.episodeQueue,
+            prepared.release,
+            caption?.name,
+            prepared.source.sourceLabel,
+        )
+        val existing = WatchHistoryStore.find(fresh.key)
+        return fresh to existing
+    }
+
+    private fun pickPlaylistCaption(prepared: PreparedPlayback, existing: WatchHistoryEntry?): SubtitleOption? {
+        val captionIndex = EpisodeNavigator.pickCaptionIndex(prepared.captions, existing?.captionName)
+        return prepared.captions.getOrNull(captionIndex)
+    }
+
+    fun playCatalogItem(item: CatalogItem) {
+        titleActionsItem.value = null
+        if (playlistOpeningKey.value != null) return
+        val token = "catalog:${item.id.provider}:${item.id.value}"
+        playlistOpeningKey.value = token
+        val returnScreen = if (screen.value is Screen.Player) currentOriginScreen() else screen.value
+        viewModelScope.launch {
+            var pendingRelay: RelayInfo? = null
+            try {
+                val prepared = resolvePreparedPlayback(item.id.provider, item.id.value)
+                val captionProbe = onlineFreshEntry(prepared, null).second
+                val caption = pickPlaylistCaption(prepared, captionProbe)
+                flushActiveProgress()
+                previousRelay()?.let { repository.stopRelay(it) }
+                currentRelaySession = null
+                ExternalPlaybackService.stop(getApplication())
+                val relay = repository.startRelay(prepared.source, caption?.url)
+                pendingRelay = relay
+                currentRelaySession = relay.sessionId
+                pendingRelay = null
+                playbackGeneration += 1
+                val (fresh, existing) = onlineFreshEntry(prepared, caption)
+                val initialPosition = existing?.let {
+                    resumePositionMs(it.positionMs, it.durationMs, it.completed)
+                } ?: 0L
+                currentWatchEntry = fresh.copy(
+                    positionMs = initialPosition,
+                    durationMs = existing?.durationMs ?: 0L,
+                    completed = false,
+                )
+                lastWatchUiUpdateAt = 0L
+                lastWatchPersistAt = 0L
+                activePlayback = ActivePlayback(
+                    queue = prepared.episodeQueue,
+                    playlist = null,
+                    release = prepared.release,
+                    captionName = caption?.name,
+                )
+                playerOrigin = PlayerOrigin.PREVIOUS
+                playerReturnScreen = returnScreen.takeUnless { it is Screen.Player } ?: Screen.Home
+                playerReturnPlaylistId = null
+                playerNavigation.value = PlayerNavigation()
+                startEngine(
+                    buildPlayerRequest(
+                        title = prepared.media.title,
+                        relay = relay,
+                        caption = caption,
+                        sourceLabel = prepared.source.sourceLabel,
+                        queue = prepared.episodeQueue,
+                        initialPositionMs = initialPosition,
+                        media = prepared.media.id,
+                    ),
+                )
+            } catch (e: Exception) {
+                pendingRelay?.let { runCatching { repository.stopRelay(it.sessionId) } }
+                emit(friendly(e))
+            } finally {
+                if (playlistOpeningKey.value == token) playlistOpeningKey.value = null
+            }
+        }
+    }
+
+    fun playPlaylist(playlistId: String) {
+        playPlaylistAt(playlistId, 0, "$playlistId:all")
+    }
+
+    fun playPlaylistItem(playlistId: String, index: Int) {
+        playPlaylistAt(playlistId, index, "$playlistId:$index")
+    }
+
+    private fun playPlaylistAt(playlistId: String, index: Int, token: String) {
+        if (playlistOpeningKey.value != null) return
+        val playlist = playlists.value.firstOrNull { it.id == playlistId } ?: return
+        val item = playlist.items.getOrNull(index) ?: return
+        val queue = buildPlaylistQueue(playlist, index) ?: return
+        playlistOpeningKey.value = token
+        viewModelScope.launch {
+            var pendingRelay: RelayInfo? = null
+            try {
+                val prepared = resolvePreparedPlayback(item.provider, item.mediaId)
+                val captionProbe = onlineFreshEntry(prepared, null).second
+                val caption = pickPlaylistCaption(prepared, captionProbe)
+                flushActiveProgress()
+                previousRelay()?.let { repository.stopRelay(it) }
+                currentRelaySession = null
+                ExternalPlaybackService.stop(getApplication())
+                val relay = repository.startRelay(prepared.source, caption?.url)
+                pendingRelay = relay
+                if (screen.value is Screen.Player) {
+                    repository.stopRelay(relay.sessionId)
+                    pendingRelay = null
+                    return@launch
+                }
+                currentRelaySession = relay.sessionId
+                pendingRelay = null
+                playbackGeneration += 1
+                val (fresh, existing) = onlineFreshEntry(prepared, caption)
+                val initialPosition = existing?.let {
+                    resumePositionMs(it.positionMs, it.durationMs, it.completed)
+                } ?: 0L
+                currentWatchEntry = fresh.copy(
+                    positionMs = initialPosition,
+                    durationMs = existing?.durationMs ?: 0L,
+                    completed = false,
+                )
+                lastWatchUiUpdateAt = 0L
+                lastWatchPersistAt = 0L
+                activePlayback = ActivePlayback(
+                    queue = prepared.episodeQueue,
+                    playlist = queue,
+                    release = prepared.release,
+                    captionName = caption?.name,
+                )
+                playerOrigin = PlayerOrigin.PLAYLIST
+                playerReturnScreen = null
+                playerReturnPlaylistId = playlistId
+                playerNavigation.value = PlayerNavigation()
+                startEngine(
+                    buildPlayerRequest(
+                        title = prepared.media.title,
+                        relay = relay,
+                        caption = caption,
+                        sourceLabel = prepared.source.sourceLabel,
+                        queue = prepared.episodeQueue,
+                        playlist = queue,
+                        initialPositionMs = initialPosition,
+                        media = prepared.media.id,
+                    ),
+                )
+            } catch (e: Exception) {
+                pendingRelay?.let { runCatching { repository.stopRelay(it.sessionId) } }
+                emit(friendly(e))
+            } finally {
+                if (playlistOpeningKey.value == token) playlistOpeningKey.value = null
+            }
+        }
+    }
+
+    private fun switchPlaylistItem(active: ActivePlayback, playlist: PlaylistQueue, direction: Int) {
+        val targetIndex = playlist.index + direction
+        val item = playlist.items.getOrNull(targetIndex) ?: return
+        if (playerNavigation.value.switching) return
+        flushActiveProgress()
+        val generation = playbackGeneration
+        playerNavigation.value = PlayerNavigation(switching = true, direction = direction)
+        viewModelScope.launch {
+            var pendingRelay: RelayInfo? = null
+            try {
+                val prepared = resolvePreparedPlayback(item.provider, item.mediaId)
+                if (generation != playbackGeneration || screen.value !is Screen.Player) return@launch
+                val captionProbe = onlineFreshEntry(prepared, null).second
+                val caption = pickPlaylistCaption(prepared, captionProbe)
+                val relay = repository.startRelay(prepared.source, caption?.url)
+                pendingRelay = relay
+                if (generation != playbackGeneration || screen.value !is Screen.Player) {
+                    repository.stopRelay(relay.sessionId)
+                    pendingRelay = null
+                    return@launch
+                }
+                val oldSession = currentRelaySession
+                currentRelaySession = relay.sessionId
+                pendingRelay = null
+                oldSession?.let { repository.stopRelay(it) }
+                val nextQueue = playlist.copy(index = targetIndex)
+                val (fresh, existing) = onlineFreshEntry(prepared, caption)
+                val initialPosition = existing?.let {
+                    resumePositionMs(it.positionMs, it.durationMs, it.completed)
+                } ?: 0L
+                currentWatchEntry = fresh.copy(
+                    positionMs = initialPosition,
+                    durationMs = existing?.durationMs ?: 0L,
+                    completed = false,
+                )
+                lastWatchUiUpdateAt = 0L
+                lastWatchPersistAt = 0L
+                activePlayback = ActivePlayback(
+                    queue = prepared.episodeQueue,
+                    playlist = nextQueue,
+                    release = prepared.release,
+                    captionName = caption?.name,
+                )
+                playerNavigation.value = PlayerNavigation()
+                startEngine(
+                    buildPlayerRequest(
+                        title = prepared.media.title,
+                        relay = relay,
+                        caption = caption,
+                        sourceLabel = prepared.source.sourceLabel,
+                        queue = prepared.episodeQueue,
+                        playlist = nextQueue,
+                        initialPositionMs = initialPosition,
+                        media = prepared.media.id,
+                    ),
+                )
+            } catch (e: Exception) {
+                pendingRelay?.let { runCatching { repository.stopRelay(it.sessionId) } }
+                if (generation == playbackGeneration && screen.value is Screen.Player) {
+                    playerNavigation.value = PlayerNavigation(
+                        error = "Couldn't play ${item.title}: ${friendly(e)}",
+                    )
+                } else {
+                    emit(friendly(e))
+                }
+            } finally {
+                if (generation == playbackGeneration && playerNavigation.value.switching) {
+                    playerNavigation.value = playerNavigation.value.copy(switching = false, direction = 0)
+                }
+            }
+        }
+    }
+
     fun toggleWatchlist(media: MediaDetails) {
+        toggleWatchlistItem(media.asCatalogItem())
+    }
+
+    fun toggleWatchlistItem(item: CatalogItem) {
         val existing = watchlist.value.firstOrNull {
-            it.provider == media.id.provider && it.mediaId == media.id.value
+            it.provider == item.id.provider && it.mediaId == item.id.value
         }
         if (existing != null) {
             WatchlistStore.remove(existing.key)
@@ -471,16 +957,126 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         val added = WatchlistStore.toggle(
             WatchlistItem(
-                provider = media.id.provider,
-                mediaId = media.id.value,
-                title = media.title,
-                mediaType = media.mediaType,
-                year = media.year,
-                posterUrl = media.posterUrl,
+                provider = item.id.provider,
+                mediaId = item.id.value,
+                title = item.title,
+                mediaType = item.mediaType,
+                year = item.year,
+                posterUrl = item.posterUrl,
                 addedAt = System.currentTimeMillis(),
             ),
         )
         if (added) emit("Added to Watchlist")
+    }
+
+    fun openTitleActions(item: CatalogItem) {
+        titleActionsItem.value = item
+    }
+
+    fun dismissTitleActions() {
+        titleActionsItem.value = null
+    }
+
+    fun requestAddToPlaylist(item: CatalogItem) {
+        titleActionsItem.value = null
+        addToPlaylistItem.value = item
+    }
+
+    fun dismissAddToPlaylist() {
+        addToPlaylistItem.value = null
+    }
+
+    fun searchSimilar(item: CatalogItem) {
+        titleActionsItem.value = null
+        searchSuggestions.value = emptyList()
+        selectTab(HomeTab.SEARCH)
+        submitSearch(item.title)
+    }
+
+    private fun MediaDetails.asCatalogItem(): CatalogItem = CatalogItem(
+        id = id,
+        title = title,
+        mediaType = mediaType,
+        year = year,
+        posterUrl = posterUrl,
+        seasonCount = seasons.size.takeIf { it > 0 },
+    )
+
+    private fun playlistNameProblem(rawName: String, ignoreId: String? = null): String? {
+        val name = normalizePlaylistName(rawName)
+        return when {
+            name.isEmpty() -> "Give your playlist a name."
+            playlists.value.any { it.id != ignoreId && it.name.equals(name, ignoreCase = true) } ->
+                "You already have a playlist with that name."
+            else -> null
+        }
+    }
+
+    fun createPlaylist(rawName: String, item: CatalogItem? = null): Boolean {
+        playlistNameProblem(rawName)?.let {
+            emit(it)
+            return false
+        }
+        if (playlists.value.size >= MAX_PLAYLISTS) {
+            emit("You have reached the playlist limit.")
+            return false
+        }
+        val clean = normalizePlaylistName(rawName)
+        val created = PlaylistStore.create(clean)
+        if (created == null) {
+            emit("Could not create that playlist.")
+            return false
+        }
+        if (item != null) {
+            PlaylistStore.setItem(created.id, PlaylistItem.fromCatalogItem(item), true)
+            emit("Added \"${item.title}\" to \"${created.name}\"")
+        } else {
+            emit("Created \"${created.name}\"")
+        }
+        return true
+    }
+
+    fun renamePlaylist(playlistId: String, rawName: String): Boolean {
+        playlistNameProblem(rawName, ignoreId = playlistId)?.let {
+            emit(it)
+            return false
+        }
+        val clean = normalizePlaylistName(rawName)
+        if (!PlaylistStore.rename(playlistId, clean)) {
+            emit("Could not rename that playlist.")
+            return false
+        }
+        emit("Renamed playlist.")
+        return true
+    }
+
+    fun deletePlaylist(playlist: Playlist) {
+        if (!PlaylistStore.delete(playlist.id)) return
+        if (screen.value == Screen.PlaylistDetail(playlist.id)) {
+            activeTab.value = HomeTab.YOU
+            screen.value = Screen.Playlists
+        }
+        emit("Deleted \"${playlist.name}\"")
+    }
+
+    fun setPlaylistMembership(playlistId: String, item: CatalogItem, included: Boolean) {
+        val playlist = playlists.value.firstOrNull { it.id == playlistId } ?: return
+        val changed = PlaylistStore.setItem(playlistId, PlaylistItem.fromCatalogItem(item), included)
+        if (!changed) return
+        emit(
+            if (included) {
+                "Added \"${item.title}\" to \"${playlist.name}\""
+            } else {
+                "Removed \"${item.title}\" from \"${playlist.name}\""
+            },
+        )
+    }
+
+    fun removePlaylistItem(playlistId: String, item: PlaylistItem) {
+        if (PlaylistStore.setItem(playlistId, item, false)) {
+            val playlist = playlists.value.firstOrNull { it.id == playlistId }
+            emit("Removed \"${item.title}\"${playlist?.let { " from \"${it.name}\"" } ?: ""}")
+        }
     }
 
     fun removeWatchlistItem(item: WatchlistItem) {
@@ -691,9 +1287,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     captionName = caption?.name,
                 )
                 playerOrigin = PlayerOrigin.YOU
+                playerReturnScreen = null
+                playerReturnPlaylistId = null
                 playerNavigation.value = PlayerNavigation()
                 resumingWatchKey.value = null
-                screen.value = Screen.Player(
+                startEngine(
                     buildPlayerRequest(
                         title = media.title,
                         relay = relay,
@@ -701,6 +1299,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         sourceLabel = source.sourceLabel,
                         queue = queue,
                         initialPositionMs = initialPosition,
+                        media = media.id,
                     ),
                 )
             } catch (e: Exception) {
@@ -774,6 +1373,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val caption = pending.captions.getOrNull(pending.selectedCaption)
+                flushActiveProgress()
                 previousRelay()?.let { repository.stopRelay(it) }
                 currentRelaySession = null
                 ExternalPlaybackService.stop(getApplication())
@@ -799,13 +1399,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 lastWatchUiUpdateAt = 0L
                 lastWatchPersistAt = 0L
                 playerOrigin = PlayerOrigin.DETAILS
+                playerReturnScreen = null
+                playerReturnPlaylistId = null
                 activePlayback = ActivePlayback(
                     queue = pending.queue,
                     release = pending.release,
                     captionName = caption?.name,
                 )
                 playerNavigation.value = PlayerNavigation()
-                screen.value = Screen.Player(
+                startEngine(
                     buildPlayerRequest(
                         title = pending.title,
                         relay = relay,
@@ -813,6 +1415,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         sourceLabel = pending.source.sourceLabel,
                         queue = pending.queue,
                         initialPositionMs = initialPosition,
+                        media = pending.media.id,
                     ),
                 )
             } catch (e: Exception) {
@@ -822,11 +1425,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playPreviousEpisode() {
-        switchEpisode(-1)
+        switchPlayback(-1)
     }
 
     fun playNextEpisode() {
-        switchEpisode(1)
+        switchPlayback(1)
+    }
+
+    private fun switchPlayback(direction: Int) {
+        val active = activePlayback ?: return
+        val playlist = active.playlist
+        if (playlist != null) {
+            switchPlaylistItem(active, playlist, direction)
+            return
+        }
+        switchEpisode(direction)
     }
 
     fun dismissPlayerNavigationError() {
@@ -912,7 +1525,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 syncDetailsToEpisode(queue.media, target)
                 playerNavigation.value = PlayerNavigation()
-                screen.value = Screen.Player(
+                startEngine(
                     buildPlayerRequest(
                         title = queue.media.title,
                         relay = relay,
@@ -920,6 +1533,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         sourceLabel = source.sourceLabel,
                         queue = nextQueue,
                         initialPositionMs = initialPosition,
+                        media = queue.media.id,
                     ),
                 )
             } catch (e: Exception) {
@@ -945,9 +1559,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         caption: SubtitleOption?,
         sourceLabel: String,
         queue: EpisodeQueue?,
+        playlist: PlaylistQueue? = null,
         initialPositionMs: Long = 0L,
+        media: MediaId? = null,
     ): PlayerRequest {
         val current = queue?.current
+        val hasPrevious = if (playlist != null) playlist.index > 0 else queue?.hasPrevious == true
+        val hasNext = if (playlist != null) playlist.index < playlist.items.lastIndex else queue?.hasNext == true
         return PlayerRequest(
             title = title,
             streamUrl = relay.url,
@@ -956,9 +1574,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             subtitleName = caption?.name,
             sourceLabel = sourceLabel,
             episodeLabel = current?.let(EpisodeNavigator::episodeLabel),
-            hasPrevious = queue?.hasPrevious == true,
-            hasNext = queue?.hasNext == true,
+            hasPrevious = hasPrevious,
+            hasNext = hasNext,
             initialPositionMs = initialPositionMs,
+            mediaProvider = media?.provider,
+            mediaId = media?.value,
         )
     }
 
@@ -1167,6 +1787,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val subtitleFile = item.subtitlePath?.let(::File)?.takeIf { it.isFile }
+        flushActiveProgress()
         val fresh = offlineHistoryEntry(item)
         val existing = WatchHistoryStore.find(fresh.key)
         val initialPosition = existing?.let {
@@ -1182,8 +1803,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         lastWatchPersistAt = 0L
         activePlayback = null
         playerOrigin = origin
+        playerReturnScreen = null
+        playerReturnPlaylistId = null
         playerNavigation.value = PlayerNavigation()
-        screen.value = Screen.Player(
+        startEngine(
             PlayerRequest(
                 title = item.title,
                 streamUrl = Uri.fromFile(file).toString(),
@@ -1192,6 +1815,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 subtitleName = subtitleFile?.name,
                 sourceLabel = "Offline · ${item.quality}",
                 initialPositionMs = initialPosition,
+                mediaProvider = "offline",
+                mediaId = item.id,
             ),
         )
     }
@@ -1264,20 +1889,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private fun previousRelay(): String? = currentRelaySession
 
     fun closePlayer() {
+        val wasOnPlayer = screen.value is Screen.Player
         flushActiveProgress()
         currentWatchEntry = null
         playbackGeneration += 1
         activePlayback = null
+        autoAdvanceHandled = false
         playerNavigation.value = PlayerNavigation()
+        val nextScreen = currentOriginScreen()
+        playerReturnScreen = null
+        playerReturnPlaylistId = null
+        stopEngine()
         val session = currentRelaySession
         currentRelaySession = null
         if (session != null) {
             viewModelScope.launch { repository.stopRelay(session) }
         }
-        screen.value = when (playerOrigin) {
-            PlayerOrigin.YOU -> Screen.You
-            PlayerOrigin.DOWNLOADS -> Screen.Downloads
-            PlayerOrigin.DETAILS -> details.value.item?.let { Screen.Details(it) } ?: Screen.Home
+        if (wasOnPlayer) {
+            screen.value = nextScreen
         }
     }
 
@@ -1419,6 +2048,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         runCatching { flushActiveProgress() }
+        runCatching { controller.stop() }
+        runCatching { controller.release() }
+        if (PlaybackRuntime.controller === controller) {
+            PlaybackRuntime.controller = null
+        }
+        if (PlaybackRuntime.onStopRequested != null) {
+            PlaybackRuntime.onStopRequested = null
+        }
+        runCatching { PlaybackService.stop(getApplication()) }
         currentRelaySession?.let { session ->
             CoroutineScope(Dispatchers.IO).launch { repository.stopRelay(session) }
         }

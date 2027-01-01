@@ -10,6 +10,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +42,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
@@ -76,6 +79,7 @@ import coil.compose.AsyncImage
 import com.reelweft.data.MediaDetails
 import com.reelweft.data.Release
 import com.reelweft.data.SubtitleOption
+import com.reelweft.data.toCatalogItem
 import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.DetailsUi
 import com.reelweft.ui.Motion
@@ -220,6 +224,7 @@ private fun DetailsContent(state: DetailsUi, loaded: MediaDetails, viewModel: Ap
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 private fun LazyListScope.detailsHeaderItems(
     state: DetailsUi,
     loaded: MediaDetails,
@@ -249,7 +254,15 @@ private fun LazyListScope.detailsHeaderItems(
         val posterWidth = if (wide) 160.dp else 124.dp
         val watchlist by viewModel.watchlist.collectAsStateWithLifecycle()
         val saved = watchlist.any { it.provider == loaded.id.provider && it.mediaId == loaded.id.value }
-        Row(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    onClick = {},
+                    onLongClickLabel = "Title actions",
+                    onLongClick = { viewModel.openTitleActions(loaded.toCatalogItem()) },
+                ),
+        ) {
             AsyncImage(
                 model = loaded.posterUrl,
                 contentDescription = loaded.title,
@@ -272,6 +285,19 @@ private fun LazyListScope.detailsHeaderItems(
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(8.dp))
+                    Surface(
+                        onClick = { viewModel.openTitleActions(loaded.toCatalogItem()) },
+                        shape = CircleShape,
+                        color = colors.surfaceContainerHigh,
+                        contentColor = colors.onSurface,
+                    ) {
+                        Icon(
+                            Icons.Rounded.MoreVert,
+                            contentDescription = "More actions for ${loaded.title}",
+                            modifier = Modifier.padding(10.dp).size(22.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
                     Surface(
                         onClick = { viewModel.toggleWatchlist(loaded) },
                         shape = CircleShape,

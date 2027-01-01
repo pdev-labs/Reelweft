@@ -1,5 +1,6 @@
 use super::client::{
     media_id, parse_episode_number, parse_media_id, parse_season_number, poster_for_template,
+    validate_base_url,
 };
 use super::models::*;
 
@@ -163,4 +164,21 @@ fn season_and_episode_numbers_parse_from_api_labels() {
     assert_eq!(parse_episode_number("1123"), Some(1123));
     assert_eq!(parse_episode_number("E12"), Some(12));
     assert_eq!(parse_episode_number(""), None);
+}
+
+#[test]
+fn custom_base_url_validation() {
+    assert_eq!(
+        validate_base_url(" https://tv.imgcdn.kim/ ").unwrap(),
+        "https://tv.imgcdn.kim"
+    );
+    assert_eq!(
+        validate_base_url("https://mirror.example.com/newtv/").unwrap(),
+        "https://mirror.example.com"
+    );
+    assert!(validate_base_url("http://tv.imgcdn.kim").is_err());
+    assert!(validate_base_url("https://tv.imgcdn.kim/newtv/search.php").is_err());
+    assert!(validate_base_url("https://user:pass@tv.imgcdn.kim").is_err());
+    assert!(validate_base_url("https://tv.imgcdn.kim/?x=1").is_err());
+    assert!(validate_base_url("").is_err());
 }

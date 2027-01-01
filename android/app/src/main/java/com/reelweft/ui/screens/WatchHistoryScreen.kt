@@ -94,6 +94,7 @@ fun WatchHistoryScreen(viewModel: AppViewModel) {
                         resuming = resumingKey == entry.key,
                         onClick = { viewModel.resumeWatchEntry(entry) },
                         onRemove = { viewModel.removeWatchHistory(entry) },
+                        onActions = { viewModel.openTitleActions(entry.toCatalogItem()) },
                         modifier = Modifier.animateItem(),
                     )
                 }

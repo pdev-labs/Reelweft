@@ -164,6 +164,13 @@ struct StopRelayArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct NetMirrorBaseArgs {
+    #[serde(default)]
+    base_url: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct DownloadStartArgs {
     job_id: String,
     url: String,
@@ -599,6 +606,13 @@ async fn handle_call_blocking(method: String, args: String) -> String {
                     Err(e) => Err(e),
                 }
             }
+            Err(e) => Err(e),
+        },
+        "setNetMirrorBase" => match parse_args::<NetMirrorBaseArgs>(&args) {
+            Ok(a) => service()
+                .set_netmirror_base(a.base_url.as_deref())
+                .await
+                .map(|base_url| json!({ "baseUrl": base_url })),
             Err(e) => Err(e),
         },
         "stopRelay" => match parse_args::<StopRelayArgs>(&args) {

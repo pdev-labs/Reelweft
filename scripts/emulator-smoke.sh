@@ -127,6 +127,19 @@ if tap_ui "$OUT/02-search.xml" --class-name EditText --pick first; then
       if wait_for_file_text 06-ready "Ready to play" 15; then
         capture 06-ready
         tap_ui "$OUT/06-ready.xml" --text "Play" --pick last || true
+        # Playback starts a media foreground service, so Android 13+ may ask
+        # for notification permission as soon as the player opens.
+        for ((i = 1; i <= 8; i++)); do
+          dump_ui 06b-player-permission
+          if tap_ui "$OUT/06b-player-permission.xml" --text "Allow" --exact-text --pick first; then
+            sleep 2
+            break
+          fi
+          if python3 "$UI" "$OUT/06b-player-permission.xml" --text "Up next" >/dev/null 2>&1; then
+            break
+          fi
+          sleep 1
+        done
         sleep 20
         capture 07-player
         dump_ui 07b-fullscreen
@@ -149,6 +162,11 @@ tap_ui "$OUT/08b-exit.xml" --text "Got it" --pick first || true
 sleep 1
 adb shell input keyevent 4 || true
 sleep 3
+dump_ui 08b-mini-player
+# Back minimizes the player to the floating mini-player; stop it before the
+# download checks so it cannot cover later controls.
+tap_ui "$OUT/08b-mini-player.xml" --desc "Stop playback" --pick first || true
+sleep 2
 dump_ui 08c-details
 if ! tap_ui "$OUT/08c-details.xml" --desc "Download for offline" --pick first; then
   echo "Download button was not found on the details screen" >&2
@@ -208,7 +226,8 @@ for ((i = 1; i <= 12; i++)); do
     echo "Offline playback failed in the smoke test" >&2
     exit 1
   fi
-  if python3 "$UI" "$OUT/10c-offline-player.xml" --desc "Rotate screen" >/dev/null 2>&1; then
+  if python3 "$UI" "$OUT/10c-offline-player.xml" --desc "Fullscreen" >/dev/null 2>&1 \
+    || python3 "$UI" "$OUT/10c-offline-player.xml" --desc "Exit fullscreen" >/dev/null 2>&1; then
     offline_ok=1
     break
   fi
@@ -220,6 +239,9 @@ if [[ "$offline_ok" != "1" ]]; then
 fi
 adb shell input keyevent 4 || true
 sleep 2
+dump_ui 10d-after-minimize
+tap_ui "$OUT/10d-after-minimize.xml" --desc "Stop playback" --pick first || true
+sleep 1
 
 # 7. Search history: clear the query, view recent searches, remove one entry.
 if tap_ui "$OUT/10-downloads.xml" --text "Search" --pick bottom; then
@@ -255,6 +277,16 @@ fi
 if tap_ui "$OUT/14c-you-return.xml" --desc "Settings" --pick first || tap_ui "$OUT/14-you.xml" --desc "Settings" --pick first; then
   sleep 2
   capture 15-settings
+  # Scroll to the NetMirror server card and confirm the warning and URL field.
+  for ((i = 1; i <= 5; i++)); do
+    dump_ui 15a-settings-scroll
+    if python3 "$UI" "$OUT/15a-settings-scroll.xml" --text "NetMirror server" >/dev/null 2>&1; then
+      break
+    fi
+    adb shell input swipe 540 1750 540 650 350 || true
+    sleep 1
+  done
+  capture 15b-settings-netmirror
   adb shell input keyevent 4 || true
   sleep 2
   capture 16-you-return
@@ -272,6 +304,13 @@ for ((i = 1; i <= 5; i++)); do
   sleep 1
   capture 17-you-scrolled
 done
+
+# 9. Swipe between the main tabs (You -> Downloads -> Search -> Home).
+for ((i = 1; i <= 3; i++)); do
+  adb shell input swipe 180 600 980 600 280 || true
+  sleep 1
+done
+capture 18-home-via-swipe
 
 adb shell dumpsys activity activities > "$OUT/activities.txt" 2>&1 || true
 adb logcat -d > "$OUT/logcat.txt" 2>&1 || true

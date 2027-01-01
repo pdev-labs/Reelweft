@@ -11,20 +11,17 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
@@ -35,12 +32,22 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
@@ -48,6 +55,7 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -57,9 +65,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -67,11 +78,15 @@ import com.reelweft.ui.screens.DetailsScreen
 import com.reelweft.ui.screens.DownloadsScreen
 import com.reelweft.ui.screens.HomeScreen
 import com.reelweft.ui.screens.PlayerScreen
+import com.reelweft.ui.screens.PlaylistDetailScreen
+import com.reelweft.ui.screens.PlaylistsScreen
 import com.reelweft.ui.screens.SearchScreen
 import com.reelweft.ui.screens.SettingsScreen
+import com.reelweft.ui.screens.TitleActionsHost
 import com.reelweft.ui.screens.WatchHistoryScreen
 import com.reelweft.ui.screens.WatchlistScreen
 import com.reelweft.ui.screens.YouScreen
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 private val destinations = listOf(
     NavDestination(HomeTab.HOME, "Home", Icons.Rounded.Home),
@@ -81,12 +96,19 @@ private val destinations = listOf(
 )
 
 @Composable
-fun ReelweftApp(viewModel: AppViewModel) {
+fun ReelweftApp(
+    viewModel: AppViewModel,
+    onEnterPip: () -> Boolean = { false },
+) {
     val screen by viewModel.screen.collectAsStateWithLifecycle()
     val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
     val playerNavigation by viewModel.playerNavigation.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val appearance by viewModel.appearance.collectAsStateWithLifecycle()
+    val activeRequest by viewModel.activePlayerRequest.collectAsStateWithLifecycle()
+    val recommendations by viewModel.playerRecommendations.collectAsStateWithLifecycle()
+    val inPip by viewModel.inPip.collectAsStateWithLifecycle()
+    val playing by viewModel.playback.playing.collectAsStateWithLifecycle()
     val snackbarHost = remember { SnackbarHostState() }
     var askedNotificationPermission by rememberSaveable { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -98,9 +120,11 @@ fun ReelweftApp(viewModel: AppViewModel) {
     val tabScreen = screen is Screen.Home || screen is Screen.Search ||
         screen is Screen.Downloads || screen is Screen.You
     val showFloatingDock = !useRail && tabScreen
+    val miniPlayerVisible = activeRequest != null && screen !is Screen.Player
     val navigationBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val dockClearance = if (showFloatingDock) {
-        DockTotalHeight + DockBottomMargin + navigationBarInset + 20.dp
+        DockTotalHeight + DockBottomMargin + navigationBarInset + 20.dp +
+            if (miniPlayerVisible) 78.dp else 0.dp
     } else {
         0.dp
     }
@@ -116,8 +140,8 @@ fun ReelweftApp(viewModel: AppViewModel) {
         viewModel.events.collect { snackbarHost.showSnackbar(it) }
     }
 
-    LaunchedEffect(downloads.isNotEmpty()) {
-        if (downloads.isNotEmpty() && !askedNotificationPermission &&
+    LaunchedEffect(downloads.isNotEmpty(), activeRequest != null) {
+        if ((downloads.isNotEmpty() || activeRequest != null) && !askedNotificationPermission &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -146,30 +170,40 @@ fun ReelweftApp(viewModel: AppViewModel) {
     BackHandler(
         enabled = screen is Screen.Details || screen is Screen.Player ||
             screen is Screen.Settings || screen is Screen.WatchHistory ||
-            screen is Screen.Watchlist || (tabScreen && activeTab != HomeTab.HOME),
+            screen is Screen.Watchlist || screen is Screen.Playlists ||
+            screen is Screen.PlaylistDetail || (tabScreen && activeTab != HomeTab.HOME),
     ) {
         when (screen) {
-            is Screen.Player -> viewModel.closePlayer()
+            is Screen.Player -> if (activeRequest != null) viewModel.minimizePlayer() else viewModel.closePlayer()
             is Screen.Details -> viewModel.selectTab(activeTab)
-            is Screen.Settings, is Screen.WatchHistory, is Screen.Watchlist ->
+            is Screen.Settings, is Screen.WatchHistory, is Screen.Watchlist, is Screen.Playlists ->
                 viewModel.selectTab(HomeTab.YOU)
+            is Screen.PlaylistDetail -> viewModel.backToPlaylists()
             else -> viewModel.selectTab(HomeTab.HOME)
         }
     }
 
     Box(Modifier.fillMaxSize()) {
         if (screen is Screen.Player) {
+            val request = (screen as Screen.Player).request
             PlayerScreen(
-                request = (screen as Screen.Player).request,
+                request = request,
+                playback = viewModel.playback,
                 navigation = playerNavigation,
-                onBack = viewModel::closePlayer,
+                onBack = viewModel::minimizePlayer,
+                onClose = viewModel::closePlayer,
                 onPrevious = viewModel::playPreviousEpisode,
                 onNext = viewModel::playNextEpisode,
                 onDismissNavigationError = viewModel::dismissPlayerNavigationError,
                 gesturesEnabled = appearance.playerGestures,
-                onProgress = { positionMs, durationMs, ended, persistNow ->
-                    viewModel.onPlaybackProgress(positionMs, durationMs, ended, persistNow)
-                },
+                recommendations = recommendations.data,
+                recommendationsLoading = recommendations.loading,
+                recommendationsError = recommendations.error,
+                onLoadRecommendations = viewModel::loadPlayerRecommendations,
+                onOpenRecommendation = viewModel::openPlayerRecommendation,
+                onTitleActions = viewModel::openTitleActions,
+                onEnterPip = { onEnterPip() },
+                inPictureInPicture = inPip,
             )
         } else {
             Box(Modifier.fillMaxSize()) {
@@ -186,82 +220,95 @@ fun ReelweftApp(viewModel: AppViewModel) {
                             )
                         },
                     ) { innerPadding ->
-                Row(Modifier.fillMaxSize().padding(innerPadding)) {
-                    if (useRail && tabScreen) {
-                        NavigationRail(containerColor = colors.surfaceContainer) {
-                            destinations.forEach { destination ->
-                                val selected = activeTab == destination.tab
-                                NavigationRailItem(
-                                    selected = selected,
-                                    onClick = { viewModel.selectTab(destination.tab) },
-                                    icon = { Icon(destination.icon, contentDescription = destination.label) },
-                                    label = { Text(destination.label) },
-                                    colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = colors.onSecondaryContainer,
-                                        selectedTextColor = colors.onSurface,
-                                        indicatorColor = colors.secondaryContainer,
-                                        unselectedIconColor = colors.onSurfaceVariant,
-                                        unselectedTextColor = colors.onSurfaceVariant,
-                                    ),
-                                )
-                            }
-                        }
-                    }
-                    Box(Modifier.weight(1f).fillMaxHeight()) {
-                        AnimatedContent(
-                            targetState = screen,
-                            transitionSpec = {
-                                when {
-                                    targetState is Screen.Details -> {
-                                        (fadeIn(tween(Motion.Medium)) +
-                                            slideInHorizontally(tween(Motion.Medium)) { it / 10 })
-                                            .togetherWith(fadeOut(tween(Motion.Fast)))
-                                    }
-                                    initialState is Screen.Details -> {
-                                        (fadeIn(tween(Motion.Medium)) +
-                                            slideInHorizontally(tween(Motion.Medium)) { -it / 16 })
-                                            .togetherWith(
-                                                slideOutHorizontally(tween(Motion.Fast)) { it / 10 } +
-                                                    fadeOut(tween(Motion.Fast)),
-                                            )
-                                    }
-                                    else -> {
-                                        // Depth fade-through for tab changes.
-                                        (fadeIn(tween(Motion.Medium)) +
-                                            scaleIn(
-                                                animationSpec = spring(
-                                                    dampingRatio = 0.85f,
-                                                    stiffness = Spring.StiffnessMediumLow,
-                                                ),
-                                                initialScale = 0.985f,
-                                            ) +
-                                            slideInVertically(tween(Motion.Medium)) { it / 48 })
-                                            .togetherWith(
-                                                fadeOut(tween(Motion.Fast)) +
-                                                    scaleOut(tween(Motion.Fast), targetScale = 1.015f),
-                                            )
+                        Row(Modifier.fillMaxSize().padding(innerPadding)) {
+                            if (useRail && tabScreen) {
+                                NavigationRail(containerColor = colors.surfaceContainer) {
+                                    destinations.forEach { destination ->
+                                        val selected = activeTab == destination.tab
+                                        NavigationRailItem(
+                                            selected = selected,
+                                            onClick = { viewModel.selectTab(destination.tab) },
+                                            icon = { Icon(destination.icon, contentDescription = destination.label) },
+                                            label = { Text(destination.label) },
+                                            colors = NavigationRailItemDefaults.colors(
+                                                selectedIconColor = colors.onSecondaryContainer,
+                                                selectedTextColor = colors.onSurface,
+                                                indicatorColor = colors.secondaryContainer,
+                                                unselectedIconColor = colors.onSurfaceVariant,
+                                                unselectedTextColor = colors.onSurfaceVariant,
+                                            ),
+                                        )
                                     }
                                 }
-                            },
-                            label = "app-screen",
-                            modifier = Modifier.fillMaxSize(),
-                        ) { current ->
-                            when (current) {
-                                is Screen.Home -> HomeScreen(viewModel)
-                                is Screen.Search -> SearchScreen(viewModel)
-                                is Screen.Downloads -> DownloadsScreen(viewModel)
-                                is Screen.You -> YouScreen(viewModel)
-                                is Screen.Details -> DetailsScreen(viewModel)
-                                is Screen.Settings -> SettingsScreen(viewModel)
-                                is Screen.WatchHistory -> WatchHistoryScreen(viewModel)
-                                is Screen.Watchlist -> WatchlistScreen(viewModel)
-                                is Screen.Player -> Unit
+                            }
+                            Box(Modifier.weight(1f).fillMaxHeight()) {
+                                if (tabScreen) {
+                                    TabPager(
+                                        activeTab = activeTab,
+                                        onSelectTab = viewModel::selectTab,
+                                        viewModel = viewModel,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else {
+                                    AnimatedContent(
+                                        targetState = screen,
+                                        transitionSpec = {
+                                            (fadeIn(tween(Motion.Medium)) +
+                                                slideInHorizontally(tween(Motion.Medium)) { it / 12 })
+                                                .togetherWith(fadeOut(tween(Motion.Fast)))
+                                        },
+                                        label = "app-screen",
+                                        modifier = Modifier.fillMaxSize(),
+                                    ) { current ->
+                                        when (current) {
+                                            is Screen.Details -> DetailsScreen(viewModel)
+                                            is Screen.Settings -> SettingsScreen(viewModel)
+                                            is Screen.WatchHistory -> WatchHistoryScreen(viewModel)
+                                            is Screen.Watchlist -> WatchlistScreen(viewModel)
+                                            is Screen.Playlists -> PlaylistsScreen(viewModel)
+                                            is Screen.PlaylistDetail -> PlaylistDetailScreen(viewModel, current.playlistId)
+                                            else -> Unit
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
-            }
+
+                AnimatedVisibility(
+                    visible = miniPlayerVisible && activeRequest != null,
+                    enter = fadeIn(tween(Motion.Medium)) + slideInVertically(tween(Motion.Medium)) { it / 2 },
+                    exit = fadeOut(tween(Motion.Fast)) + slideOutVertically(tween(Motion.Fast)) { it / 2 },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(
+                            start = 12.dp,
+                            end = 12.dp,
+                            bottom = when {
+                                showFloatingDock ->
+                                    DockTotalHeight + DockBottomMargin + navigationBarInset + 10.dp
+                                screen is Screen.Details -> navigationBarInset + 96.dp
+                                else -> navigationBarInset + 14.dp
+                            },
+                        ),
+                ) {
+                    activeRequest?.let { request ->
+                        MiniPlayerBar(
+                            title = request.title,
+                            subtitle = listOfNotNull(request.episodeLabel, request.sourceLabel)
+                                .joinToString(" · ")
+                                .ifBlank { "Reelweft" },
+                            playing = playing,
+                            onTogglePlay = { viewModel.playback.togglePlayPause() },
+                            onExpand = { viewModel.expandPlayer() },
+                            onClose = { viewModel.closePlayer() },
+                            modifier = Modifier.widthIn(max = 620.dp),
+                        )
+                    }
                 }
+
                 AnimatedVisibility(
                     visible = showFloatingDock,
                     enter = fadeIn(tween(Motion.Medium)) +
@@ -278,6 +325,113 @@ fun ReelweftApp(viewModel: AppViewModel) {
                         onSelect = viewModel::selectTab,
                     )
                 }
+            }
+        }
+        TitleActionsHost(viewModel)
+    }
+}
+
+@Composable
+private fun TabPager(
+    activeTab: HomeTab,
+    onSelectTab: (HomeTab) -> Unit,
+    viewModel: AppViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val tabs = remember { listOf(HomeTab.HOME, HomeTab.SEARCH, HomeTab.DOWNLOADS, HomeTab.YOU) }
+    val pagerState = rememberPagerState(
+        initialPage = activeTab.ordinal.coerceIn(tabs.indices),
+        pageCount = { tabs.size },
+    )
+    LaunchedEffect(activeTab) {
+        val target = activeTab.ordinal.coerceIn(tabs.indices)
+        if (pagerState.currentPage != target) {
+            pagerState.animateScrollToPage(target)
+        }
+    }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }
+            .distinctUntilChanged()
+            .collect { page ->
+                val tab = tabs.getOrNull(page) ?: return@collect
+                if (tab != activeTab) onSelectTab(tab)
+            }
+    }
+    HorizontalPager(
+        state = pagerState,
+        modifier = modifier,
+        key = { pages -> tabs[pages].name },
+    ) { page ->
+        when (tabs[page]) {
+            HomeTab.HOME -> HomeScreen(viewModel)
+            HomeTab.SEARCH -> SearchScreen(viewModel)
+            HomeTab.DOWNLOADS -> DownloadsScreen(viewModel)
+            HomeTab.YOU -> YouScreen(viewModel)
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayerBar(
+    title: String,
+    subtitle: String,
+    playing: Boolean,
+    onTogglePlay: () -> Unit,
+    onExpand: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onExpand,
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = colors.surfaceContainerHigh,
+        contentColor = colors.onSurface,
+        tonalElevation = 6.dp,
+        shadowElevation = 8.dp,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title,
+                    color = colors.onSurface,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.size(2.dp))
+                Text(
+                    subtitle,
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Surface(
+                onClick = onTogglePlay,
+                shape = CircleShape,
+                color = colors.primary,
+                contentColor = colors.onPrimary,
+            ) {
+                Icon(
+                    if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (playing) "Pause" else "Resume",
+                    modifier = Modifier.padding(9.dp).size(22.dp),
+                )
+            }
+            IconButton(onClick = onClose) {
+                Icon(
+                    Icons.Rounded.Close,
+                    contentDescription = "Stop playback",
+                    tint = colors.onSurfaceVariant,
+                )
             }
         }
     }

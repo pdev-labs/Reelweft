@@ -11,6 +11,7 @@ interface ReelweftRepository {
     suspend fun home(tabId: String = "2", page: Int = 1): List<CatalogItem>
     suspend fun search(provider: String, query: String, page: Int = 1): List<CatalogItem>
     suspend fun suggest(query: String): List<String>
+    suspend fun setNetMirrorBase(baseUrl: String?): String
     suspend fun details(provider: String, id: String): MediaDetails
     suspend fun releases(provider: String, id: String, season: Int, episode: Int): List<Release>
     suspend fun captions(
@@ -67,6 +68,12 @@ class NativeReelweftRepository(context: Context) : ReelweftRepository {
         return data.optJSONArray("items")?.let { json ->
             (0 until json.length()).mapNotNull { if (json.isNull(it)) null else json.optString(it) }
         } ?: emptyList()
+    }
+
+    override suspend fun setNetMirrorBase(baseUrl: String?): String {
+        val args = JSONObject().put("baseUrl", baseUrl?.takeIf { it.isNotBlank() } ?: JSONObject.NULL)
+        val data = call("setNetMirrorBase", args)
+        return data.optString("baseUrl")
     }
 
     override suspend fun details(provider: String, id: String): MediaDetails {

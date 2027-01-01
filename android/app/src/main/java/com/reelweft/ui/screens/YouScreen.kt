@@ -24,6 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
@@ -50,6 +52,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.reelweft.data.Playlist
 import com.reelweft.data.continueWatchingEntries
 import com.reelweft.data.providerLabel
 import com.reelweft.data.recentWatchHistory
@@ -66,6 +69,7 @@ import com.reelweft.ui.theme.ThemeMode
 fun YouScreen(viewModel: AppViewModel) {
     val watchHistory by viewModel.watchHistory.collectAsStateWithLifecycle()
     val watchlist by viewModel.watchlist.collectAsStateWithLifecycle()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val appearance by viewModel.appearance.collectAsStateWithLifecycle()
     val defaultProvider by viewModel.defaultSearchProvider.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
@@ -147,6 +151,7 @@ fun YouScreen(viewModel: AppViewModel) {
                                 entry = entry,
                                 resuming = resumingKey == entry.key,
                                 onClick = { viewModel.resumeWatchEntry(entry) },
+                                onActions = { viewModel.openTitleActions(entry.toCatalogItem()) },
                                 modifier = Modifier.animateItem(),
                             )
                         }
@@ -173,7 +178,34 @@ fun YouScreen(viewModel: AppViewModel) {
                                 item = item,
                                 onClick = { viewModel.openWatchlistItem(item) },
                                 onRemove = { viewModel.removeWatchlistItem(item) },
+                                onActions = { viewModel.openTitleActions(item.toCatalogItem()) },
                                 modifier = Modifier.width(146.dp).animateItem(),
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(key = "playlists-header", contentType = "header") {
+                SectionHeader(
+                    title = "Playlists",
+                    actionLabel = if (playlists.isNotEmpty()) "See all" else "New",
+                    onAction = viewModel::openPlaylists,
+                )
+            }
+            if (playlists.isEmpty()) {
+                item(key = "playlists-empty", contentType = "state") {
+                    EmptyHint("Create playlists for movie nights or rewatch queues. Add any title from its three-dot menu.")
+                }
+            } else {
+                item(key = "playlists-row", contentType = "row") {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(playlists, key = { it.id }) { playlist ->
+                            PlaylistPreviewCard(
+                                playlist = playlist,
+                                onClick = { viewModel.openPlaylistScreen(playlist.id) },
+                                onPlay = { viewModel.playPlaylist(playlist.id) },
+                                modifier = Modifier.animateItem(),
                             )
                         }
                     }
@@ -208,6 +240,7 @@ fun YouScreen(viewModel: AppViewModel) {
                         resuming = resumingKey == entry.key,
                         onClick = { viewModel.resumeWatchEntry(entry) },
                         onRemove = { viewModel.removeWatchHistory(entry) },
+                        onActions = { viewModel.openTitleActions(entry.toCatalogItem()) },
                         modifier = Modifier.animateItem(),
                     )
                 }
@@ -262,7 +295,7 @@ fun YouScreen(viewModel: AppViewModel) {
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            "Your watch history, watchlist and preferences stay on this device. Reelweft sends no analytics.",
+                            "Your watch history, watchlist, playlists and preferences stay on this device. Reelweft sends no analytics.",
                             color = colors.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -351,6 +384,66 @@ private fun EmptyHint(text: String) {
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.fillMaxWidth().padding(16.dp),
         )
+    }
+}
+
+@Composable
+private fun PlaylistPreviewCard(
+    playlist: Playlist,
+    onClick: () -> Unit,
+    onPlay: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        modifier = modifier.width(220.dp),
+        shape = MaterialTheme.shapes.large,
+        color = colors.surfaceContainerLow,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(shape = CircleShape, color = colors.secondaryContainer) {
+                Icon(
+                    Icons.Rounded.PlaylistPlay,
+                    contentDescription = null,
+                    tint = colors.onSecondaryContainer,
+                    modifier = Modifier.padding(10.dp).size(22.dp),
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    playlist.name,
+                    color = colors.onSurface,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${playlist.items.size} ${if (playlist.items.size == 1) "title" else "titles"}",
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+            if (playlist.items.isNotEmpty()) {
+                Surface(
+                    onClick = onPlay,
+                    shape = CircleShape,
+                    color = colors.primaryContainer,
+                    contentColor = colors.onPrimaryContainer,
+                ) {
+                    Icon(
+                        Icons.Rounded.PlayArrow,
+                        contentDescription = "Play ${playlist.name}",
+                        modifier = Modifier.padding(7.dp).size(20.dp),
+                    )
+                }
+            }
+        }
     }
 }
 

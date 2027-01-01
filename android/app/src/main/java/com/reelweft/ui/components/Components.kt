@@ -1,9 +1,11 @@
 package com.reelweft.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -15,12 +17,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -92,6 +100,7 @@ fun EmptyState(title: String, body: String, modifier: Modifier = Modifier) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PosterCard(
     item: CatalogItem,
@@ -99,6 +108,8 @@ fun PosterCard(
     modifier: Modifier = Modifier,
     cardWidth: Int? = 136,
     sourceLabel: String? = null,
+    onLongClick: (() -> Unit)? = null,
+    onMenuClick: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -126,10 +137,12 @@ fun PosterCard(
                 scaleX = scale
                 scaleY = scale
             }
-            .clickable(
+            .combinedClickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
                 role = Role.Button,
+                onLongClickLabel = "Title actions",
+                onLongClick = onLongClick,
                 onClick = onClick,
             ),
         shape = MaterialTheme.shapes.large,
@@ -164,6 +177,21 @@ fun PosterCard(
                     ),
                 ),
             )
+            if (onMenuClick != null) {
+                Surface(
+                    onClick = onMenuClick,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.62f),
+                    contentColor = Color.White,
+                ) {
+                    Icon(
+                        Icons.Rounded.MoreVert,
+                        contentDescription = "More actions for ${item.title}",
+                        modifier = Modifier.padding(5.dp).size(18.dp),
+                    )
+                }
+            }
         }
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Text(

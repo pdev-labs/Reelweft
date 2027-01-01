@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
@@ -37,6 +38,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -45,6 +47,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,11 +79,17 @@ fun SettingsScreen(viewModel: AppViewModel) {
     val appearance by viewModel.appearance.collectAsStateWithLifecycle()
     val history by viewModel.searchHistory.collectAsStateWithLifecycle()
     val defaultProvider by viewModel.defaultSearchProvider.collectAsStateWithLifecycle()
+    val netMirrorUrl by viewModel.netMirrorUrl.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val dockClearance = LocalNavDockClearance.current
     var confirmClearHistory by remember { mutableStateOf(false) }
     var showProviderPicker by remember { mutableStateOf(false) }
+    var showNetMirrorInfo by remember { mutableStateOf(false) }
+    var netMirrorText by remember { mutableStateOf(netMirrorUrl) }
+    LaunchedEffect(netMirrorUrl) {
+        netMirrorText = netMirrorUrl
+    }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -117,6 +126,19 @@ fun SettingsScreen(viewModel: AppViewModel) {
             item(key = "playback", contentType = "card") { PlaybackCard(appearance, viewModel) }
             item(key = "default-provider", contentType = "card") {
                 DefaultProviderCard(defaultProvider) { showProviderPicker = true }
+            }
+            item(key = "netmirror", contentType = "card") {
+                NetMirrorCard(
+                    savedUrl = netMirrorUrl,
+                    text = netMirrorText,
+                    onTextChange = { netMirrorText = it },
+                    onSave = { viewModel.setNetMirrorBaseUrl(netMirrorText.trim()) },
+                    onReset = {
+                        netMirrorText = ""
+                        viewModel.setNetMirrorBaseUrl("")
+                    },
+                    onInfo = { showNetMirrorInfo = true },
+                )
             }
             item(key = "search-history", contentType = "card") {
                 SearchHistoryCard(
@@ -232,6 +254,144 @@ fun SettingsScreen(viewModel: AppViewModel) {
             },
             onDismiss = { showProviderPicker = false },
         )
+    }
+
+    if (showNetMirrorInfo) {
+        AlertDialog(
+            onDismissRequest = { showNetMirrorInfo = false },
+            icon = { Icon(Icons.Rounded.Info, contentDescription = null) },
+            title = { Text("Custom NetMirror server") },
+            text = {
+                Column {
+                    Text(
+                        "Reelweft normally discovers a working NetMirror/NewTV server automatically. If that fails, you can point it at a server you trust.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text("How to find a usable base URL", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "1. Open a working NetMirror/NewTV site in your browser.\n" +
+                            "2. Copy the site address only, such as https://tv.imgcdn.kim — not a page with a path, query or #fragment.\n" +
+                            "3. Paste that address here and tap Save. Reelweft adds the /newtv/ API paths itself.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "Only use an https:// address you trust. Third-party mirrors can change or disappear, and Reelweft cannot guarantee their content or availability. Reset to automatic at any time.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showNetMirrorInfo = false }) { Text("Got it") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun NetMirrorCard(
+    savedUrl: String,
+    text: String,
+    onTextChange: (String) -> Unit,
+    onSave: () -> Unit,
+    onReset: () -> Unit,
+    onInfo: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Card(
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = CircleShape, color = colors.tertiaryContainer) {
+                    Icon(
+                        Icons.Rounded.Info,
+                        contentDescription = null,
+                        tint = colors.onTertiaryContainer,
+                        modifier = Modifier.padding(10.dp).size(22.dp),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("NetMirror server", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        if (savedUrl.isBlank()) "Automatic discovery" else "Custom · $savedUrl",
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    onClick = onInfo,
+                    shape = CircleShape,
+                    color = colors.surfaceContainerHigh,
+                    contentColor = colors.onSurface,
+                ) {
+                    Icon(
+                        Icons.Rounded.Info,
+                        contentDescription = "How to find a NetMirror URL",
+                        modifier = Modifier.padding(10.dp).size(20.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = colors.errorContainer.copy(alpha = 0.55f),
+                contentColor = colors.onErrorContainer,
+            ) {
+                Text(
+                    "Warning: a custom server is controlled by a third party. Choosing the wrong URL can break search results, playback and downloads, and the server can see your requests. Only use a server you trust.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = text,
+                onValueChange = onTextChange,
+                label = { Text("Base URL") },
+                placeholder = { Text("https://tv.imgcdn.kim") },
+                singleLine = true,
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Use only the scheme and host. Reelweft appends /newtv/ endpoints automatically; paths, query strings and fragments are rejected.",
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Button(
+                    onClick = onSave,
+                    enabled = text.isNotBlank() && text.trim() != savedUrl,
+                    modifier = Modifier.weight(1f).height(46.dp),
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    Text("Save server", fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(
+                    onClick = onReset,
+                    enabled = savedUrl.isNotBlank(),
+                    modifier = Modifier.weight(1f).height(46.dp),
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    Text("Use automatic")
+                }
+            }
+        }
     }
 }
 

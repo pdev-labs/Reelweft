@@ -294,6 +294,8 @@ fun SearchScreen(viewModel: AppViewModel) {
                                             PosterCard(
                                                 item = item,
                                                 onClick = { viewModel.openDetails(item) },
+                                                onLongClick = { viewModel.openTitleActions(item) },
+                                                onMenuClick = { viewModel.openTitleActions(item) },
                                                 modifier = Modifier.animateItem(),
                                                 cardWidth = null,
                                                 sourceLabel = if (provider == "all") providerLabel(item.id.provider) else null,
