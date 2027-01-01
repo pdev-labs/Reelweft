@@ -46,6 +46,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BrightnessMedium
@@ -70,18 +71,23 @@ import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOutMap
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -104,6 +110,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -133,9 +140,13 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val MAX_ZOOM = 3f
+private const val MAX_PLAYBACK_SPEED = 32f
+private const val MIN_CUSTOM_SPEED = 0.05f
+private val SPEED_PRESETS = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 3.5f, 4f)
 
 private enum class GestureMode {
     Undecided,
@@ -230,12 +241,19 @@ fun PlayerScreen(
     var hud by remember(playbackKey) { mutableStateOf<PlayerHud?>(null) }
     var hudVisible by remember(playbackKey) { mutableStateOf(false) }
     var hudToken by remember(playbackKey) { mutableStateOf(0) }
-    val speedOptions = remember { listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f) }
 
     fun showHud(icon: ImageVector, text: String, fraction: Float? = null) {
         hud = PlayerHud(icon, text, fraction)
         hudToken += 1
         hudVisible = true
+    }
+
+    fun selectSpeed(next: Float) {
+        val clamped = next.coerceIn(MIN_CUSTOM_SPEED, MAX_PLAYBACK_SPEED)
+        playbackSpeed = clamped
+        playback.setSpeed(clamped)
+        interactionTick++
+        showHud(Icons.Rounded.Speed, "${formatSpeed(clamped)} speed", null)
     }
 
     fun applyWindowBrightness(value: Float) {
@@ -580,12 +598,18 @@ fun PlayerScreen(
                 }
             }
             !fullscreen -> Modifier.pointerInput(playbackKey) {
+                var lastTapTime = 0L
+                var lastTapPosition = Offset.Zero
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    val downTime = System.currentTimeMillis()
                     val threshold = maxOf(72.dp.toPx(), size.height * 0.18f)
+                    val doubleTapSlop = viewConfiguration.touchSlop * 4f
                     var moved = false
                     var draggingDown = false
                     var draggingUp = false
+                    var upPosition = down.position
+                    var upTime = downTime
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -604,17 +628,73 @@ fun PlayerScreen(
                             change.consume()
                         }
                         if (!change.pressed) {
-                            if (draggingDown && dy > threshold) {
-                                dragOffsetY = 0f
-                                onBack()
-                            } else if (draggingUp && -dy > threshold) {
-                                dragOffsetY = 0f
-                                setFullscreen(true)
-                            } else if (!moved) {
+                            upPosition = change.position
+                            upTime = System.currentTimeMillis()
+                            break
+                        }
+                    }
+                    val dy = upPosition.y - down.position.y
+                    when {
+                        draggingDown && dy > threshold -> {
+                            dragOffsetY = 0f
+                            onBack()
+                        }
+                        draggingUp && -dy > threshold -> {
+                            dragOffsetY = 0f
+                            setFullscreen(true)
+                        }
+                        !moved -> {
+                            val now = System.currentTimeMillis()
+                            val isTap = upTime - downTime <= 450L
+                            val isDoubleTap = isTap && gesturesEnabled &&
+                                lastTapTime != 0L &&
+                                now - lastTapTime <= 320L &&
+                                (upPosition - lastTapPosition).getDistance() <= doubleTapSlop
+                            if (isDoubleTap) {
+                                lastTapTime = 0L
+                                val width = size.width.coerceAtLeast(1).toFloat()
+                                when {
+                                    upPosition.x < width / 3f -> {
+                                        val target = (player.currentPosition - 10_000L).coerceAtLeast(0L)
+                                        player.seekTo(target)
+                                        positionMs = target
+                                        interactionTick++
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        showHud(Icons.Rounded.Replay10, "10 seconds back", null)
+                                    }
+                                    upPosition.x > width * 2f / 3f -> {
+                                        val current = player.currentPosition.coerceAtLeast(0L)
+                                        val target = if (durationMs > 0L) {
+                                            (current + 10_000L).coerceAtMost(durationMs)
+                                        } else {
+                                            current + 10_000L
+                                        }
+                                        player.seekTo(target)
+                                        positionMs = target
+                                        interactionTick++
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        showHud(Icons.Rounded.Forward10, "10 seconds forward", null)
+                                    }
+                                    else -> {
+                                        val wasPlaying = player.isPlaying
+                                        if (wasPlaying) player.pause() else player.play()
+                                        interactionTick++
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        showHud(
+                                            if (wasPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                            if (wasPlaying) "Paused" else "Playing",
+                                            null,
+                                        )
+                                    }
+                                }
+                            } else {
+                                if (isTap) {
+                                    lastTapTime = now
+                                    lastTapPosition = upPosition
+                                }
                                 controlsVisible = !controlsVisible
                                 if (controlsVisible) interactionTick++
                             }
-                            break
                         }
                     }
                     dragOffsetY = 0f
@@ -822,12 +902,6 @@ fun PlayerScreen(
                         }
                         Spacer(Modifier.width(4.dp))
                         PlayerIconButton(
-                            icon = Icons.Rounded.FullscreenExit,
-                            contentDescription = "Exit fullscreen",
-                            onClick = { setFullscreen(false) },
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        PlayerIconButton(
                             icon = Icons.Rounded.Lock,
                             contentDescription = "Lock controls",
                             onClick = {
@@ -913,100 +987,95 @@ fun PlayerScreen(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             )
                         }
-                        Surface(
-                            onClick = {
-                                val index = speedOptions.indexOfFirst { abs(it - playbackSpeed) < 0.001f }
-                                val next = speedOptions[(index + 1).mod(speedOptions.size)]
-                                playbackSpeed = next
-                                playback.setSpeed(next)
-                                interactionTick++
-                                showHud(Icons.Rounded.Speed, "${formatSpeed(next)} speed", null)
-                            },
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f),
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        ) {
-                            Text(
-                                formatSpeed(playbackSpeed),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            )
-                        }
+                        SpeedPicker(
+                            speed = playbackSpeed,
+                            onSpeedSelected = { selectSpeed(it) },
+                        )
                     }
                     Spacer(Modifier.height(2.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceEvenly,
                     ) {
-                        IconButton(
-                            onClick = onPrevious,
-                            enabled = request.hasPrevious && !navigation.switching,
-                            colors = IconButtonDefaults.iconButtonColors(
-                                contentColor = Color.White,
-                                disabledContentColor = Color.White.copy(alpha = 0.28f),
-                            ),
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceEvenly,
                         ) {
-                            Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous episode")
+                            IconButton(
+                                onClick = onPrevious,
+                                enabled = request.hasPrevious && !navigation.switching,
+                                colors = IconButtonDefaults.iconButtonColors(
+                                    contentColor = Color.White,
+                                    disabledContentColor = Color.White.copy(alpha = 0.28f),
+                                ),
+                            ) {
+                                Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous episode")
+                            }
+                            IconButton(
+                                onClick = {
+                                    val target = (player.currentPosition - 10_000L).coerceAtLeast(0L)
+                                    player.seekTo(target)
+                                    positionMs = target
+                                    interactionTick++
+                                },
+                                colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
+                            ) {
+                                Icon(Icons.Rounded.Replay10, contentDescription = "Back 10 seconds")
+                            }
+                            FilledIconButton(
+                                onClick = {
+                                    if (playbackEnded) {
+                                        playback.replay()
+                                    } else {
+                                        playback.togglePlayPause()
+                                    }
+                                    interactionTick++
+                                },
+                                modifier = Modifier.size(56.dp),
+                                colors = IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                ),
+                            ) {
+                                Icon(
+                                    if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (playing) "Pause" else "Play",
+                                    modifier = Modifier.size(30.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    val current = player.currentPosition.coerceAtLeast(0L)
+                                    val target = if (durationMs > 0) {
+                                        (current + 10_000L).coerceAtMost(durationMs)
+                                    } else {
+                                        current + 10_000L
+                                    }
+                                    player.seekTo(target)
+                                    positionMs = target
+                                    interactionTick++
+                                },
+                                colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
+                            ) {
+                                Icon(Icons.Rounded.Forward10, contentDescription = "Forward 10 seconds")
+                            }
+                            IconButton(
+                                onClick = onNext,
+                                enabled = request.hasNext && !navigation.switching,
+                                colors = IconButtonDefaults.iconButtonColors(
+                                    contentColor = Color.White,
+                                    disabledContentColor = Color.White.copy(alpha = 0.28f),
+                                ),
+                            ) {
+                                Icon(Icons.Rounded.SkipNext, contentDescription = "Next episode")
+                            }
                         }
                         IconButton(
-                            onClick = {
-                                val target = (player.currentPosition - 10_000L).coerceAtLeast(0L)
-                                player.seekTo(target)
-                                positionMs = target
-                                interactionTick++
-                            },
+                            onClick = { setFullscreen(false) },
                             colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
                         ) {
-                            Icon(Icons.Rounded.Replay10, contentDescription = "Back 10 seconds")
-                        }
-                        FilledIconButton(
-                            onClick = {
-                                if (playbackEnded) {
-                                    playback.replay()
-                                } else {
-                                    playback.togglePlayPause()
-                                }
-                                interactionTick++
-                            },
-                            modifier = Modifier.size(56.dp),
-                            colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                            ),
-                        ) {
-                            Icon(
-                                if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (playing) "Pause" else "Play",
-                                modifier = Modifier.size(30.dp),
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                val current = player.currentPosition.coerceAtLeast(0L)
-                                val target = if (durationMs > 0) {
-                                    (current + 10_000L).coerceAtMost(durationMs)
-                                } else {
-                                    current + 10_000L
-                                }
-                                player.seekTo(target)
-                                positionMs = target
-                                interactionTick++
-                            },
-                            colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
-                        ) {
-                            Icon(Icons.Rounded.Forward10, contentDescription = "Forward 10 seconds")
-                        }
-                        IconButton(
-                            onClick = onNext,
-                            enabled = request.hasNext && !navigation.switching,
-                            colors = IconButtonDefaults.iconButtonColors(
-                                contentColor = Color.White,
-                                disabledContentColor = Color.White.copy(alpha = 0.28f),
-                            ),
-                        ) {
-                            Icon(Icons.Rounded.SkipNext, contentDescription = "Next episode")
+                            Icon(Icons.Rounded.FullscreenExit, contentDescription = "Exit fullscreen")
                         }
                     }
                     } else {
@@ -1022,26 +1091,11 @@ fun PlayerScreen(
                                 maxLines = 1,
                             )
                             Spacer(Modifier.weight(1f))
-                            Surface(
-                                onClick = {
-                                    val index = speedOptions.indexOfFirst { abs(it - playbackSpeed) < 0.001f }
-                                    val next = speedOptions[(index + 1).mod(speedOptions.size)]
-                                    playbackSpeed = next
-                                    playback.setSpeed(next)
-                                    interactionTick++
-                                    showHud(Icons.Rounded.Speed, "${formatSpeed(next)} speed", null)
-                                },
-                                shape = CircleShape,
-                                color = Color.White.copy(alpha = 0.16f),
-                                contentColor = Color.White,
-                            ) {
-                                Text(
-                                    formatSpeed(playbackSpeed),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                )
-                            }
+                            SpeedPicker(
+                                speed = playbackSpeed,
+                                onSpeedSelected = { selectSpeed(it) },
+                                compact = true,
+                            )
                         }
                         Slider(
                             value = fraction,
@@ -1190,6 +1244,149 @@ fun PlayerScreen(
         }
     }
 }
+
+@Composable
+private fun SpeedPicker(
+    speed: Float,
+    onSpeedSelected: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+) {
+    val colors = MaterialTheme.colorScheme
+    var expanded by remember { mutableStateOf(false) }
+    var showCustom by remember { mutableStateOf(false) }
+    Box(modifier) {
+        Surface(
+            onClick = { expanded = true },
+            shape = CircleShape,
+            color = if (compact) Color.White.copy(alpha = 0.16f) else colors.secondaryContainer.copy(alpha = 0.92f),
+            contentColor = if (compact) Color.White else colors.onSecondaryContainer,
+        ) {
+            Text(
+                formatSpeed(speed),
+                style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier.padding(
+                    horizontal = if (compact) 8.dp else 12.dp,
+                    vertical = if (compact) 3.dp else 8.dp,
+                ),
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            SPEED_PRESETS.forEach { option ->
+                val selected = abs(option - speed) < 0.001f
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            formatSpeed(option),
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            color = if (selected) colors.primary else colors.onSurface,
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onSpeedSelected(option)
+                    },
+                )
+            }
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        "Custom speed…",
+                        color = colors.primary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                },
+                onClick = {
+                    expanded = false
+                    showCustom = true
+                },
+            )
+        }
+    }
+    if (showCustom) {
+        CustomSpeedDialog(
+            initialSpeed = speed,
+            onDismiss = { showCustom = false },
+            onConfirm = { value ->
+                showCustom = false
+                onSpeedSelected(value)
+            },
+        )
+    }
+}
+
+@Composable
+private fun CustomSpeedDialog(
+    initialSpeed: Float,
+    onDismiss: () -> Unit,
+    onConfirm: (Float) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    var text by remember { mutableStateOf(formatSpeedInput(initialSpeed)) }
+    val parsed = text.trim().toFloatOrNull()
+    val valid = parsed != null && parsed >= MIN_CUSTOM_SPEED && parsed <= MAX_PLAYBACK_SPEED
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Custom playback speed") },
+        text = {
+            Column {
+                Text(
+                    "Enter any speed from 0.05× to 32×.",
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { input ->
+                        text = input.filter { it.isDigit() || it == '.' }.take(6)
+                    },
+                    label = { Text("Speed (×)") },
+                    placeholder = { Text("1.5") },
+                    singleLine = true,
+                    isError = text.isNotBlank() && !valid,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    supportingText = {
+                        Text(
+                            if (text.isNotBlank() && !valid) {
+                                "Use a number from 0.05 to 32."
+                            } else {
+                                "Examples: 0.25, 1.5, 18"
+                            },
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val value = parsed
+                    if (value != null && valid) {
+                        onConfirm((value * 100f).roundToInt() / 100f)
+                    }
+                },
+                enabled = valid,
+            ) { Text("Apply") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+private fun formatSpeedInput(speed: Float): String =
+    if (speed == speed.toInt().toFloat()) {
+        speed.toInt().toString()
+    } else {
+        String.format(Locale.US, "%.2f", speed).trimEnd('0').trimEnd('.')
+    }
 
 @Composable
 private fun PlayerTitleBlock(
@@ -1387,8 +1584,15 @@ private fun clampPan(pan: Offset, zoom: Float, width: Int, height: Int): Offset 
     )
 }
 
-private fun formatSpeed(speed: Float): String =
-    if (speed == speed.toInt().toFloat()) "${speed.toInt()}×" else "${speed}×"
+private fun formatSpeed(speed: Float): String {
+    val rounded = (speed * 100f).roundToInt() / 100f
+    val text = if (rounded == rounded.toInt().toFloat()) {
+        rounded.toInt().toString()
+    } else {
+        String.format(Locale.US, "%.2f", rounded).trimEnd('0').trimEnd('.')
+    }
+    return "${text}×"
+}
 
 private fun formatTime(milliseconds: Long): String {
     val totalSeconds = (milliseconds.coerceAtLeast(0L) / 1000L)
