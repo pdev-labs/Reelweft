@@ -99,6 +99,9 @@ if tap_ui "$OUT/02-search.xml" --class-name EditText --pick first; then
 fi
 
 # 6. Return to the main tabs and open the Downloads section.
+dump_ui 08b-exit
+tap_ui "$OUT/08b-exit.xml" --text "Got it" --pick first || true
+sleep 1
 adb shell input keyevent 4 || true
 sleep 2
 adb shell input keyevent 4 || true
