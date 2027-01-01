@@ -96,23 +96,11 @@ fun HomeScreen(viewModel: AppViewModel) {
         ) {
             item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
                 Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "Reelweft",
-                            color = colors.onBackground,
-                            style = MaterialTheme.typography.displaySmall,
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Surface(shape = CircleShape, color = colors.secondaryContainer) {
-                            Text(
-                                "ANDROID",
-                                color = colors.onSecondaryContainer,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                            )
-                        }
-                    }
+                    Text(
+                        "Reelweft",
+                        color = colors.onBackground,
+                        style = MaterialTheme.typography.displaySmall,
+                    )
                     Spacer(Modifier.height(2.dp))
                     Text("Every story, woven in.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
                 }
@@ -139,7 +127,7 @@ fun HomeScreen(viewModel: AppViewModel) {
                     span = { GridItemSpan(maxLineSpan) },
                     contentType = "state",
                 ) {
-                    LoadingState(Modifier.height(280.dp), "Finding something good…")
+                    LoadingState(Modifier.height(280.dp), "Loading the home feed…")
                 }
                 state.error != null && state.data.isEmpty() -> item(
                     key = "error",
@@ -154,9 +142,9 @@ fun HomeScreen(viewModel: AppViewModel) {
                     contentType = "state",
                 ) {
                     Column {
-                        Text("Nothing here yet", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
+                        Text("No titles in this feed", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
                         Spacer(Modifier.height(6.dp))
-                        Text("Search to explore the catalogue.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                        Text("Use Search to find a title.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
                 else -> {
@@ -178,7 +166,7 @@ fun HomeScreen(viewModel: AppViewModel) {
                         span = { GridItemSpan(maxLineSpan) },
                         contentType = "header",
                     ) {
-                        Text("Top picks", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
+                        Text("More titles", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
                     }
                     items(
                         items = picks,
@@ -230,7 +218,7 @@ private fun SearchPrompt(onClick: () -> Unit) {
             Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.primary, modifier = Modifier.size(24.dp))
             Spacer(Modifier.width(12.dp))
             Text(
-                "Search movies, series and more",
+                "Search for movies and series",
                 color = colors.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.weight(1f),

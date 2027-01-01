@@ -609,33 +609,80 @@ async fn handle_connection(
             .and_then(|v| v.to_str().ok())
             .and_then(|s| s.parse::<usize>().ok());
 
-        let is_dash_manifest = crate::util::is_dash_url(&target_url)
-            || upstream_res
-                .headers()
-                .get(reqwest::header::CONTENT_TYPE)
-                .and_then(|v| v.to_str().ok())
-                .map(|ct| ct.contains("dash+xml") || ct.contains("xml"))
-                .unwrap_or(false);
+        let upstream_content_type = upstream_res
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let is_dash_candidate = crate::util::is_dash_manifest_url(&target_url)
+            || upstream_content_type.contains("dash+xml")
+            || upstream_content_type.contains("xml");
+        let is_hls_candidate = crate::util::is_hls_manifest_url(&target_url)
+            || upstream_content_type.contains("mpegurl")
+            || upstream_content_type.contains("m3u");
 
         let within_manifest_limit = content_length.is_none_or(|len| len <= MAX_MANIFEST_BYTES);
 
-        if is_dash_manifest && status.is_success() && within_manifest_limit {
+        if (is_hls_candidate || is_dash_candidate)
+            && status.is_success()
+            && within_manifest_limit
+        {
+            let upstream_headers = upstream_res.headers().clone();
             let manifest_bytes = upstream_res.bytes().await?;
             if manifest_bytes.len() > MAX_MANIFEST_BYTES {
                 let body = "Manifest too large";
                 writer
-                .write_all(
-                    format!(
-                        "HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                        body.len()
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        )
+                        .as_bytes(),
                     )
-                    .as_bytes(),
-                )
-                .await?;
+                    .await?;
                 writer.flush().await?;
                 return Ok(());
             }
             let manifest_str = String::from_utf8_lossy(&manifest_bytes);
+            let manifest_head = manifest_str.trim_start_matches('\u{feff}').trim_start();
+            let is_hls_manifest = is_hls_candidate && manifest_head.starts_with("#EXTM3U");
+            let is_dash_manifest = is_dash_candidate && looks_like_dash_manifest(manifest_head);
+
+            if is_hls_manifest {
+            let token_prefix = if ctx.token.is_empty() {
+                String::new()
+            } else {
+                format!("/{}", ctx.token)
+            };
+            let (rewritten, foreign_authorities) = rewrite_hls_playlist(
+                manifest_head,
+                &target_url,
+                proxy_port,
+                &token_prefix,
+                target_host,
+            );
+            register_extra_hosts(ctx, &foreign_authorities);
+            let rewritten_bytes = rewritten.as_bytes();
+            let conn_header = if client_close {
+                "Connection: close\r\n"
+            } else {
+                "Connection: keep-alive\r\n"
+            };
+            let headers_out = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: {}\r\n{conn_header}\r\n",
+                rewritten_bytes.len()
+            );
+            writer.write_all(headers_out.as_bytes()).await?;
+            writer.write_all(rewritten_bytes).await?;
+            writer.flush().await?;
+            if client_close {
+                return Ok(());
+            }
+            continue;
+        }
+
+            if is_dash_manifest {
             let mpd_scheme = if target_url.starts_with("https://") {
                 Some("https")
             } else if target_url.starts_with("http://") {
@@ -644,7 +691,7 @@ async fn handle_connection(
                 None
             };
             let (rewritten, foreign_authorities) = rewrite_dash_manifest(
-                &manifest_str,
+                manifest_head,
                 proxy_port,
                 &ctx.token,
                 target_host,
@@ -676,6 +723,26 @@ async fn handle_connection(
                 return Ok(());
             }
             continue;
+            }
+
+            let content_type = upstream_headers
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or("application/octet-stream");
+            let status_line = format!(
+                "HTTP/1.1 {} {}\r\n",
+                status.as_u16(),
+                status.canonical_reason().unwrap_or("OK")
+            );
+            writer.write_all(status_line.as_bytes()).await?;
+            let headers_out = format!(
+                "Content-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                manifest_bytes.len()
+            );
+            writer.write_all(headers_out.as_bytes()).await?;
+            writer.write_all(&manifest_bytes).await?;
+            writer.flush().await?;
+            return Ok(());
         }
         let status_line = format!(
             "HTTP/1.1 {} {}\r\n",
@@ -1433,6 +1500,114 @@ fn rewrite_dash_manifest(
     }
 
     (rewritten, foreign_authorities)
+}
+
+fn looks_like_dash_manifest(text: &str) -> bool {
+    text.contains("<MPD") || text.contains(":MPD")
+}
+
+fn rewrite_hls_playlist(
+    playlist: &str,
+    base_url: &str,
+    proxy_port: u16,
+    token_prefix: &str,
+    target_host: Option<&str>,
+) -> (String, Vec<String>) {
+    let mut authorities: Vec<String> = Vec::new();
+    let rewrite_url = |raw: &str, authorities: &mut Vec<String>| -> String {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return raw.to_string();
+        }
+        let Ok(base) = url::Url::parse(base_url) else {
+            return raw.to_string();
+        };
+        let Ok(resolved) = base.join(trimmed) else {
+            return raw.to_string();
+        };
+        if resolved.scheme() != "http" && resolved.scheme() != "https" {
+            return raw.to_string();
+        }
+        let Some(host) = resolved.host_str() else {
+            return raw.to_string();
+        };
+        if host.eq_ignore_ascii_case("127.0.0.1") || host.eq_ignore_ascii_case("localhost") {
+            return raw.to_string();
+        }
+        let mut authority = host.to_string();
+        if let Some(port) = resolved.port() {
+            authority.push(':');
+            authority.push_str(&port.to_string());
+        }
+        if let Some(target) = target_host
+            && !authority.eq_ignore_ascii_case(target)
+            && !authorities
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(&authority))
+        {
+            authorities.push(authority.clone());
+        }
+        let mut proxied = format!(
+            "http://127.0.0.1:{proxy_port}{token_prefix}/{}/{}",
+            resolved.scheme(),
+            authority
+        );
+        let path = resolved.path();
+        if path.is_empty() {
+            proxied.push('/');
+        } else {
+            proxied.push_str(path);
+        }
+        if let Some(query) = resolved.query() {
+            proxied.push('?');
+            proxied.push_str(query);
+        }
+        proxied
+    };
+
+    let mut out = String::with_capacity(playlist.len() + 512);
+    for line in playlist.split_inclusive('\n') {
+        let (body, ending) = if let Some(stripped) = line.strip_suffix("\r\n") {
+            (stripped, "\r\n")
+        } else if let Some(stripped) = line.strip_suffix('\n') {
+            (stripped, "\n")
+        } else {
+            (line, "")
+        };
+        if body.trim_start().starts_with('#') {
+            let mut rebuilt = String::with_capacity(body.len() + 128);
+            let mut rest = body;
+            while let Some(pos) = rest.find("URI=\"") {
+                rebuilt.push_str(&rest[..pos + 5]);
+                let after = &rest[pos + 5..];
+                if let Some(end_rel) = after.find('"') {
+                    let raw = &after[..end_rel];
+                    rebuilt.push_str(&rewrite_url(raw, &mut authorities));
+                    rebuilt.push('"');
+                    rest = &after[end_rel + 1..];
+                } else {
+                    rebuilt.push_str(after);
+                    rest = "";
+                    break;
+                }
+            }
+            rebuilt.push_str(rest);
+            out.push_str(&rebuilt);
+        } else if body.trim().is_empty() {
+            out.push_str(body);
+        } else {
+            let trimmed_start = body.len() - body.trim_start().len();
+            let trimmed_end = body.trim_end().len();
+            out.push_str(&body[..trimmed_start]);
+            out.push_str(&rewrite_url(
+                &body[trimmed_start..trimmed_end],
+                &mut authorities,
+            ));
+            out.push_str(&body[trimmed_end..]);
+        }
+        out.push_str(ending);
+    }
+    (out, authorities)
 }
 
 fn rewrite_foreign_dash_urls(
@@ -2198,5 +2373,46 @@ mod tests {
                 .host()
                 .unwrap()
         ));
+    }
+
+    #[test]
+    fn test_rewrite_hls_playlist_master_and_key_urls() {
+        let playlist = "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"https://keys.example.com/k.key\"\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=1280x720\n720p/index.m3u8?token=abc\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",URI=\"/audio/en.m3u8\"\n";
+        let (rewritten, authorities) = rewrite_hls_playlist(
+            playlist,
+            "https://cdn.example.com/hls/movie/master.m3u8?x=1",
+            8888,
+            "/tok",
+            Some("cdn.example.com"),
+        );
+        assert!(rewritten.contains(
+            "URI=\"http://127.0.0.1:8888/tok/https/keys.example.com/k.key\""
+        ));
+        assert!(rewritten.contains(
+            "#EXT-X-MAP:URI=\"http://127.0.0.1:8888/tok/https/cdn.example.com/hls/movie/init.mp4\""
+        ));
+        assert!(rewritten.contains(
+            "http://127.0.0.1:8888/tok/https/cdn.example.com/hls/movie/720p/index.m3u8?token=abc"
+        ));
+        assert!(rewritten.contains(
+            "URI=\"http://127.0.0.1:8888/tok/https/cdn.example.com/audio/en.m3u8\""
+        ));
+        assert_eq!(authorities, vec!["keys.example.com".to_string()]);
+        assert!(rewritten.starts_with("#EXTM3U\n"));
+    }
+
+    #[test]
+    fn test_rewrite_hls_playlist_keeps_local_proxy_urls() {
+        let playlist = "#EXTM3U\n#EXTINF:4.0,\nhttp://127.0.0.1:8888/tok/https/cdn.example.com/seg.ts\n#EXTINF:4.0,\nseg2.ts\n";
+        let (rewritten, authorities) = rewrite_hls_playlist(
+            playlist,
+            "https://cdn.example.com/hls/movie/index.m3u8",
+            8888,
+            "/tok",
+            Some("cdn.example.com"),
+        );
+        assert!(rewritten.contains("http://127.0.0.1:8888/tok/https/cdn.example.com/seg.ts"));
+        assert!(rewritten.contains("http://127.0.0.1:8888/tok/https/cdn.example.com/hls/movie/seg2.ts"));
+        assert!(authorities.is_empty());
     }
 }

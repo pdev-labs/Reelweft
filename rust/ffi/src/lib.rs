@@ -14,7 +14,7 @@ use jni::JNIEnv;
 use jni::objects::{JClass, JString};
 use jni::sys::jstring;
 use reelweft_core::config;
-use reelweft_core::download::DownloadOutcome;
+use reelweft_core::download::{DownloadError, DownloadOutcome, DownloadProgress};
 use reelweft_core::providers::models::{
     MediaDetails, PlaybackSource, ProviderError, ProviderKind, Release, ResolutionIntent,
 };
@@ -170,6 +170,10 @@ struct DownloadStartArgs {
     #[serde(default)]
     headers: Vec<(String, String)>,
     destination: String,
+    #[serde(default)]
+    max_height: Option<u64>,
+    #[serde(default)]
+    ffmpeg_path: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -197,6 +201,58 @@ async fn cleanup_download_files(destination: &Path) {
     }
 }
 
+fn apply_download_progress(job_id: &str, generation: u64, progress: DownloadProgress) {
+    if let Ok(mut guard) = downloads().lock()
+        && let Some(job) = guard.get_mut(job_id)
+        && job.generation == generation
+        && job.status == "running"
+    {
+        job.downloaded = progress.downloaded;
+        job.total = progress.total;
+        job.bytes_per_second = progress.bytes_per_second;
+    }
+}
+
+fn finish_download_job(
+    job_id: &str,
+    generation: u64,
+    discarded: bool,
+    outcome: Result<DownloadOutcome, DownloadError>,
+) {
+    if let Ok(mut guard) = downloads().lock()
+        && let Some(job) = guard.get_mut(job_id)
+        && job.generation == generation
+    {
+        if discarded {
+            job.status = "cancelled".into();
+            job.downloaded = 0;
+            job.total = None;
+            job.bytes_per_second = 0.0;
+            job.error = None;
+        } else {
+            match outcome {
+                Ok(DownloadOutcome::Completed { bytes }) => {
+                    job.status = "completed".into();
+                    job.downloaded = bytes;
+                    job.total = Some(bytes);
+                    job.bytes_per_second = 0.0;
+                    job.error = None;
+                }
+                Ok(DownloadOutcome::Paused { bytes }) => {
+                    job.status = "paused".into();
+                    job.downloaded = bytes;
+                    job.bytes_per_second = 0.0;
+                }
+                Err(error) => {
+                    job.status = "failed".into();
+                    job.bytes_per_second = 0.0;
+                    job.error = Some(error.user_message());
+                }
+            }
+        }
+    }
+}
+
 fn spawn_download_job(
     job_id: String,
     url: String,
@@ -213,52 +269,42 @@ fn spawn_download_job(
             &url,
             destination.as_path(),
             Arc::clone(&cancel),
-            move |progress| {
-                if let Ok(mut guard) = downloads().lock()
-                    && let Some(job) = guard.get_mut(&report_id)
-                    && job.generation == generation
-                    && job.status == "running"
-                {
-                    job.downloaded = progress.downloaded;
-                    job.total = progress.total;
-                    job.bytes_per_second = progress.bytes_per_second;
-                }
-            },
+            move |progress| apply_download_progress(&report_id, generation, progress),
         )
         .await;
         let discarded = discard.load(Ordering::Relaxed);
-        if let Ok(mut guard) = downloads().lock()
-            && let Some(job) = guard.get_mut(&job_id)
-            && job.generation == generation
-        {
-            if discarded {
-                job.status = "cancelled".into();
-                job.downloaded = 0;
-                job.total = None;
-                job.bytes_per_second = 0.0;
-                job.error = None;
-            } else {
-                match outcome {
-                    Ok(DownloadOutcome::Completed { bytes }) => {
-                        job.status = "completed".into();
-                        job.downloaded = bytes;
-                        job.total = Some(bytes);
-                        job.bytes_per_second = 0.0;
-                        job.error = None;
-                    }
-                    Ok(DownloadOutcome::Paused { bytes }) => {
-                        job.status = "paused".into();
-                        job.downloaded = bytes;
-                        job.bytes_per_second = 0.0;
-                    }
-                    Err(error) => {
-                        job.status = "failed".into();
-                        job.bytes_per_second = 0.0;
-                        job.error = Some(error.user_message());
-                    }
-                }
-            }
+        finish_download_job(&job_id, generation, discarded, outcome);
+        if discarded {
+            cleanup_download_files(&destination).await;
         }
+    });
+}
+
+fn spawn_stream_download_job(
+    job_id: String,
+    url: String,
+    headers: Vec<(String, String)>,
+    max_height: Option<u64>,
+    ffmpeg_path: String,
+    destination: PathBuf,
+    generation: u64,
+    cancel: Arc<AtomicBool>,
+    discard: Arc<AtomicBool>,
+) {
+    runtime().spawn(async move {
+        let report_id = job_id.clone();
+        let outcome = reelweft_core::download::download_stream(
+            &url,
+            &headers,
+            destination.as_path(),
+            Path::new(&ffmpeg_path),
+            max_height,
+            Arc::clone(&cancel),
+            move |progress| apply_download_progress(&report_id, generation, progress),
+        )
+        .await;
+        let discarded = discard.load(Ordering::Relaxed);
+        finish_download_job(&job_id, generation, discarded, outcome);
         if discarded {
             cleanup_download_files(&destination).await;
         }
@@ -266,21 +312,31 @@ fn spawn_download_job(
 }
 
 fn start_download(a: DownloadStartArgs) -> Result<Value, String> {
-    let clean = a
-        .url
-        .split(['?', '#'])
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase();
     if !reelweft_core::net::is_http_url(&a.url) {
         return Err("This source does not have a downloadable HTTP address.".into());
     }
-    if reelweft_core::util::is_dash_url(&a.url) || clean.ends_with(".m3u8") {
-        return Err(
-            "This source is a DASH or HLS stream. Standalone MP4 export for those sources is coming next; pick a direct MP4 source for now."
-                .into(),
-        );
-    }
+    let is_stream =
+        reelweft_core::util::is_dash_url(&a.url) || reelweft_core::util::is_hls_url(&a.url);
+    let needs_converter = is_stream || reelweft_core::util::is_non_mp4_media_url(&a.url);
+    let ffmpeg_path = if needs_converter {
+        let path = a
+            .ffmpeg_path
+            .clone()
+            .filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| {
+                "The MP4 converter is missing from this build. Reinstall Reelweft and try again."
+                    .to_string()
+            })?;
+        if !Path::new(&path).is_file() {
+            return Err(
+                "The MP4 converter is missing from this build. Reinstall Reelweft and try again."
+                    .into(),
+            );
+        }
+        Some(path)
+    } else {
+        None
+    };
     let destination = PathBuf::from(&a.destination);
     if destination.as_os_str().is_empty() {
         return Err("Download destination is missing.".into());
@@ -291,7 +347,11 @@ fn start_download(a: DownloadStartArgs) -> Result<Value, String> {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("could not create download folder: {e}"))?;
     }
-    let client = reelweft_core::download::build_download_client(&a.headers)?;
+    let client = if needs_converter {
+        None
+    } else {
+        Some(reelweft_core::download::build_download_client(&a.headers)?)
+    };
 
     let (snapshot, generation, cancel, discard) = {
         let mut guard = downloads()
@@ -335,15 +395,29 @@ fn start_download(a: DownloadStartArgs) -> Result<Value, String> {
             (value, 1, cancel, discard)
         }
     };
-    spawn_download_job(
-        a.job_id,
-        a.url,
-        destination,
-        client,
-        generation,
-        cancel,
-        discard,
-    );
+    if let Some(ffmpeg_path) = ffmpeg_path {
+        spawn_stream_download_job(
+            a.job_id,
+            a.url,
+            a.headers,
+            a.max_height,
+            ffmpeg_path,
+            destination,
+            generation,
+            cancel,
+            discard,
+        );
+    } else if let Some(client) = client {
+        spawn_download_job(
+            a.job_id,
+            a.url,
+            destination,
+            client,
+            generation,
+            cancel,
+            discard,
+        );
+    }
     Ok(snapshot)
 }
 

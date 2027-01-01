@@ -86,10 +86,10 @@ class ExternalPlaybackService : Service() {
         if (manager.getNotificationChannel(CHANNEL_ID) != null) return
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "External playback relay",
+            "External playback",
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = "Keeps the local stream relay running while another player is open."
+            description = "Keeps the relay running while another player is open."
             setShowBadge(false)
         }
         manager.createNotificationChannel(channel)

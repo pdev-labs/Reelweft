@@ -135,7 +135,7 @@ fun ReelweftApp(viewModel: AppViewModel) {
             try {
                 context.startActivity(Intent.createChooser(playIntent, "Play with"))
             } catch (_: ActivityNotFoundException) {
-                viewModel.emit("No app on this device can open the stream. Install VLC or another player.")
+                viewModel.emit("No app can open this stream. Install VLC or another player.")
             }
         }
     }

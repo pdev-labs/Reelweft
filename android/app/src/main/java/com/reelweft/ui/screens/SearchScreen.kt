@@ -122,7 +122,7 @@ fun SearchScreen(viewModel: AppViewModel) {
                     value = query,
                     onValueChange = viewModel::onSearchQueryChange,
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("Movies, series, anime…") },
+                    placeholder = { Text("Search movies and series") },
                     singleLine = true,
                     shape = MaterialTheme.shapes.extraLarge,
                     textStyle = MaterialTheme.typography.bodyLarge,
@@ -201,7 +201,7 @@ fun SearchScreen(viewModel: AppViewModel) {
                         }
                         item(key = "suggestions-hint", contentType = "footer") {
                             Text(
-                                "Suggestions come from MovieBox. Pick one to search, or press the arrow for your exact text.",
+                                "MovieBox suggestions. Pick one, or press the arrow to search exactly what you typed.",
                                 color = colors.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(start = 4.dp, top = 6.dp),
@@ -279,8 +279,8 @@ fun SearchScreen(viewModel: AppViewModel) {
                                 }
                             }
                             SearchPane.Empty -> EmptyState(
-                                title = "What are you in the mood for?",
-                                body = "Search across providers. Results stay on your device — no account needed.",
+                                title = "Start a search",
+                                body = "Enter a title to search the selected provider. No account is needed.",
                                 modifier = Modifier.padding(top = 48.dp),
                             )
                             SearchPane.Suggestions -> Unit

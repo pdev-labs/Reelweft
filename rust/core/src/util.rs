@@ -1,16 +1,49 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Small UI-independent helpers moved out of the terminal frontend.
 
-pub fn is_dash_url(url: &str) -> bool {
-    let clean = url
-        .split('#')
+fn clean_url_path(url: &str) -> String {
+    url.split('#')
         .next()
         .unwrap_or(url)
         .split('?')
         .next()
         .unwrap_or(url)
-        .to_ascii_lowercase();
+        .to_ascii_lowercase()
+}
+
+pub fn is_dash_url(url: &str) -> bool {
+    let clean = clean_url_path(url);
     clean.ends_with(".mpd") || clean.contains("/dash/")
+}
+
+pub fn is_dash_manifest_url(url: &str) -> bool {
+    clean_url_path(url).ends_with(".mpd")
+}
+
+pub fn is_hls_url(url: &str) -> bool {
+    let clean = clean_url_path(url);
+    clean.ends_with(".m3u8") || clean.ends_with(".m3u") || clean.contains("/hls/")
+}
+
+pub fn is_hls_manifest_url(url: &str) -> bool {
+    let clean = clean_url_path(url);
+    if clean.ends_with(".m3u8") || clean.ends_with(".m3u") {
+        return true;
+    }
+    if !clean.contains("/hls/") {
+        return false;
+    }
+    let last_segment = clean.rsplit('/').next().unwrap_or("");
+    !last_segment.contains('.')
+}
+
+pub fn is_non_mp4_media_url(url: &str) -> bool {
+    let clean = clean_url_path(url);
+    [
+        ".mkv", ".webm", ".avi", ".mov", ".flv", ".wmv", ".m4v", ".ts", ".m2ts",
+    ]
+    .iter()
+    .any(|extension| clean.ends_with(extension))
 }
 
 pub fn sanitize_language_label(name: &str) -> String {
@@ -134,5 +167,30 @@ pub fn parse_duration_seconds(d: &str) -> Option<u64> {
         Some(total)
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classifies_stream_manifest_urls() {
+        assert!(is_hls_url("https://cdn.example.com/hls/abc"));
+        assert!(is_hls_manifest_url("https://cdn.example.com/hls/abc"));
+        assert!(is_hls_manifest_url("https://cdn.example.com/hls/abc/index.m3u8?token=1"));
+        assert!(is_hls_manifest_url("https://cdn.example.com/hls/abc/master.m3u"));
+        assert!(!is_hls_manifest_url("https://cdn.example.com/hls/abc/seg-001.ts"));
+        assert!(!is_hls_manifest_url("https://cdn.example.com/hls/abc/init.mp4"));
+        assert!(is_dash_manifest_url("https://cdn.example.com/dash/abc/index.mpd?token=1"));
+        assert!(!is_dash_manifest_url("https://cdn.example.com/dash/abc/chunk-1.m4s"));
+        assert!(is_dash_url("https://cdn.example.com/dash/abc/stream"));
+        assert!(!is_hls_url("https://cdn.example.com/files/movie.mp4"));
+        assert!(is_non_mp4_media_url(
+            "https://cdn.example.com/files/movie.mkv?token=1"
+        ));
+        assert!(!is_non_mp4_media_url(
+            "https://cdn.example.com/files/movie.mp4"
+        ));
     }
 }

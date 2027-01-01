@@ -33,6 +33,7 @@ data class DownloadItem(
     val releaseJson: String,
     val downloadUrl: String,
     val headers: List<Pair<String, String>>,
+    val maxHeight: Int? = null,
     val subtitleUrl: String?,
     val subtitlePath: String?,
     val state: DownloadState,
@@ -69,8 +70,14 @@ object DownloadPaths {
 
     fun fileNameFor(release: Release, title: String): String {
         val base = release.filename.takeIf { it.isNotBlank() } ?: "$title ${release.displayQuality}"
-        val stem = sanitizeStem(base)
-        return if (stem.endsWith(".mp4", ignoreCase = true)) stem else "$stem.mp4"
+        val knownExtensions = listOf(".mp4", ".mkv", ".webm", ".avi", ".mov", ".flv", ".wmv", ".m4v", ".ts", ".m2ts")
+        val withoutContainer = if (knownExtensions.any { base.endsWith(it, ignoreCase = true) }) {
+            base.substringBeforeLast('.')
+        } else {
+            base
+        }
+        val stem = sanitizeStem(withoutContainer)
+        return "$stem.mp4"
     }
 
     fun subtitlePathFor(videoPath: String, subtitleUrl: String): String {
@@ -99,10 +106,6 @@ object DownloadPaths {
         }
     }
 
-    fun isUnsupportedManifest(url: String): Boolean {
-        val clean = url.substringBefore('?').substringBefore('#').lowercase()
-        return clean.endsWith(".mpd") || clean.endsWith(".m3u8") || clean.contains("/dash/")
-    }
 }
 
 object DownloadStore {
@@ -254,6 +257,7 @@ object DownloadStore {
         put("headers", JSONArray().apply {
             item.headers.forEach { (name, value) -> put(JSONArray().put(name).put(value)) }
         })
+        put("maxHeight", item.maxHeight ?: JSONObject.NULL)
         put("subtitleUrl", item.subtitleUrl ?: JSONObject.NULL)
         put("subtitlePath", item.subtitlePath ?: JSONObject.NULL)
         put("state", item.state.wire)
@@ -285,6 +289,7 @@ object DownloadStore {
             releaseJson = json.optString("releaseJson"),
             downloadUrl = json.optString("downloadUrl"),
             headers = headers,
+            maxHeight = if (json.isNull("maxHeight")) null else json.optInt("maxHeight").takeIf { it > 0 },
             subtitleUrl = json.optString("subtitleUrl").takeIf { it.isNotBlank() && !json.isNull("subtitleUrl") },
             subtitlePath = json.optString("subtitlePath").takeIf { it.isNotBlank() && !json.isNull("subtitlePath") },
             state = state,

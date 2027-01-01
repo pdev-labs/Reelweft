@@ -980,7 +980,7 @@ fun PlayerScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
-                            "Playback could not start",
+                            "Could not start playback",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                         )
@@ -997,7 +997,7 @@ fun PlayerScreen(
                             shape = MaterialTheme.shapes.large,
                             modifier = Modifier.fillMaxWidth().height(50.dp),
                         ) {
-                            Text("Go back", fontWeight = FontWeight.Bold)
+                            Text("Back", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1078,14 +1078,14 @@ private fun formatTime(milliseconds: Long): String {
 }
 
 private fun friendlyPlaybackError(error: PlaybackException): String {
-    val raw = error.cause?.message ?: error.message ?: "Unknown playback error"
+    val raw = error.cause?.message ?: error.message ?: "Unknown error"
     return when (error.errorCode) {
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "The stream server could not be reached. Check your connection and try another source."
-        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "The source rejected the stream request. Try another source or quality."
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Could not reach the stream server. Check your connection or pick another source."
+        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "The source refused the stream. Try another source or quality."
         PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
-        PlaybackException.ERROR_CODE_DECODING_FAILED -> "This device cannot decode the selected stream. Try another quality."
-        PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED -> "The stream manifest could not be read. Try another source."
+        PlaybackException.ERROR_CODE_DECODING_FAILED -> "This device cannot play this stream. Try another quality or source."
+        PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED -> "Could not read the stream. Try another source."
         else -> raw.take(240)
     }
 }

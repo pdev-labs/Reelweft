@@ -71,6 +71,9 @@ android {
         buildConfig = true
     }
     packaging {
+        // FFmpeg is shipped as an executable named libffmpeg.so. Extracting native
+        // libraries on install gives the app a real file path it can execute.
+        jniLibs.useLegacyPackaging = true
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/DEPENDENCIES")
     }
 }

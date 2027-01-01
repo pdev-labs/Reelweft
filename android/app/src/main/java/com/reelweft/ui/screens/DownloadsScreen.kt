@@ -109,7 +109,7 @@ fun DownloadsScreen(viewModel: AppViewModel) {
                     Text("Downloads", color = colors.onBackground, style = MaterialTheme.typography.displaySmall)
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        "Saved inside Reelweft for offline playback. Export a copy whenever you want it in Movies/Reelweft.",
+                        "Videos saved in Reelweft for offline playback. Export a copy to Movies/Reelweft any time.",
                         color = colors.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyLarge,
                     )
@@ -130,7 +130,7 @@ fun DownloadsScreen(viewModel: AppViewModel) {
                             Icon(Icons.Rounded.Storage, contentDescription = null, modifier = Modifier.size(22.dp))
                             Spacer(Modifier.width(10.dp))
                             Text(
-                                "${formatBytes(libraryBytes)} offline · ${completed.size} ${if (completed.size == 1) "title" else "titles"} · ${formatBytes(freeBytes)} free",
+                                "${formatBytes(libraryBytes).ifBlank { "0 MB" }} saved · ${completed.size} ${if (completed.size == 1) "title" else "titles"} · ${formatBytes(freeBytes).ifBlank { "0 MB" }} free",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -142,8 +142,8 @@ fun DownloadsScreen(viewModel: AppViewModel) {
             if (downloads.isEmpty()) {
                 item(key = "empty", span = { GridItemSpan(maxLineSpan) }, contentType = "state") {
                     EmptyState(
-                        title = "Take it with you",
-                        body = "Open any title, choose a source, then tap the download button. Direct MP4 files save here and play offline; DASH/HLS export is coming next.",
+                        title = "No downloads yet",
+                        body = "Open a title, pick a source, and tap download. Reelweft saves every source as an MP4 that plays offline.",
                         modifier = Modifier.padding(top = 36.dp),
                     )
                 }
@@ -151,7 +151,7 @@ fun DownloadsScreen(viewModel: AppViewModel) {
 
             if (active.isNotEmpty()) {
                 item(key = "active-title", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
-                    Text("In progress", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
+                    Text("Active downloads", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
                 }
                 items(active, key = { "active:${it.id}" }, contentType = { "download" }) { item ->
                     DownloadCard(
@@ -206,9 +206,9 @@ fun DownloadsScreen(viewModel: AppViewModel) {
     deleteTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
-            title = { Text("Delete download?") },
+            title = { Text("Delete this download?") },
             text = {
-                Text("“${target.title}” will be removed from your offline library. This cannot be undone.")
+                Text("\"${target.title}\" will be removed from this device. This cannot be undone.")
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -319,7 +319,7 @@ private fun DownloadCard(
                         if (item.subtitleUrl != null) {
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                if (item.subtitlePath != null && filePresent) "Subtitle saved" else "Subtitle",
+                                if (item.subtitlePath != null && filePresent) "Subtitles saved" else "Subtitles",
                                 color = colors.onSurfaceVariant,
                                 style = MaterialTheme.typography.labelSmall,
                             )
@@ -338,7 +338,7 @@ private fun DownloadCard(
                 if (!filePresent) {
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        "The offline file is missing from device storage.",
+                        "This file is missing from device storage.",
                         color = colors.error,
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -436,10 +436,11 @@ private fun statusText(item: DownloadItem): String = when (item.state) {
         val percent = item.total?.takeIf { it > 0L }?.let {
             ((item.downloaded * 100L) / it).coerceIn(0L, 100L).toInt()
         }
+        val downloaded = formatBytes(item.downloaded).ifBlank { "0 MB" }
         val size = if (item.total != null && item.total > 0L) {
-            "${formatBytes(item.downloaded)} of ${formatBytes(item.total)} · $percent%"
+            "$downloaded of ${formatBytes(item.total)} · $percent%"
         } else {
-            formatBytes(item.downloaded)
+            "$downloaded downloaded"
         }
         val speed = if (item.bytesPerSecond >= 1.0) {
             " · " + String.format(Locale.US, "%.1f MB/s", item.bytesPerSecond / (1024.0 * 1024.0))
@@ -455,11 +456,11 @@ private fun statusText(item: DownloadItem): String = when (item.state) {
         "$size$speed$eta"
     }
     DownloadState.PAUSING -> "Pausing…"
-    DownloadState.PAUSED -> "Paused · ${formatBytes(item.downloaded)} downloaded"
+    DownloadState.PAUSED -> "Paused at ${formatBytes(item.downloaded).ifBlank { "0 MB" }}"
     DownloadState.FAILED -> item.error ?: "Download failed"
     DownloadState.COMPLETED -> {
-        val subtitle = if (item.subtitlePath != null) " · subtitle saved" else ""
-        "${formatBytes(item.downloaded)} · Saved offline$subtitle"
+        val subtitle = if (item.subtitlePath != null) " · subtitles saved" else ""
+        "${formatBytes(item.downloaded).ifBlank { "0 MB" }} · Saved offline$subtitle"
     }
 }
 

@@ -24,9 +24,9 @@ class UpdateInstallReceiver : BroadcastReceiver() {
                 if (confirm != null) {
                     confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     runCatching { context.startActivity(confirm) }
-                        .onFailure { toast(context, "Could not open Android's package installer") }
+                        .onFailure { toast(context, "Could not open Android's installer") }
                 } else {
-                    toast(context, "Android's package installer did not return a confirmation screen")
+                    toast(context, "The installer did not open a confirmation screen")
                 }
             }
             PackageInstaller.STATUS_SUCCESS -> {

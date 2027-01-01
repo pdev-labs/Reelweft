@@ -84,7 +84,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
                 Column {
                     Text("Settings", color = colors.onBackground, style = MaterialTheme.typography.displaySmall)
                     Spacer(Modifier.height(2.dp))
-                    Text("Make Reelweft feel like yours.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                    Text("Theme, playback, search and app updates.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
                 }
             }
 
@@ -111,9 +111,10 @@ fun SettingsScreen(viewModel: AppViewModel) {
                         InfoRow("Commit", BuildConfig.GIT_SHA.take(12))
                         InfoRow("Licence", "GPL-3.0-only")
                         InfoRow("Engine", "reelweft-core (Rust)")
+                        InfoRow("Converter", "FFmpeg (GPLv3)")
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            "Every story, woven in. Reelweft hosts no media and collects no telemetry.",
+                            "Every story, woven in. Reelweft hosts no media and sends no analytics.",
                             color = colors.onSurfaceVariant,
                             style = MaterialTheme.typography.bodyMedium,
                         )
@@ -150,7 +151,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
                         Text("Development builds", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Updates come from GitHub Releases, are CI-signed, and are verified before Android opens the installer. Android always asks for confirmation; silent self-updates are not possible.",
+                            "Updates are published on GitHub Releases and signed by CI. Reelweft verifies each package before opening Android's installer, and Android asks for confirmation before installing.",
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
@@ -206,9 +207,9 @@ private fun SearchHistoryCard(historyCount: Int, onClear: () -> Unit) {
                     Text("Search history", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
                     Text(
                         if (historyCount == 0) {
-                            "No recent searches saved yet."
+                            "No recent searches yet."
                         } else {
-                            "$historyCount recent ${if (historyCount == 1) "search" else "searches"} stored only on this device."
+                            "$historyCount recent ${if (historyCount == 1) "search" else "searches"} saved on this device."
                         },
                         color = colors.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
@@ -244,7 +245,7 @@ private fun PlaybackCard(appearance: AppearanceSettings, viewModel: AppViewModel
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text("Player", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
-                    Text("Touch and remote controls", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    Text("Touch gestures and remote controls", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -255,7 +256,7 @@ private fun PlaybackCard(appearance: AppearanceSettings, viewModel: AppViewModel
                 Column(Modifier.weight(1f)) {
                     Text("Player gestures", color = colors.onSurface, style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Double-tap to seek or pause, drag for brightness and volume, pinch to zoom and hold for 2× speed. Button controls stay available when this is off.",
+                        "Double-tap to seek or pause. Drag on the left for brightness or on the right for volume. Pinch to zoom and hold for 2× speed. Turn this off to use only the buttons.",
                         color = colors.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -295,7 +296,7 @@ private fun AppearanceCard(appearance: AppearanceSettings, viewModel: AppViewMod
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text("Material You", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
-                    Text("Colour, shape and tone across the app", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    Text("Colour, shape and tone throughout the app", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
             }
             Spacer(Modifier.height(18.dp))
@@ -320,9 +321,9 @@ private fun AppearanceCard(appearance: AppearanceSettings, viewModel: AppViewMod
                     Text("Wallpaper colours", color = colors.onSurface, style = MaterialTheme.typography.titleMedium)
                     Text(
                         if (dynamicSupported) {
-                            "Use the Android 12+ Material You palette from your wallpaper. Off uses Reelweft blue."
+                            "Use colours from your wallpaper on Android 12 and newer. When off, Reelweft uses its blue palette."
                         } else {
-                            "Wallpaper colours need Android 12 or newer. Reelweft blue is active on this device."
+                            "Wallpaper colours require Android 12 or newer. This device uses Reelweft blue."
                         },
                         color = colors.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
@@ -360,7 +361,7 @@ private fun UpdatesCard(update: UpdateUi, viewModel: AppViewModel) {
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text("App updates", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
-                    Text("Development channel · CI signed", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    Text("Development builds, signed by CI", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -422,7 +423,7 @@ private fun UpdatesCard(update: UpdateUi, viewModel: AppViewModel) {
                     CircularProgressIndicator(color = colors.onPrimary, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        if (update.checking) "Checking GitHub Releases…" else "Opening package installer…",
+                        if (update.checking) "Checking GitHub Releases…" else "Opening installer…",
                         fontWeight = FontWeight.Bold,
                     )
                 } else {
@@ -451,7 +452,7 @@ private fun UpdatesCard(update: UpdateUi, viewModel: AppViewModel) {
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (update.checking) "Rechecking GitHub Releases…" else "Recheck for updates",
+                    if (update.checking) "Checking again…" else "Recheck for updates",
                     fontWeight = FontWeight.SemiBold,
                 )
             }

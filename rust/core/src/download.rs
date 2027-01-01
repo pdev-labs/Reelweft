@@ -14,8 +14,9 @@ use std::{
     },
     time::{Duration, Instant},
 };
+use std::process::Stdio;
 use thiserror::Error;
-use tokio::io::{AsyncSeekExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
 const MAX_ATTEMPTS: usize = 4;
 const SEGMENT_THRESHOLD: u64 = 8 * 1024 * 1024;
@@ -135,6 +136,8 @@ pub enum DownloadError {
     Paused,
     #[error("another download of this file is already in progress")]
     AlreadyInProgress,
+    #[error("{0}")]
+    Stream(String),
 }
 
 impl DownloadError {
@@ -181,6 +184,7 @@ impl DownloadError {
             Self::AlreadyInProgress => {
                 "Another download of this file is already in progress.".to_string()
             }
+            Self::Stream(message) => message.clone(),
         }
     }
 }
@@ -217,6 +221,203 @@ where
     acquire_download_lock(&lock_path).await?;
     let _lock_guard = DownloadLockGuard(lock_path);
     download_inner(client, url, destination, cancel, report).await
+}
+
+/// Converts a DASH or HLS stream to a standalone MP4 through the loopback relay
+/// and the bundled FFmpeg executable. Stream copy is tried first; if that fails,
+/// the stream is transcoded to H.264/AAC as a fallback.
+pub async fn download_stream<F>(
+    url: &str,
+    headers: &[(String, String)],
+    destination: &Path,
+    ffmpeg_path: &Path,
+    max_height: Option<u64>,
+    cancel: Arc<AtomicBool>,
+    mut report: F,
+) -> Result<DownloadOutcome, DownloadError>
+where
+    F: FnMut(DownloadProgress),
+{
+    let lock_path = sidecar_path(destination, "part.lock");
+    acquire_download_lock(&lock_path).await?;
+    let _lock_guard = DownloadLockGuard(lock_path);
+    let partial = sidecar_path(destination, "part");
+    let _ = tokio::fs::remove_file(&partial).await;
+
+    if ffmpeg_path
+        .metadata()
+        .map(|meta| !meta.is_file())
+        .unwrap_or(true)
+    {
+        return Err(DownloadError::Stream(
+            "The MP4 converter is missing from this build. Reinstall Reelweft and try again."
+                .to_string(),
+        ));
+    }
+
+    let session = crate::proxy::start_relay(url, headers.to_vec(), None, max_height)
+        .await
+        .map_err(DownloadError::Stream)?;
+    let is_hls = crate::util::is_hls_url(url);
+
+    for (attempt, transcode) in [(1usize, false), (2usize, true)] {
+        let _ = tokio::fs::remove_file(&partial).await;
+        let mut cmd = tokio::process::Command::new(ffmpeg_path);
+        cmd.args(["-hide_banner", "-nostdin", "-y", "-loglevel", "error"]);
+        if is_hls {
+            cmd.args(["-allowed_extensions", "ALL"]);
+        }
+        cmd.arg("-i")
+            .arg(&session.url)
+            .args(["-map", "0:v:0?", "-map", "0:a:0?"]);
+        if transcode {
+            cmd.args([
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "23",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "192k",
+            ]);
+        } else {
+            cmd.args(["-c", "copy"]);
+        }
+        cmd.args([
+            "-movflags",
+            "+faststart",
+            "-max_muxing_queue_size",
+            "4096",
+            "-f",
+            "mp4",
+        ])
+        .arg(&partial)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+
+        let mut child = match cmd.spawn() {
+            Ok(child) => child,
+            Err(error) => {
+                let _ = session.stop().await;
+                return Err(DownloadError::Stream(format!(
+                    "Could not start the MP4 converter: {error}"
+                )));
+            }
+        };
+        let stderr = child.stderr.take();
+        let stderr_buf = Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
+        let stderr_task = {
+            let buffer = Arc::clone(&stderr_buf);
+            tokio::spawn(async move {
+                let Some(mut err) = stderr else {
+                    return;
+                };
+                let mut chunk = [0u8; 4096];
+                loop {
+                    match err.read(&mut chunk).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(read) => {
+                            if let Ok(mut guard) = buffer.lock() {
+                                guard.extend_from_slice(&chunk[..read]);
+                                if guard.len() > 16 * 1024 {
+                                    let excess = guard.len() - 16 * 1024;
+                                    guard.drain(..excess);
+                                }
+                            }
+                        }
+                    }
+                }
+            })
+        };
+
+        let started = Instant::now();
+        let mut last_report: Option<Instant> = None;
+        let mut paused = false;
+        let status = loop {
+            if let Some(status) = child.try_wait()? {
+                break Some(status);
+            }
+            if cancel.load(Ordering::Relaxed) {
+                paused = true;
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+                break None;
+            }
+            let bytes = file_len(&partial).await;
+            if last_report.is_none_or(|last| last.elapsed() >= Duration::from_millis(250)) {
+                let elapsed = started.elapsed().as_secs_f64();
+                report(DownloadProgress {
+                    downloaded: bytes,
+                    total: None,
+                    bytes_per_second: if elapsed > 0.0 {
+                        bytes as f64 / elapsed
+                    } else {
+                        0.0
+                    },
+                    attempt,
+                    workers: 1,
+                });
+                last_report = Some(Instant::now());
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        };
+        let _ = stderr_task.await;
+
+        if paused {
+            let _ = tokio::fs::remove_file(&partial).await;
+            let _ = session.stop().await;
+            return Ok(DownloadOutcome::Paused { bytes: 0 });
+        }
+
+        let bytes = file_len(&partial).await;
+        if status.is_some_and(|s| s.success()) && bytes > 0 {
+            if tokio::fs::rename(&partial, destination).await.is_err() {
+                let _ = tokio::fs::remove_file(destination).await;
+                tokio::fs::rename(&partial, destination)
+                    .await
+                    .map_err(DownloadError::File)?;
+            }
+            let _ = session.stop().await;
+            report(DownloadProgress {
+                downloaded: bytes,
+                total: Some(bytes),
+                bytes_per_second: 0.0,
+                attempt,
+                workers: 1,
+            });
+            return Ok(DownloadOutcome::Completed { bytes });
+        }
+
+        let _ = tokio::fs::remove_file(&partial).await;
+        if transcode {
+            let detail = stderr_buf
+                .lock()
+                .ok()
+                .map(|guard| String::from_utf8_lossy(&guard).trim().to_string())
+                .unwrap_or_default();
+            let last_line = detail
+                .lines()
+                .rev()
+                .map(str::trim)
+                .find(|line| !line.is_empty())
+                .unwrap_or("The converter could not save this stream as MP4.");
+            let _ = session.stop().await;
+            return Err(DownloadError::Stream(format!(
+                "Could not save this stream as MP4. {last_line}"
+            )));
+        }
+    }
+
+    let _ = session.stop().await;
+    Err(DownloadError::Stream(
+        "Could not save this stream as MP4.".to_string(),
+    ))
 }
 
 async fn acquire_download_lock(lock_path: &Path) -> Result<(), DownloadError> {
@@ -1678,6 +1879,31 @@ mod tests {
         );
         let saved = tokio::fs::read(&dest).await.unwrap();
         assert_eq!(saved, *payload);
+        let _ = tokio::fs::remove_dir_all(&temp_dir).await;
+    }
+
+    #[tokio::test]
+    async fn test_stream_download_reports_missing_converter() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("reelweft_stream_missing_{}", std::process::id()));
+        tokio::fs::create_dir_all(&temp_dir).await.unwrap();
+        let dest = temp_dir.join("stream.mp4");
+        let converter = temp_dir.join("missing-ffmpeg");
+        let cancel = Arc::new(AtomicBool::new(false));
+        let error = download_stream(
+            "https://cdn.example.com/dash/index.mpd",
+            &[],
+            &dest,
+            &converter,
+            Some(720),
+            cancel,
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(error, DownloadError::Stream(_)));
+        assert!(error.user_message().contains("converter"));
+        assert!(!dest.exists());
         let _ = tokio::fs::remove_dir_all(&temp_dir).await;
     }
 }

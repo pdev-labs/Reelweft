@@ -107,7 +107,7 @@ class UpdateManager(private val context: Context) {
         val connection = apiConnection(url)
         try {
             if (connection.responseCode !in 200..299) {
-                throw UpdateException("Update manifest returned HTTP ${connection.responseCode}")
+                throw UpdateException("GitHub returned HTTP ${connection.responseCode}")
             }
             return JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
         } finally {
@@ -155,7 +155,7 @@ class UpdateManager(private val context: Context) {
             val connection = apiConnection(info.apkUrl)
             try {
                 if (connection.responseCode !in 200..299) {
-                    throw UpdateException("APK download returned HTTP ${connection.responseCode}")
+                    throw UpdateException("Download server returned HTTP ${connection.responseCode}")
                 }
                 val total = connection.contentLengthLong.takeIf { it > 0 } ?: info.sizeBytes
                 val digest = MessageDigest.getInstance("SHA-256")
@@ -175,7 +175,7 @@ class UpdateManager(private val context: Context) {
                 }
                 if (info.sizeBytes > 0 && downloaded != info.sizeBytes) {
                     partial.delete()
-                    throw UpdateException("Downloaded size does not match the update manifest")
+                    throw UpdateException("The downloaded size does not match the update manifest.")
                 }
                 val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
                 if (info.sha256.isNotBlank() && actualHash != info.sha256) {
@@ -202,10 +202,10 @@ class UpdateManager(private val context: Context) {
 
     private fun validateApk(apk: File, info: UpdateInfo) {
         if (info.sizeBytes > 0 && apk.length() != info.sizeBytes) {
-            throw UpdateException("The cached update size does not match the release manifest")
+            throw UpdateException("The update size does not match the release manifest.")
         }
         if (info.sha256.isNotBlank() && sha256(apk) != info.sha256) {
-            throw UpdateException("The cached update checksum does not match the release manifest")
+            throw UpdateException("The update checksum does not match the release manifest.")
         }
         verifyArchive(apk, info.versionCode)
     }
@@ -232,7 +232,7 @@ class UpdateManager(private val context: Context) {
             PackageManager.GET_SIGNATURES
         }
         val archive = pm.getPackageArchiveInfo(apk.absolutePath, flags)
-            ?: throw UpdateException("The downloaded file is not a valid Android package")
+            ?: throw UpdateException("The downloaded file is not a valid APK.")
         if (archive.packageName != app.packageName) {
             throw UpdateException("The update package has the wrong application ID")
         }
@@ -243,7 +243,7 @@ class UpdateManager(private val context: Context) {
         val expected = signerDigests(current)
         val actual = signerDigests(archive)
         if (expected.isEmpty() || actual.isEmpty() || expected != actual) {
-            throw UpdateException("The update is not signed by the installed app's key")
+            throw UpdateException("The update was signed with a different key than the installed app.")
         }
     }
 

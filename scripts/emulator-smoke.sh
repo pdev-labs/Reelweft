@@ -67,7 +67,7 @@ if tap_ui "$OUT/02-search.xml" --class-name EditText --pick first; then
     sleep 3
     dump_ui 03-search-results
     if python3 "$UI" "$OUT/03-search-results.xml" --text "Avatar" --min-center-y 650 >/dev/null 2>&1 \
-      || python3 "$UI" "$OUT/03-search-results.xml" --text "Something got in the way" >/dev/null 2>&1 \
+      || python3 "$UI" "$OUT/03-search-results.xml" --text "Something went wrong" >/dev/null 2>&1 \
       || python3 "$UI" "$OUT/03-search-results.xml" --text "No results" >/dev/null 2>&1; then
       break
     fi

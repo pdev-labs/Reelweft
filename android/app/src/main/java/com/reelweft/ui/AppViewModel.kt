@@ -508,7 +508,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 val releaseIndex = EpisodeNavigator.pickReleaseIndex(releases, active.release)
                 if (releaseIndex < 0) {
-                    error("No playable source was found.")
+                    error("No playable source is available.")
                 }
                 val release = releases[releaseIndex]
                 val source = repository.resolve(release)
@@ -562,7 +562,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 pendingRelay?.let { runCatching { repository.stopRelay(it.sessionId) } }
                 if (generation == playbackGeneration && screen.value is Screen.Player) {
                     playerNavigation.value = PlayerNavigation(
-                        error = "Couldn’t play ${EpisodeNavigator.episodeLabel(target)}: ${friendly(e)}",
+                        error = "Couldn't play ${EpisodeNavigator.episodeLabel(target)}: ${friendly(e)}",
                     )
                 } else {
                     emit(friendly(e))
@@ -710,10 +710,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         source: PlaybackSource,
         caption: SubtitleOption?,
     ) {
-        if (DownloadPaths.isUnsupportedManifest(source.url)) {
-            emit("This source is DASH or HLS. Standalone MP4 export for those sources is coming next — pick a direct MP4 source for now.")
-            return
-        }
         val app = getApplication<Application>()
         val directory = DownloadPaths.libraryDir(app)
         val fileName = DownloadPaths.fileNameFor(release, title)
@@ -722,11 +718,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (existing != null) {
             when {
                 existing.state == DownloadState.COMPLETED && File(destination).isFile -> {
-                    emit("“$title” is already saved offline.")
+                    emit("\"$title\" is already saved offline.")
                     return
                 }
                 existing.state != DownloadState.FAILED -> {
-                    emit("“$title” is already in Downloads.")
+                    emit("\"$title\" is already in Downloads.")
                     return
                 }
                 else -> DownloadStore.remove(existing.id)
@@ -743,13 +739,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             releaseJson = releaseToJson(release).toString(),
             downloadUrl = source.url,
             headers = source.headers,
+            maxHeight = source.maxHeight,
             subtitleUrl = subtitleUrl,
             subtitlePath = subtitleUrl?.let { DownloadPaths.subtitlePathFor(destination, it) },
             state = DownloadState.QUEUED,
         )
         DownloadStore.add(item)
         DownloadService.start(app, item.id)
-        emit("Added “$title” to Downloads")
+        emit("Added \"$title\" to Downloads")
     }
 
     fun pauseDownload(item: DownloadItem) {
@@ -834,7 +831,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         } catch (_: ActivityNotFoundException) {
             emit("No app on this device can open this video. Install VLC or another player.")
         } catch (e: Exception) {
-            emit("Could not open another player: ${friendly(e)}")
+            emit("Could not open a player: ${friendly(e)}")
         }
     }
 
@@ -864,7 +861,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 withContext(Dispatchers.IO) {
                     DownloadExporter.copyToUri(app, File(item.filePath), uri)
                 }
-                emit("Exported “${item.fileName}”")
+                emit("Exported \"${item.fileName}\"")
             } catch (e: Exception) {
                 emit("Export failed: ${friendly(e)}")
             }
@@ -911,14 +908,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     downloadedApk = existing,
                     message = when {
                         info != null -> null
-                        manual -> "You are running the latest development build."
+                        manual -> "You are on the latest development build."
                         else -> null
                     },
                 )
             } catch (e: Exception) {
                 updateUi.value = updateUi.value.copy(
                     checking = false,
-                    message = if (manual) "Update check failed: ${friendly(e)}" else null,
+                    message = if (manual) "Could not check for updates: ${friendly(e)}" else null,
                 )
             }
         }
@@ -955,7 +952,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: Exception) {
                 updateUi.value = updateUi.value.copy(
                     downloading = false,
-                    message = "Update download failed: ${friendly(e)}",
+                    message = "Could not download the update: ${friendly(e)}",
                 )
             }
         }
@@ -965,12 +962,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (updateUi.value.installing) return
         if (!updates.canInstallPackages()) {
             updateUi.value = updateUi.value.copy(
-                message = "Allow “Install unknown apps” for Reelweft, then tap Install again.",
+                message = "Allow \"Install unknown apps\" for Reelweft, then tap Install again.",
             )
             updates.openInstallPermissionSettings()
             return
         }
-        updateUi.value = updateUi.value.copy(installing = true, message = "Opening Android's package installer…")
+        updateUi.value = updateUi.value.copy(installing = true, message = "Opening Android's installer…")
         viewModelScope.launch {
             try {
                 updates.install(apk)
@@ -997,7 +994,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun friendly(error: Throwable): String =
-        error.message?.takeIf { it.isNotBlank() } ?: "Something went wrong. Please try again."
+        error.message?.takeIf { it.isNotBlank() } ?: "Something went wrong. Try again."
 
     override fun onCleared() {
         currentRelaySession?.let { session ->

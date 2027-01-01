@@ -107,29 +107,23 @@ class DownloadService : Service() {
             if (current.refreshSource && current.releaseJson.isNotBlank()) {
                 val release = parseRelease(JSONObject(current.releaseJson))
                 val source = repository.resolveDownload(release)
-                if (DownloadPaths.isUnsupportedManifest(source.url)) {
-                    throw IllegalStateException(
-                        "This source is a DASH or HLS stream. Standalone MP4 export for those sources is coming next; pick a direct MP4 source for now.",
-                    )
-                }
                 current = DownloadStore.update(current.id) {
                     it.copy(
                         downloadUrl = source.url,
                         headers = source.headers,
+                        maxHeight = source.maxHeight,
                         refreshSource = false,
                     )
                 } ?: return
             }
-            if (DownloadPaths.isUnsupportedManifest(current.downloadUrl)) {
-                throw IllegalStateException(
-                    "This source is a DASH or HLS stream. Standalone MP4 export for those sources is coming next; pick a direct MP4 source for now.",
-                )
-            }
+            val ffmpegPath = File(applicationInfo.nativeLibraryDir, "libffmpeg.so").absolutePath
             val status = repository.startDownload(
                 jobId = current.id,
                 url = current.downloadUrl,
                 headers = current.headers,
                 destination = current.filePath,
+                maxHeight = current.maxHeight,
+                ffmpegPath = ffmpegPath,
             )
             DownloadStore.update(current.id) { item ->
                 item.copy(
@@ -145,7 +139,7 @@ class DownloadService : Service() {
                 item.copy(
                     state = DownloadState.FAILED,
                     bytesPerSecond = 0.0,
-                    error = error.message?.takeIf { it.isNotBlank() } ?: "Could not start this download.",
+                    error = error.message?.takeIf { it.isNotBlank() } ?: "Could not start the download.",
                 )
             }
         }
@@ -192,7 +186,7 @@ class DownloadService : Service() {
                             downloaded = status.downloaded,
                             total = status.total ?: current.total,
                             bytesPerSecond = 0.0,
-                            error = status.error ?: "The download could not be completed.",
+                            error = status.error ?: "The download failed.",
                         )
                     }
                     startForegroundWith(currentProgressNotification())
@@ -311,9 +305,14 @@ class DownloadService : Service() {
         }
         val text = when (active.state) {
             DownloadState.DOWNLOADING -> {
-                val bytes = "${formatBytes(active.downloaded)} of ${active.total?.let(::formatBytes) ?: "unknown size"}"
+                val downloaded = formatBytes(active.downloaded).ifBlank { "0 MB" }
+                val bytes = if (active.total != null) {
+                    "$downloaded of ${formatBytes(active.total)} · $percent%"
+                } else {
+                    "$downloaded downloaded"
+                }
                 val speed = if (active.bytesPerSecond > 1.0) " · ${formatBytes(active.bytesPerSecond.toLong())}/s" else ""
-                "$bytes · $percent%$speed"
+                "$bytes$speed"
             }
             DownloadState.PAUSING -> "Pausing…"
             DownloadState.QUEUED -> "Waiting to start"

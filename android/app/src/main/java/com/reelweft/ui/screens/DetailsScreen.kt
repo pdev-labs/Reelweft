@@ -147,14 +147,14 @@ fun DetailsScreen(viewModel: AppViewModel) {
                                                 modifier = Modifier.size(20.dp),
                                             )
                                             Spacer(Modifier.width(10.dp))
-                                            Text("Preparing playback…", style = MaterialTheme.typography.titleMedium)
+                                            Text("Preparing stream…", style = MaterialTheme.typography.titleMedium)
                                         }
                                     } else {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(24.dp))
                                             Spacer(Modifier.width(8.dp))
                                             Text(
-                                                if (release != null) "Play · ${release.displayQuality}" else "Select a source",
+                                                if (release != null) "Play · ${release.displayQuality}" else "Choose a source",
                                                 style = MaterialTheme.typography.titleMedium,
                                             )
                                         }
@@ -346,7 +346,7 @@ private fun LazyListScope.detailsSourceItems(
         Column {
             Text("Sources", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(4.dp))
-            Text("Choose a quality to stream now, save offline or open it in another player.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            Text("Pick a source to play, download, or open in another app.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         }
     }
     when {
@@ -360,7 +360,7 @@ private fun LazyListScope.detailsSourceItems(
         }
         state.releases.isEmpty() -> item(key = "sources-empty", contentType = "state") {
             Text(
-                "No sources found for this selection yet.",
+                "No sources found for this selection.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(vertical = 12.dp),
@@ -528,7 +528,7 @@ private fun PendingPlaybackSheet(pending: PendingPlayback, viewModel: AppViewMod
                     }
                     if (pending.captions.isEmpty()) {
                         Text(
-                            "No external subtitle tracks were found for this source.",
+                            "No subtitles were found for this source.",
                             color = colors.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 8.dp, start = 4.dp),

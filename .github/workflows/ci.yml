@@ -100,9 +100,54 @@ jobs:
           path: android/app/src/main/jniLibs
           if-no-files-found: error
 
+  ffmpeg:
+    name: Build FFmpeg for Android
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Android NDK
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27c
+
+      - name: Cache FFmpeg sources
+        uses: actions/cache@v4
+        with:
+          path: .ffmpeg-cache
+          key: ffmpeg-sources-7.1-libxml2-2.13.5-x264-stable
+
+      - name: Cache FFmpeg binaries
+        uses: actions/cache@v4
+        with:
+          path: ffmpeg-out
+          key: ffmpeg-binaries-r27c-${{ hashFiles('scripts/build-ffmpeg-android.sh') }}
+
+      - name: Build minimal FFmpeg
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          missing=0
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            [[ -f "ffmpeg-out/$abi/libffmpeg.so" ]] || missing=1
+          done
+          if [[ "$missing" == "0" ]]; then
+            echo "Using cached FFmpeg binaries"
+          else
+            bash scripts/build-ffmpeg-android.sh ffmpeg-out
+          fi
+
+      - name: Upload FFmpeg binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-binaries
+          path: ffmpeg-out
+          if-no-files-found: error
+
   android:
     name: Android build and tests
-    needs: rust
+    needs: [rust, ffmpeg]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -131,6 +176,12 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: native-libs
+          path: android/app/src/main/jniLibs
+
+      - name: Download FFmpeg binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: ffmpeg-binaries
           path: android/app/src/main/jniLibs
 
       - name: Write build information
@@ -191,6 +242,12 @@ jobs:
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose --print-certs "$APK"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            unzip -l "$APK" | grep -q "lib/$abi/libffmpeg.so" || {
+              echo "Missing libffmpeg.so for $abi" >&2
+              exit 1
+            }
+          done
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4

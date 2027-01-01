@@ -69,7 +69,7 @@ fun ErrorState(message: String, onRetry: (() -> Unit)? = null, modifier: Modifie
                 .background(MaterialTheme.colorScheme.errorContainer)
                 .padding(horizontal = 18.dp, vertical = 8.dp),
         ) {
-            Text("Something got in the way", color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.titleMedium)
+            Text("Something went wrong", color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.titleMedium)
         }
         Spacer(Modifier.height(12.dp))
         Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)

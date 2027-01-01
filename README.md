@@ -2,43 +2,48 @@
 
 **Every story, woven in.**
 
-Reelweft is a native Android app for browsing, streaming and downloading media from multiple providers, with an embedded player, VLC handoff, an offline MP4 library and a Material You interface. The UI is Kotlin and Jetpack Compose; provider logic, caching, downloads and the loopback relay are Rust.
+Reelweft is a native Android app for browsing, streaming and downloading media from multiple providers. It has an embedded Media3 player, VLC and external-player handoff, an offline MP4 library and a Material You interface. The UI is Kotlin and Jetpack Compose. Provider logic, caching, downloads and the local relay are Rust.
 
 Reelweft is the GPLv3 Android successor to [MovieBox-Tui](https://github.com/mesamirh/MovieBox-Tui).
 
 ## Project status
 
-Under active development. The current milestone is a CI-signed development build with provider browsing, search, details, embedded Media3 playback, external-player handoff, GitHub-based updates, a Material You interface in Reelweft blue, and direct-MP4 offline downloads. DASH/HLS standalone MP4 export is the next milestone.
+Reelweft is under active development. Development builds are built, signed and tested in GitHub Actions, then published as `dev-<run>` prereleases.
 
-- **App ID:** `com.reelweft`
-- **Material You UI:** Compose Material 3 with tonal blue surfaces, large rounded shapes, system/light/dark appearance and optional Android 12+ wallpaper colours in Settings. The launcher icon, TV banner and player controls follow the same blue palette, with a monochrome themed-icon layer on Android 13+.
-- **Phone and tablet UI:** Compose Material 3 with a floating curved bottom dock overlaid on top of content on phones (its top edge rises and glides around the selected tab), a navigation rail from 600 dp, adaptive poster/download grids, two-pane details on expanded screens, centred Settings content, edge-to-edge transparent system bars, safe-drawing insets and short lightweight transitions. Tab changes use a soft depth fade-through; opening details uses a gentle shared-axis push.
-- **Android TV:** same APK, leanback launcher entry, blue TV banner, remote-friendly focus rings, scaling and D-pad navigation.
-- **Playback:** Media3/ExoPlayer with side-loaded subtitles and custom Material You controls (seek bar, ±10 seconds, previous/next episode, play/pause, speed, rotate, lock and zoom reset). When a series episode finishes, the next episode starts automatically, including moving into the next season after a season finale. Signed URLs and DASH rewrites go through an in-process loopback relay; no child process is spawned.
-- **Player gestures:** optional VLC-style touch controls — double-tap left/right to seek 10 seconds, double-tap centre to pause, horizontal drag to scrub with a time preview, vertical drag on the left for brightness and on the right for volume, long-press for temporary 2× speed, and pinch/pan to zoom up to 3× with a reset button. Gestures can be turned off in Settings; button and remote controls remain available.
-- **Search suggestions and history:** debounced MovieBox suggestions while typing, plus an on-device recent-search list (up to 20 entries) with per-row delete, **Clear all** confirmation, and a **Search history** card in Settings.
-- **VLC and external players:** the playback sheet's **Another app** action starts a foreground relay service and hands a local stream URL to Android's app chooser.
-- **Offline downloads:** the **Downloads** tab manages a persistent queue with resume metadata, pause/resume/cancel/retry, a foreground progress notification, and an offline library. Files stay in Reelweft's app-managed library for reliable offline playback and VLC handoff; **Export** copies a finished MP4 into public `Movies/Reelweft` (MediaStore on Android 10+, system file picker on Android 8–9). Direct MP4 sources are supported now; DASH/HLS remuxing to a single MP4 is planned next.
-- **Updates:** development builds are published as GitHub prereleases. The app checks for them in Settings, verifies any cached package against the offered release, downloads the APK, checks its checksum, version code, application ID and signing certificate, and stages it through Android's PackageInstaller session flow.
-- **Privacy:** no telemetry. The GitHub update check is the only automatic external request made by the app itself.
+- The interface uses Compose Material 3 in Reelweft blue, with system, light and dark modes plus optional Android 12+ wallpaper colours. The launcher icon, TV banner and player controls use the same palette, and Android 13+ gets a monochrome themed-icon layer.
+- Phones use a floating curved bottom dock over the content. Tablets get a navigation rail from 600 dp, adaptive poster and download grids, and a two-pane details layout. System bars are transparent and content clears the dock and system insets.
+- Android TV uses the same APK, with a leanback launcher entry, TV banner, focus rings and D-pad navigation.
+- Playback uses Media3/ExoPlayer with side-loaded subtitles and custom controls for the seek bar, ±10 seconds, previous and next episode, play/pause, speed, rotation, locking and zoom reset. When an episode ends, Reelweft starts the next one, including the first episode of the next season. An in-process loopback relay handles signed URLs and rewrites DASH manifests and HLS playlists.
+- Player gestures are optional VLC-style touch controls: double-tap left or right to seek 10 seconds, double-tap the centre to pause, drag horizontally to scrub, drag on the left for brightness or on the right for volume, hold for temporary 2× speed, and pinch or pan to zoom up to 3×. Gestures can be turned off in Settings.
+- Search has debounced MovieBox suggestions and an on-device history of up to 20 recent searches, with per-row delete and a clear-all confirmation.
+- The external-player action starts a foreground relay service and opens Android's app chooser with a local stream URL.
+- Offline downloads save every selected source as a standalone MP4 in Reelweft's app library. Direct MP4 files use the Rust downloader and keep resume metadata. DASH and HLS sources are read through the loopback relay by a bundled FFmpeg executable: stream copy is tried first, with H.264/AAC transcode as the fallback. The persistent queue supports pause, resume, cancel and retry, runs with a foreground progress notification, and saves subtitle sidecars. A paused DASH or HLS conversion starts again when resumed. Export copies a finished file into public `Movies/Reelweft` with MediaStore on Android 10+ or the system file picker on Android 8 and 9. VLC opens an offline file through a FileProvider `content://` URI with temporary read permission.
+- Updates check the newest development release on GitHub Releases without HTTP caching. Reelweft verifies the APK size, SHA-256, version code, package ID and signing certificate, then stages it with a PackageInstaller session. Settings has a persistent Recheck for updates button, and Android asks for confirmation before installing.
+- Reelweft sends no telemetry. The GitHub update check is the only automatic request the app makes.
 
 ## Repository layout
 
 ```text
-rust/core/     Shared headless engine (providers, cache, relay, downloads, ...)
+rust/core/     Shared headless engine (providers, cache, relay, downloads)
 rust/ffi/      Small JSON-over-JNI bridge used by Android (libreelweft_ffi.so)
-android/       Kotlin + Compose Android app
+android/       Kotlin and Compose Android app
+scripts/       FFmpeg Android build script, emulator smoke flow and UI helper
 licenses/      Upstream MIT and Apache-2.0 license texts
 .github/       CI, signing, publishing and emulator workflows
 ```
 
 ## Building
 
-**All compilation, tests and packaging run in GitHub Actions.** Contributors do not need a local Rust or Android toolchain, and release artifacts are built reproducibly in CI.
+All compilation, tests and packaging run in GitHub Actions. Contributors do not need a local Rust or Android toolchain, and release artifacts are built in CI.
 
-- Pull requests: Rust tests, Android unit tests, debug APK artifact.
-- Pushes to `main`: a signed development APK is built, exercised on an Android emulator, and published as a `dev-<run>` prerelease with `update-dev.json`.
-- Signing keys live only in encrypted GitHub Actions secrets and are never exposed to pull requests.
+The workflow has four jobs:
+
+- `rust` runs the Rust tests and Clippy, then cross-compiles `libreelweft_ffi.so` for arm64-v8a, armeabi-v7a and x86_64.
+- `ffmpeg` builds minimal FFmpeg 7.1 binaries for the same three ABIs from source with NDK r27c. It builds static x264 and libxml2 first and writes each FFmpeg binary as `libffmpeg.so`. The job caches sources and finished binaries.
+- `android` runs unit tests, builds the debug APK and signed release APK, verifies signatures with `apksigner`, and checks that each ABI contains both native libraries. Pushes to `main` publish the signed APK and `update-dev.json`.
+- `emulator` installs the signed development APK on an Android 15 emulator and runs `scripts/emulator-smoke.sh`.
+
+Pull requests stop after the Android build. Signing keys live only in encrypted GitHub Actions secrets and are never exposed to pull requests.
 
 Workflow definition: [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
@@ -49,7 +54,7 @@ Download the latest APK from [GitHub Releases](https://github.com/pdev-labs/Reel
 Each successful `main` build gets a monotonically increasing `versionCode` derived from UTC time in minutes. The app:
 
 1. Compares its `versionCode` with the newest development build.
-2. Downloads the APK and verifies package name, size, SHA-256, and signing certificate against the manifest and the installed app.
+2. Downloads the APK and verifies package name, size, SHA-256 and signing certificate against the manifest and the installed app.
 3. Opens Android's package installer for confirmation.
 
 Android does not allow normal apps to install updates silently. Development and eventual stable builds share the same signing key and application ID, so each installs over the previous Reelweft build.
@@ -58,7 +63,9 @@ Android does not allow normal apps to install updates silently. Development and 
 
 Reelweft is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 3.
 
-The engine in `rust/core` and portions of the Android port derive from MovieBox-Tui, dual-licensed MIT OR Apache-2.0. Those license texts are retained in [`licenses/`](licenses/). Third-party dependencies remain under their respective licenses.
+The engine in `rust/core` and portions of the Android port derive from MovieBox-Tui, dual-licensed MIT OR Apache-2.0. Those license texts are retained in [`licenses/`](licenses/), and [`NOTICE.md`](NOTICE.md) lists the main third-party components.
+
+Release APKs bundle an executable built from FFmpeg 7.1 under GPL-3.0-or-later, configured with `--enable-gpl --enable-version3`, together with x264 under GPL-2.0-or-later and libxml2 2.13.5 under MIT. The source URLs and build options are recorded in [`scripts/build-ffmpeg-android.sh`](scripts/build-ffmpeg-android.sh). FFmpeg, x264 and libxml2 source is available from the upstream projects listed there and in [`NOTICE.md`](NOTICE.md).
 
 ## Disclaimer
 

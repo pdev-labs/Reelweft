@@ -29,6 +29,8 @@ interface ReelweftRepository {
         url: String,
         headers: List<Pair<String, String>>,
         destination: String,
+        maxHeight: Int?,
+        ffmpegPath: String,
     ): DownloadJobStatus
     suspend fun downloadStatuses(): List<DownloadJobStatus>
     suspend fun pauseDownload(jobId: String): DownloadJobStatus
@@ -140,12 +142,16 @@ class NativeReelweftRepository(context: Context) : ReelweftRepository {
         url: String,
         headers: List<Pair<String, String>>,
         destination: String,
+        maxHeight: Int?,
+        ffmpegPath: String,
     ): DownloadJobStatus {
         val args = JSONObject()
             .put("jobId", jobId)
             .put("url", url)
             .put("headers", headersToJson(headers))
             .put("destination", destination)
+            .put("maxHeight", maxHeight ?: JSONObject.NULL)
+            .put("ffmpegPath", ffmpegPath)
         return parseDownloadJobStatus(call("downloadStart", args))
     }
 
