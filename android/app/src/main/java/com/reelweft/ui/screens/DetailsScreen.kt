@@ -528,7 +528,11 @@ private fun PendingPlaybackSheet(pending: PendingPlayback, viewModel: AppViewMod
                     }
                     if (pending.captions.isEmpty()) {
                         Text(
-                            "No subtitles were found for this source.",
+                            if (pending.release.provider == "netmirror") {
+                                "Subtitle tracks are built into this stream when available."
+                            } else {
+                                "No subtitles were found for this source."
+                            },
                             color = colors.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 8.dp, start = 4.dp),

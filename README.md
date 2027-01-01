@@ -8,14 +8,14 @@ Reelweft is the GPLv3 Android successor to [MovieBox-Tui](https://github.com/mes
 
 ## Project status
 
-Reelweft uses two branches and matching update channels. `dev` is the default branch; every push builds, signs and tests a `dev-<run>` prerelease. `stable` publishes versioned releases from `android/version.properties`.
+Reelweft uses two branches and matching update channels. `stable` is the default branch and publishes versioned releases from `android/version.properties`. Every push to `dev` builds, signs and tests a `dev-<run>` prerelease.
 
 - The interface uses Compose Material 3 in Reelweft blue, with system, light and dark modes plus optional Android 12+ wallpaper colours. The launcher icon, TV banner and player controls use the same palette, and Android 13+ gets a monochrome themed-icon layer.
 - Phones use a floating curved bottom dock over the content. Tablets get a navigation rail from 600 dp, adaptive poster and download grids, and a two-pane details layout. System bars are transparent and content clears the dock and system insets.
 - Android TV uses the same APK, with a leanback launcher entry, TV banner, focus rings and D-pad navigation.
 - Playback uses Media3/ExoPlayer with side-loaded subtitles and custom controls for the seek bar, ±10 seconds, previous and next episode, play/pause, speed, rotation, locking and zoom reset. When an episode ends, Reelweft starts the next one, including the first episode of the next season. An in-process loopback relay handles signed URLs and rewrites DASH manifests and HLS playlists.
 - Player gestures are optional VLC-style touch controls: double-tap left or right to seek 10 seconds, double-tap the centre to pause, drag horizontally to scrub, drag on the left for brightness or on the right for volume, hold for temporary 2× speed, and pinch or pan to zoom up to 3×. Gestures can be turned off in Settings.
-- Search has debounced MovieBox suggestions and an on-device history of up to 20 recent searches, with per-row delete and a clear-all confirmation.
+- Search covers MovieBox, NetMirror, 4KHDHub, Dramachi, CircleFTP and DhakaFlix, with debounced MovieBox suggestions and an on-device history of up to 20 recent searches, per-row delete and a clear-all confirmation. NetMirror searches its Netflix, Prime Video and Hotstar catalogs together and resolves playback through the NewTV API; its HLS streams run through the same relay, player and FFmpeg download path as other sources.
 - The external-player action starts a foreground relay service and opens Android's app chooser with a local stream URL.
 - Offline downloads save every selected source as a standalone MP4 in Reelweft's app library. Direct MP4 files use the Rust downloader and keep resume metadata. DASH and HLS sources are read through the loopback relay by a bundled FFmpeg executable: stream copy is tried first, with H.264/AAC transcode as the fallback. The persistent queue supports pause, resume, cancel and retry, runs with a foreground progress notification, and saves subtitle sidecars. A paused DASH or HLS conversion starts again when resumed. Export copies a finished file into public `Movies/Reelweft` with MediaStore on Android 10+ or the system file picker on Android 8 and 9. VLC opens an offline file through a FileProvider `content://` URI with temporary read permission.
 - Updates check the newest release for the channel selected in Settings (Stable or Dev) on GitHub Releases without HTTP caching. Reelweft verifies the APK size, SHA-256, version code, package ID and signing certificate, then stages it with a PackageInstaller session. Settings has a persistent Recheck for updates button, and Android asks for confirmation before installing.
@@ -51,10 +51,10 @@ Workflow definition: [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
 Download the latest APK from [GitHub Releases](https://github.com/pdev-labs/Reelweft/releases).
 
-- `dev` is the default branch. Every successful push publishes a `dev-<run>` prerelease containing `reelweft-dev.apk` and `update-dev.json`, with a version like `1.0.0-dev.42`.
-- `stable` holds stable releases. Bump `versionName` in `android/version.properties`, move the change to `stable`, and CI creates a `v<versionName>` release containing `reelweft.apk` and `update.json`. If that tag already exists, CI still builds and tests the branch but skips publishing.
+- `stable` is the default branch and holds stable releases. Bump `versionName` in `android/version.properties`, move the change to `stable`, and CI creates a `v<versionName>` release containing `reelweft.apk` and `update.json`. If that tag already exists, CI still builds and tests the branch but skips publishing.
+- `dev` is the development branch. Every successful push publishes a `dev-<run>` prerelease containing `reelweft-dev.apk` and `update-dev.json`, with a version like `1.0.0-dev.42`.
 
-The base version lives in [`android/version.properties`](android/version.properties) and is currently `1.0.0`. Bump it before pushing to `stable` to publish the next stable release.
+The base version lives in [`android/version.properties`](android/version.properties) and is currently `1.1.0`. Bump it before pushing to `stable` to publish the next stable release.
 
 Settings has a Stable/Dev channel switch. A stable build starts on Stable and a dev build starts on Dev; your choice is saved on the device. The app:
 

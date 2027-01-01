@@ -471,6 +471,10 @@ async fn resolve_source(release: Release, download: bool) -> Result<PlaybackSour
             .resolve_fourk_release(&release, intent)
             .await
             .map_err(|e| provider_error(e, release.provider)),
+        ProviderKind::NetMirror => service()
+            .resolve_netmirror_release(&release)
+            .await
+            .map_err(|e| provider_error(e, release.provider)),
         _ => Ok(PlaybackSource {
             provider: release.provider,
             url: mirror.resolver_url,

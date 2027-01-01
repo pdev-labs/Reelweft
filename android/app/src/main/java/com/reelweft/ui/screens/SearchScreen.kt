@@ -76,6 +76,7 @@ import com.reelweft.ui.rememberInteractionScale
 
 private val providers = listOf(
     "moviebox" to "MovieBox",
+    "netmirror" to "NetMirror",
     "fourkhdhub" to "4KHDHub",
     "dramachi" to "Dramachi",
     "bdix_circleftp" to "CircleFTP",

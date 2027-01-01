@@ -9,12 +9,14 @@ use crate::providers::bdix::dhakaflix::client::DhakaFlixClient;
 use crate::providers::fourkhdhub::FourKHdHubClient;
 use crate::providers::models::{CatalogItem, MediaDetails, ProviderError, ProviderKind};
 use crate::providers::moviebox::client::MovieBoxClient;
+use crate::providers::netmirror::NetMirrorClient;
 
 #[derive(Clone)]
 pub struct MovieBoxService {
     providers: HashMap<ProviderKind, Arc<dyn DynProvider>>,
     moviebox_client: MovieBoxClient,
     fourk_client: Option<FourKHdHubClient>,
+    netmirror_client: NetMirrorClient,
     addon_client: crate::providers::addons::AddonClient,
     http_client: reqwest::Client,
 }
@@ -43,11 +45,15 @@ impl MovieBoxService {
         let dhakaflix_client = DhakaFlixClient::new();
         let addon_client = crate::providers::addons::AddonClient::new();
         let dramachi_client = crate::providers::dramachi::DramachiClient::new();
+        let netmirror_client = NetMirrorClient::new();
 
         let mut providers: HashMap<ProviderKind, Arc<dyn DynProvider>> = HashMap::new();
 
         let mb_arc = Arc::new(moviebox_client.clone());
         providers.insert(ProviderKind::MovieBox, mb_arc);
+
+        let netmirror_arc = Arc::new(netmirror_client.clone());
+        providers.insert(ProviderKind::NetMirror, netmirror_arc);
 
         if let Some(ref fourk) = fourk_client {
             let fourk_arc = Arc::new(fourk.clone());
@@ -69,6 +75,7 @@ impl MovieBoxService {
             providers,
             moviebox_client,
             fourk_client,
+            netmirror_client,
             addon_client,
             http_client,
         }
@@ -141,6 +148,16 @@ impl MovieBoxService {
         })?;
         fourk
             .resolve_release(release, intent)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn resolve_netmirror_release(
+        &self,
+        release: &crate::providers::models::Release,
+    ) -> Result<crate::providers::models::PlaybackSource, ProviderError> {
+        self.netmirror_client
+            .resolve_release(release)
             .await
             .map_err(Into::into)
     }

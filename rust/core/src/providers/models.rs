@@ -16,11 +16,14 @@ pub enum ProviderKind {
     Addons,
     #[serde(rename = "dramachi")]
     Dramachi,
+    #[serde(rename = "netmirror", alias = "net_mirror")]
+    NetMirror,
 }
 
 impl ProviderKind {
-    pub const ENABLED: [Self; 5] = [
+    pub const ENABLED: [Self; 6] = [
         Self::MovieBox,
+        Self::NetMirror,
         Self::FourKHdHub,
         Self::Dramachi,
         Self::BdixCircleFtp,
@@ -35,6 +38,7 @@ impl ProviderKind {
             Self::BdixDhakaFlix => "bdix_dhakaflix",
             Self::Addons => "addons",
             Self::Dramachi => "dramachi",
+            Self::NetMirror => "netmirror",
         }
     }
 
@@ -46,6 +50,7 @@ impl ProviderKind {
             Self::BdixDhakaFlix => "DhakaFlix (BDIX)",
             Self::Addons => "Addons",
             Self::Dramachi => "Dramachi",
+            Self::NetMirror => "NetMirror",
         }
     }
 
@@ -57,6 +62,7 @@ impl ProviderKind {
             "bdix_dhakaflix" | "dhakaflix (bdix)" => Some(Self::BdixDhakaFlix),
             "addons" | "addon" => Some(Self::Addons),
             "dramachi" => Some(Self::Dramachi),
+            "netmirror" | "net_mirror" | "netmirrornewtv" => Some(Self::NetMirror),
             _ => None,
         }
     }
@@ -279,6 +285,7 @@ impl Release {
                 ProviderKind::BdixDhakaFlix => "DhakaFlix",
                 ProviderKind::Addons => "Addon",
                 ProviderKind::Dramachi => "Dramachi",
+                ProviderKind::NetMirror => "NetMirror",
                 ProviderKind::MovieBox => "Direct",
             })
     }
