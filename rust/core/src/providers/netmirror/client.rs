@@ -11,16 +11,11 @@ use std::time::{Duration, Instant};
 
 const DEFAULT_API_ROOT: &str = "https://tv.imgcdn.kim";
 const BOOTSTRAP_URL: &str = "https://mobiledetect.app/checknewtv.php";
-const API_USER_AGENT: &str =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:136.0) Gecko/20100101 Firefox/136.0 /OS.GatuNewTV v1.0";
+const API_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:136.0) Gecko/20100101 Firefox/136.0 /OS.GatuNewTV v1.0";
 const API_REQUESTED_WITH: &str = "NetmirrorNewTV v1.0";
 const DEFAULT_REFERER: &str = "https://net90.cc";
 const OTP_CODE: &str = "111111";
-const CATALOGS: [(&str, &str); 3] = [
-    ("nf", "Netflix"),
-    ("pv", "Prime Video"),
-    ("hs", "Hotstar"),
-];
+const CATALOGS: [(&str, &str); 3] = [("nf", "Netflix"), ("pv", "Prime Video"), ("hs", "Hotstar")];
 const BASE_TTL: Duration = Duration::from_secs(60 * 60);
 const TOKEN_TTL: Duration = Duration::from_secs(10 * 60);
 const META_TTL: Duration = Duration::from_secs(60);
@@ -82,9 +77,7 @@ impl NetMirrorClient {
     }
 
     pub fn with_base_url(base_url: impl Into<String>) -> Self {
-        Self::from_parts(Some(
-            base_url.into().trim_end_matches('/').to_string(),
-        ))
+        Self::from_parts(Some(base_url.into().trim_end_matches('/').to_string()))
     }
 
     fn from_parts(fixed_api_root: Option<String>) -> Self {
@@ -493,10 +486,7 @@ impl NetMirrorClient {
                     list
                 }
                 Err(error) => {
-                    log::warn!(
-                        "NetMirror season {} fetch failed: {error}",
-                        season_ref.id
-                    );
+                    log::warn!("NetMirror season {} fetch failed: {error}", season_ref.id);
                     if first_error.is_none() {
                         first_error = Some(error);
                     }
@@ -512,7 +502,8 @@ impl NetMirrorClient {
             });
         }
         seasons.sort_by_key(|season| season.number);
-        if !any_success && seasons.iter().all(|season| season.episodes.is_empty())
+        if !any_success
+            && seasons.iter().all(|season| season.episodes.is_empty())
             && let Some(error) = first_error
         {
             return Err(error);
@@ -627,10 +618,7 @@ impl NetMirrorClient {
                 return Ok(Vec::new());
             }
             let raw_episodes = if let Some(season_ref) = season_ref {
-                match self
-                    .fetch_season_episodes(ott, season_ref.id.trim())
-                    .await
-                {
+                match self.fetch_season_episodes(ott, season_ref.id.trim()).await {
                     Ok(list) if !list.is_empty() || !season_ref.selected => list,
                     Ok(_) => episodes_from_post(&post),
                     Err(error) if season_ref.selected => {
@@ -728,11 +716,11 @@ impl NetMirrorClient {
         &self,
         release: &Release,
     ) -> Result<PlaybackSource, NetMirrorError> {
-        let stream_key = release.resource_id.as_deref().ok_or_else(|| {
-            NetMirrorError::Parsing("missing NetMirror stream id".to_string())
-        })?;
-        let (ott, episode_id) =
-            parse_media_id(stream_key).ok_or(NetMirrorError::NotFound)?;
+        let stream_key = release
+            .resource_id
+            .as_deref()
+            .ok_or_else(|| NetMirrorError::Parsing("missing NetMirror stream id".to_string()))?;
+        let (ott, episode_id) = parse_media_id(stream_key).ok_or(NetMirrorError::NotFound)?;
         let player = self.player_stream(ott, episode_id).await?;
         let video_link = player
             .video_link

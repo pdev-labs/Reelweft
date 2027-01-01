@@ -60,15 +60,7 @@ fn post_deserializes_series_metadata_and_pagination() {
     assert_eq!(post.title.as_deref(), Some("Dark"));
     assert_eq!(post.media_type.as_deref(), Some("t"));
     assert_eq!(post.season.as_ref().unwrap().len(), 1);
-    assert_eq!(
-        post.episodes
-            .as_ref()
-            .unwrap()
-            .iter()
-            .flatten()
-            .count(),
-        1
-    );
+    assert_eq!(post.episodes.as_ref().unwrap().iter().flatten().count(), 1);
     assert_eq!(post.next_page_show, Some(1));
     assert_eq!(post.next_page, Some(2));
     let entries = post.moredetails.unwrap();
@@ -105,13 +97,7 @@ fn episodes_and_player_responses_deserialize() {
     }"#;
     let player: NetMirrorPlayerResponse = serde_json::from_str(player_raw).unwrap();
     assert_eq!(player.status.as_deref(), Some("ok"));
-    assert!(
-        player
-            .video_link
-            .as_deref()
-            .unwrap()
-            .contains("?in=")
-    );
+    assert!(player.video_link.as_deref().unwrap().contains("?in="));
     assert_eq!(player.referer.as_deref(), Some("https://net90.cc"));
 
     let otp_raw = r#"{
@@ -119,7 +105,10 @@ fn episodes_and_player_responses_deserialize() {
         "usertoken": "abc123::def456::1798818158::ni"
     }"#;
     let otp: NetMirrorOtpResponse = serde_json::from_str(otp_raw).unwrap();
-    assert_eq!(otp.usertoken.as_deref(), Some("abc123::def456::1798818158::ni"));
+    assert_eq!(
+        otp.usertoken.as_deref(),
+        Some("abc123::def456::1798818158::ni")
+    );
 }
 
 #[test]
