@@ -69,6 +69,7 @@ import com.reelweft.ui.components.ProviderPickerDialog
 import com.reelweft.ui.components.WavyProgressIndicator
 import com.reelweft.ui.components.formatBytes
 import com.reelweft.ui.theme.AppearanceSettings
+import com.reelweft.ui.theme.MiniPlayerStyle
 import com.reelweft.ui.theme.ThemeMode
 import com.reelweft.update.UpdateChannel
 
@@ -472,6 +473,7 @@ private fun SearchHistoryCard(historyCount: Int, onClear: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PlaybackCard(appearance: AppearanceSettings, viewModel: AppViewModel) {
     val colors = MaterialTheme.colorScheme
@@ -515,6 +517,25 @@ private fun PlaybackCard(appearance: AppearanceSettings, viewModel: AppViewModel
                     onCheckedChange = viewModel::setPlayerGestures,
                 )
             }
+            Spacer(Modifier.height(18.dp))
+            Text("Mini-player style", color = colors.onSurface, style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                MiniPlayerStyle.entries.forEachIndexed { index, style ->
+                    SegmentedButton(
+                        selected = appearance.miniPlayerStyle == style,
+                        onClick = { viewModel.setMiniPlayerStyle(style) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = MiniPlayerStyle.entries.size),
+                        icon = {},
+                    ) { Text(style.label, maxLines = 1) }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Video only shows a small floating video like YouTube. Video with title keeps the title, episode and source next to the video.",
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }

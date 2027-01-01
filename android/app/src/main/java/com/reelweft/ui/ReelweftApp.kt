@@ -11,14 +11,19 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -73,7 +78,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.reelweft.ui.screens.DetailsScreen
@@ -95,6 +103,7 @@ import com.reelweft.ui.screens.TitleActionsHost
 import com.reelweft.ui.screens.WatchHistoryScreen
 import com.reelweft.ui.screens.WatchlistScreen
 import com.reelweft.ui.screens.YouScreen
+import com.reelweft.ui.theme.MiniPlayerStyle
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 private val destinations = listOf(
@@ -130,10 +139,15 @@ fun ReelweftApp(
         screen is Screen.Downloads || screen is Screen.You
     val showFloatingDock = !useRail && tabScreen
     val miniPlayerVisible = activeRequest != null && screen !is Screen.Player
+    val miniPlayerVideoOnly = appearance.miniPlayerStyle == MiniPlayerStyle.VIDEO_ONLY
     val navigationBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val dockClearance = if (showFloatingDock) {
         DockTotalHeight + DockBottomMargin + navigationBarInset + 20.dp +
-            if (miniPlayerVisible) 92.dp else 0.dp
+            if (miniPlayerVisible) {
+                if (miniPlayerVideoOnly) 136.dp else 92.dp
+            } else {
+                0.dp
+            }
     } else {
         0.dp
     }
@@ -287,8 +301,28 @@ fun ReelweftApp(
 
                 AnimatedVisibility(
                     visible = miniPlayerVisible && activeRequest != null,
-                    enter = fadeIn(tween(Motion.Medium)) + slideInVertically(tween(Motion.Medium)) { it / 2 },
-                    exit = fadeOut(tween(Motion.Fast)) + slideOutVertically(tween(Motion.Fast)) { it / 2 },
+                    enter = fadeIn(tween(Motion.Medium)) +
+                        scaleIn(
+                            initialScale = 0.78f,
+                            transformOrigin = TransformOrigin(if (miniPlayerVideoOnly) 1f else 0.5f, 1f),
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                stiffness = Spring.StiffnessMediumLow,
+                            ),
+                        ) +
+                        slideInVertically(
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMediumLow,
+                            ),
+                        ) { it / 2 },
+                    exit = fadeOut(tween(Motion.Fast)) +
+                        scaleOut(
+                            targetScale = 0.82f,
+                            transformOrigin = TransformOrigin(if (miniPlayerVideoOnly) 1f else 0.5f, 1f),
+                            animationSpec = tween(Motion.Fast),
+                        ) +
+                        slideOutVertically(tween(Motion.Fast)) { it / 2 },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
@@ -303,19 +337,29 @@ fun ReelweftApp(
                             },
                         ),
                 ) {
-                    activeRequest?.let { request ->
-                        MiniPlayerBar(
-                            title = request.title,
-                            subtitle = listOfNotNull(request.episodeLabel, request.sourceLabel)
-                                .joinToString(" · ")
-                                .ifBlank { "Reelweft" },
-                            playing = playing,
-                            player = viewModel.playback.player,
-                            onTogglePlay = { viewModel.playback.togglePlayPause() },
-                            onExpand = { viewModel.expandPlayer() },
-                            onClose = { viewModel.closePlayer() },
-                            modifier = Modifier.widthIn(max = 620.dp),
-                        )
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = if (miniPlayerVideoOnly) Alignment.BottomEnd else Alignment.BottomCenter,
+                    ) {
+                        activeRequest?.let { request ->
+                            MiniPlayerBar(
+                                title = request.title,
+                                subtitle = listOfNotNull(request.episodeLabel, request.sourceLabel)
+                                    .joinToString(" · ")
+                                    .ifBlank { "Reelweft" },
+                                playing = playing,
+                                player = viewModel.playback.player,
+                                style = appearance.miniPlayerStyle,
+                                onTogglePlay = { viewModel.playback.togglePlayPause() },
+                                onExpand = { viewModel.expandPlayer() },
+                                onClose = { viewModel.closePlayer() },
+                                modifier = if (miniPlayerVideoOnly) {
+                                    Modifier.width(208.dp)
+                                } else {
+                                    Modifier.widthIn(max = 620.dp)
+                                },
+                            )
+                        }
                     }
                 }
 
@@ -386,7 +430,142 @@ private fun MiniPlayerBar(
     title: String,
     subtitle: String,
     playing: Boolean,
-    player: androidx.media3.exoplayer.ExoPlayer,
+    player: ExoPlayer,
+    style: MiniPlayerStyle,
+    onTogglePlay: () -> Unit,
+    onExpand: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (style == MiniPlayerStyle.VIDEO_ONLY) {
+        MiniPlayerVideoOnly(
+            title = title,
+            playing = playing,
+            player = player,
+            onTogglePlay = onTogglePlay,
+            onExpand = onExpand,
+            onClose = onClose,
+            modifier = modifier,
+        )
+    } else {
+        MiniPlayerWithTitle(
+            title = title,
+            subtitle = subtitle,
+            playing = playing,
+            player = player,
+            onTogglePlay = onTogglePlay,
+            onExpand = onExpand,
+            onClose = onClose,
+            modifier = modifier,
+        )
+    }
+}
+
+@Composable
+private fun MiniPlayerVideo(
+    player: ExoPlayer,
+    modifier: Modifier = Modifier,
+) {
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            PlayerView(ctx).apply {
+                useController = false
+                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                setShutterBackgroundColor(android.graphics.Color.BLACK)
+                isClickable = false
+                isFocusable = false
+                setOnClickListener(null)
+            }
+        },
+        update = { view -> view.player = player },
+    )
+}
+
+@Composable
+private fun MiniPlayerVideoOnly(
+    title: String,
+    playing: Boolean,
+    player: ExoPlayer,
+    onTogglePlay: () -> Unit,
+    onExpand: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onExpand,
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        color = Color.Black,
+        contentColor = Color.White,
+        tonalElevation = 6.dp,
+        shadowElevation = 10.dp,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .background(Color.Black),
+        ) {
+            MiniPlayerVideo(
+                player = player,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(onClick = onExpand),
+            )
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.74f),
+                        ),
+                    )
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    onClick = onTogglePlay,
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.55f),
+                    contentColor = Color.White,
+                ) {
+                    Icon(
+                        if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (playing) "Pause" else "Resume",
+                        modifier = Modifier.padding(6.dp).size(18.dp),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                Surface(
+                    onClick = onClose,
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.55f),
+                    contentColor = Color.White,
+                ) {
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = "Stop playback",
+                        modifier = Modifier.padding(6.dp).size(18.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayerWithTitle(
+    title: String,
+    subtitle: String,
+    playing: Boolean,
+    player: ExoPlayer,
     onTogglePlay: () -> Unit,
     onExpand: () -> Unit,
     onClose: () -> Unit,
@@ -414,20 +593,14 @@ private fun MiniPlayerBar(
                     .background(Color.Black),
                 contentAlignment = Alignment.Center,
             ) {
-                AndroidView(
+                MiniPlayerVideo(
+                    player = player,
                     modifier = Modifier.fillMaxSize(),
-                    factory = { ctx ->
-                        PlayerView(ctx).apply {
-                            useController = false
-                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                            setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
-                            setShutterBackgroundColor(android.graphics.Color.BLACK)
-                            isClickable = false
-                            isFocusable = false
-                            setOnClickListener(null)
-                        }
-                    },
-                    update = { view -> view.player = player },
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(onClick = onExpand),
                 )
             }
             Spacer(Modifier.width(12.dp))

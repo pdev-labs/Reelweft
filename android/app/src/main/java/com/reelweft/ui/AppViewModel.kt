@@ -60,6 +60,7 @@ import com.reelweft.update.UpdateChannelStore
 import com.reelweft.update.UpdateInfo
 import com.reelweft.update.UpdateManager
 import com.reelweft.ui.theme.AppearanceSettings
+import com.reelweft.ui.theme.MiniPlayerStyle
 import com.reelweft.ui.theme.AppearanceStore
 import com.reelweft.ui.theme.ThemeMode
 import kotlinx.coroutines.CoroutineScope
@@ -313,6 +314,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setPlayerGestures(enabled: Boolean) {
         appearanceStore.setPlayerGestures(enabled)
         appearance.value = appearance.value.copy(playerGestures = enabled)
+    }
+
+    fun setMiniPlayerStyle(style: MiniPlayerStyle) {
+        appearanceStore.setMiniPlayerStyle(style)
+        appearance.value = appearance.value.copy(miniPlayerStyle = style)
     }
 
     fun setUpdateChannel(channel: UpdateChannel) {

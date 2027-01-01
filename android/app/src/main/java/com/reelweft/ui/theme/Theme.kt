@@ -27,10 +27,16 @@ import androidx.core.view.WindowCompat
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+enum class MiniPlayerStyle(val label: String) {
+    VIDEO_ONLY("Video only"),
+    VIDEO_WITH_TITLE("Video with title"),
+}
+
 data class AppearanceSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val useDynamicColor: Boolean = false,
     val playerGestures: Boolean = true,
+    val miniPlayerStyle: MiniPlayerStyle = MiniPlayerStyle.VIDEO_WITH_TITLE,
 )
 
 /** Small SharedPreferences-backed store for appearance choices. */
@@ -42,6 +48,11 @@ class AppearanceStore(context: Context) {
             .getOrDefault(ThemeMode.SYSTEM),
         useDynamicColor = prefs.getBoolean("dynamic_color", false),
         playerGestures = prefs.getBoolean("player_gestures", true),
+        miniPlayerStyle = runCatching {
+            MiniPlayerStyle.valueOf(
+                prefs.getString("mini_player_style", MiniPlayerStyle.VIDEO_WITH_TITLE.name)!!,
+            )
+        }.getOrDefault(MiniPlayerStyle.VIDEO_WITH_TITLE),
     )
 
     fun setThemeMode(mode: ThemeMode) {
@@ -54,6 +65,10 @@ class AppearanceStore(context: Context) {
 
     fun setPlayerGestures(enabled: Boolean) {
         prefs.edit().putBoolean("player_gestures", enabled).apply()
+    }
+
+    fun setMiniPlayerStyle(style: MiniPlayerStyle) {
+        prefs.edit().putString("mini_player_style", style.name).apply()
     }
 }
 
