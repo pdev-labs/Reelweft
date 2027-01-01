@@ -816,7 +816,7 @@ pub(super) fn parse_media_id(raw: &str) -> Option<(&str, &str)> {
     Some((ott, value))
 }
 
-fn poster_for_template(template: &str, id: &str, ott: &str) -> Option<String> {
+pub(super) fn poster_for_template(template: &str, id: &str, ott: &str) -> Option<String> {
     let trimmed = template.trim();
     if trimmed.is_empty() {
         return None;
