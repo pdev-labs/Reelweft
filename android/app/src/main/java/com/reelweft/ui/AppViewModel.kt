@@ -31,6 +31,7 @@ import com.reelweft.ui.theme.AppearanceStore
 import com.reelweft.ui.theme.ThemeMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -120,6 +121,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val home = MutableStateFlow(LoadState<List<CatalogItem>>(emptyList()))
     val search = MutableStateFlow(LoadState<List<CatalogItem>>(emptyList()))
     val searchQuery = MutableStateFlow("")
+    val searchSuggestions = MutableStateFlow<List<String>>(emptyList())
     val details = MutableStateFlow(DetailsUi())
     val pendingPlayback = MutableStateFlow<PendingPlayback?>(null)
     val updateUi = MutableStateFlow(UpdateUi())
@@ -134,6 +136,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private var currentRelaySession: String? = null
     private var searchJob: kotlinx.coroutines.Job? = null
+    private var suggestJob: kotlinx.coroutines.Job? = null
     private var detailJob: kotlinx.coroutines.Job? = null
 
     init {
@@ -259,12 +262,51 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onSearchQueryChange(value: String) {
         searchQuery.value = value
+        suggestJob?.cancel()
+        val clean = value.trim()
+        if (clean.length < 2) {
+            searchSuggestions.value = emptyList()
+            return
+        }
+        suggestJob = viewModelScope.launch {
+            delay(250)
+            try {
+                val items = repository.suggest(clean)
+                if (searchQuery.value.trim() == clean) {
+                    searchSuggestions.value = items.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(10)
+                }
+            } catch (_: Exception) {
+                if (searchQuery.value.trim() == clean) {
+                    searchSuggestions.value = emptyList()
+                }
+            }
+        }
+    }
+
+    fun selectSuggestion(suggestion: String) {
+        suggestJob?.cancel()
+        searchQuery.value = suggestion
+        searchSuggestions.value = emptyList()
+        submitSearch(suggestion)
+    }
+
+    fun clearSearch() {
+        suggestJob?.cancel()
+        searchJob?.cancel()
+        searchQuery.value = ""
+        searchSuggestions.value = emptyList()
+        search.value = LoadState(emptyList())
     }
 
     fun submitSearch(query: String = searchQuery.value) {
+        suggestJob?.cancel()
+        searchSuggestions.value = emptyList()
         val clean = query.trim()
         searchQuery.value = query
-        if (clean.isEmpty()) return
+        if (clean.isEmpty()) {
+            search.value = LoadState(emptyList())
+            return
+        }
         searchJob?.cancel()
         search.value = search.value.copy(loading = true, error = null)
         searchJob = viewModelScope.launch {
