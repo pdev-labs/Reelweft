@@ -10,6 +10,8 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -48,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +84,7 @@ private val providers = PROVIDER_OPTIONS
 
 private enum class SearchPane { Suggestions, History, Loading, Error, Results, Empty }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen(viewModel: AppViewModel) {
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -153,147 +158,163 @@ fun SearchScreen(viewModel: AppViewModel) {
                 )
             }
 
-            AnimatedContent(
-                targetState = pane,
-                transitionSpec = {
-                    fadeIn(animationSpec = tween(Motion.Medium)) togetherWith
-                        fadeOut(animationSpec = tween(Motion.Fast))
-                },
-                label = "search-pane",
-                modifier = Modifier.fillMaxSize(),
-            ) { current ->
-                if (current == SearchPane.Suggestions) {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 36.dp + dockClearance),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        item(key = "suggestions-label", contentType = "header") {
-                            Text(
-                                "Suggestions",
-                                color = colors.onSurfaceVariant,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
-                            )
-                        }
-                        lazyListItems(suggestions, key = { it }, contentType = { "suggestion" }) { suggestion ->
-                            SearchActionRow(
-                                icon = Icons.Rounded.Search,
-                                label = suggestion,
-                                onClick = {
-                                    keyboard?.hide()
-                                    viewModel.selectSuggestion(suggestion)
-                                },
-                                trailing = {
-                                    Icon(
-                                        Icons.Rounded.ArrowForward,
-                                        contentDescription = null,
-                                        tint = colors.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                },
-                            )
-                        }
-                        item(key = "suggestions-hint", contentType = "footer") {
-                            Text(
-                                "MovieBox suggestions. Pick one, or press the arrow to search exactly what you typed.",
-                                color = colors.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.padding(start = 4.dp, top = 6.dp),
-                            )
-                        }
+            PullToRefreshBox(
+                isRefreshing = state.loading && state.data.isNotEmpty(),
+                onRefresh = {
+                    if (query.isNotBlank() && pane != SearchPane.Suggestions) {
+                        viewModel.submitSearch()
                     }
-                } else {
-                    Column(Modifier.fillMaxSize()) {
-                        Column(Modifier.padding(start = 20.dp, end = 20.dp)) {
-                            Spacer(Modifier.height(12.dp))
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(providers.size) { index ->
-                                    val option = providers[index]
-                                    val id = option.id
-                                    val label = option.label
-                                    val selected = provider == id
-                                    FilterChip(
-                                        selected = selected,
-                                        onClick = { viewModel.selectProvider(id) },
-                                        label = { Text(label) },
-                                        shape = MaterialTheme.shapes.large,
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = colors.secondaryContainer,
-                                            selectedLabelColor = colors.onSecondaryContainer,
-                                            containerColor = colors.surfaceContainerLow,
-                                            labelColor = colors.onSurfaceVariant,
-                                        ),
-                                        border = FilterChipDefaults.filterChipBorder(
-                                            enabled = true,
-                                            selected = selected,
-                                            borderColor = Color.Transparent,
-                                            selectedBorderColor = Color.Transparent,
-                                        ),
-                                    )
-                                }
+                },
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                AnimatedContent(
+                    targetState = pane,
+                    transitionSpec = {
+                        fadeIn(animationSpec = tween(Motion.Medium)) togetherWith
+                            fadeOut(animationSpec = tween(Motion.Fast))
+                    },
+                    label = "search-pane",
+                    modifier = Modifier.fillMaxSize(),
+                ) { current ->
+                    if (current == SearchPane.Suggestions) {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 36.dp + dockClearance),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            item(key = "suggestions-label", contentType = "header") {
+                                Text(
+                                    "Suggestions",
+                                    color = colors.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
+                                )
+                            }
+                            lazyListItems(suggestions, key = { it }, contentType = { "suggestion" }) { suggestion ->
+                                SearchActionRow(
+                                    icon = Icons.Rounded.Search,
+                                    label = suggestion,
+                                    onClick = {
+                                        keyboard?.hide()
+                                        viewModel.selectSuggestion(suggestion)
+                                    },
+                                    trailing = {
+                                        Icon(
+                                            Icons.Rounded.ArrowForward,
+                                            contentDescription = null,
+                                            tint = colors.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                )
+                            }
+                            item(key = "suggestions-hint", contentType = "footer") {
+                                Text(
+                                    "MovieBox suggestions. Pick one, or press the arrow to search exactly what you typed.",
+                                    color = colors.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(start = 4.dp, top = 6.dp),
+                                )
                             }
                         }
-
-                        when (current) {
-                            SearchPane.History -> HistoryPanel(
-                                history = history,
-                                onPick = { entry ->
-                                    keyboard?.hide()
-                                    viewModel.submitSearch(entry)
-                                },
-                                onDelete = viewModel::removeSearchHistory,
-                                onClearAll = { showClearHistory = true },
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                            SearchPane.Loading -> PosterGridSkeleton(
-                                label = if (provider == "all") {
-                                    "Searching all providers…"
-                                } else {
-                                    "Searching ${providerLabel(provider)}…"
-                                },
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                            SearchPane.Error -> ErrorState(
-                                message = state.error.orEmpty(),
-                                onRetry = { viewModel.submitSearch() },
-                                modifier = Modifier.padding(top = 28.dp),
-                            )
-                            SearchPane.Results -> {
-                                Spacer(Modifier.height(10.dp))
-                                LazyVerticalGrid(
-                                    columns = GridCells.Adaptive(138.dp),
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 36.dp + dockClearance),
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                                ) {
-                                    lazyGridItems(
-                                        items = state.data,
-                                        key = { it.id.provider + ":" + it.id.value },
-                                        contentType = { "poster" },
-                                    ) { item ->
-                                        PosterCard(
-                                            item = item,
-                                            onClick = { viewModel.openDetails(item) },
-                                            modifier = Modifier.animateItem(),
-                                            cardWidth = null,
-                                            sourceLabel = if (provider == "all") providerLabel(item.id.provider) else null,
+                    } else {
+                        Column(Modifier.fillMaxSize()) {
+                            Column(Modifier.padding(start = 20.dp, end = 20.dp)) {
+                                Spacer(Modifier.height(12.dp))
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(providers.size) { index ->
+                                        val option = providers[index]
+                                        val id = option.id
+                                        val label = option.label
+                                        val selected = provider == id
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = { viewModel.selectProvider(id) },
+                                            label = { Text(label) },
+                                            shape = MaterialTheme.shapes.large,
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = colors.secondaryContainer,
+                                                selectedLabelColor = colors.onSecondaryContainer,
+                                                containerColor = colors.surfaceContainerLow,
+                                                labelColor = colors.onSurfaceVariant,
+                                            ),
+                                            border = FilterChipDefaults.filterChipBorder(
+                                                enabled = true,
+                                                selected = selected,
+                                                borderColor = Color.Transparent,
+                                                selectedBorderColor = Color.Transparent,
+                                            ),
                                         )
                                     }
                                 }
                             }
-                            SearchPane.Empty -> EmptyState(
-                                title = "Start a search",
-                                body = if (provider == "all") {
-                                    "Enter a title to search across every provider. No account is needed."
-                                } else {
-                                    "Enter a title to search the selected provider. No account is needed."
-                                },
-                                modifier = Modifier.padding(top = 48.dp),
-                            )
-                            SearchPane.Suggestions -> Unit
+
+                            when (current) {
+                                SearchPane.History -> HistoryPanel(
+                                    history = history,
+                                    onPick = { entry ->
+                                        keyboard?.hide()
+                                        viewModel.submitSearch(entry)
+                                    },
+                                    onDelete = viewModel::removeSearchHistory,
+                                    onClearAll = { showClearHistory = true },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                SearchPane.Loading -> PosterGridSkeleton(
+                                    label = if (provider == "all") {
+                                        "Searching all providers…"
+                                    } else {
+                                        "Searching ${providerLabel(provider)}…"
+                                    },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                SearchPane.Error -> ErrorState(
+                                    message = state.error.orEmpty(),
+                                    onRetry = { viewModel.submitSearch() },
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(top = 28.dp),
+                                )
+                                SearchPane.Results -> {
+                                    Spacer(Modifier.height(10.dp))
+                                    LazyVerticalGrid(
+                                        columns = GridCells.Adaptive(138.dp),
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 36.dp + dockClearance),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                                    ) {
+                                        lazyGridItems(
+                                            items = state.data,
+                                            key = { it.id.provider + ":" + it.id.value },
+                                            contentType = { "poster" },
+                                        ) { item ->
+                                            PosterCard(
+                                                item = item,
+                                                onClick = { viewModel.openDetails(item) },
+                                                modifier = Modifier.animateItem(),
+                                                cardWidth = null,
+                                                sourceLabel = if (provider == "all") providerLabel(item.id.provider) else null,
+                                            )
+                                        }
+                                    }
+                                }
+                                SearchPane.Empty -> EmptyState(
+                                    title = "Start a search",
+                                    body = if (provider == "all") {
+                                        "Enter a title to search across every provider. No account is needed."
+                                    } else {
+                                        "Enter a title to search the selected provider. No account is needed."
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(top = 48.dp),
+                                )
+                                SearchPane.Suggestions -> Unit
+                            }
                         }
                     }
                 }

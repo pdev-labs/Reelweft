@@ -39,11 +39,13 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -74,6 +76,7 @@ import com.reelweft.ui.components.PosterCard
 import com.reelweft.ui.rememberInteractionScale
 import com.reelweft.ui.rememberWidthSize
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(viewModel: AppViewModel) {
     val state by viewModel.home.collectAsStateWithLifecycle()
@@ -84,7 +87,12 @@ fun HomeScreen(viewModel: AppViewModel) {
     val dockClearance = LocalNavDockClearance.current
     val picks = remember(state.data) { state.data.drop(1) }
 
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    PullToRefreshBox(
+        isRefreshing = state.loading && state.data.isNotEmpty(),
+        onRefresh = viewModel::loadHome,
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 146.dp),
             modifier = Modifier
