@@ -49,6 +49,27 @@ wait_for_file_text() {
   return 1
 }
 
+# 0. Wait for the app to appear, dismissing a launcher ANR dialog if the cold
+# emulator boot leaves one on screen.
+launch_ok=0
+for ((i = 1; i <= 30; i++)); do
+  dump_ui 00-launch
+  if python3 "$UI" "$OUT/00-launch.xml" --text "isn't responding" >/dev/null 2>&1; then
+    tap_ui "$OUT/00-launch.xml" --text "Wait" --exact-text --pick first || true
+    sleep 2
+    continue
+  fi
+  if python3 "$UI" "$OUT/00-launch.xml" --text "Reelweft" >/dev/null 2>&1; then
+    launch_ok=1
+    break
+  fi
+  sleep 2
+done
+if [[ "$launch_ok" != "1" ]]; then
+  echo "Reelweft home screen did not appear" >&2
+  exit 1
+fi
+
 # 1. Home feed should load from the live MovieBox provider.
 sleep 20
 capture 01-home
@@ -111,70 +132,76 @@ sleep 1
 adb shell input keyevent 4 || true
 sleep 3
 dump_ui 08c-details
-if tap_ui "$OUT/08c-details.xml" --desc "Download for offline" --pick first; then
-  sleep 5
-  capture 08d-download-started
-  # Android 13+ asks for notification permission the first time a foreground
-  # download service starts. Allow it so the notification can report progress.
-  for ((i = 1; i <= 5; i++)); do
-    dump_ui 08d-download-permission
-    if tap_ui "$OUT/08d-download-permission.xml" --text "Allow" --exact-text --pick first; then
-      sleep 2
-      break
-    fi
-    if python3 "$UI" "$OUT/08d-download-permission.xml" --text "Download" --min-center-y 1400 >/dev/null 2>&1; then
-      break
-    fi
-    sleep 1
-  done
-  capture 08e-download-queued
+if ! tap_ui "$OUT/08c-details.xml" --desc "Download for offline" --pick first; then
+  echo "Download button was not found on the details screen" >&2
+  exit 1
 fi
+sleep 5
+capture 08d-download-started
+# Android 13+ asks for notification permission the first time a foreground
+# download service starts. Allow it so the notification can report progress.
+for ((i = 1; i <= 8; i++)); do
+  dump_ui 08d-download-permission
+  if tap_ui "$OUT/08d-download-permission.xml" --text "Allow" --exact-text --pick first; then
+    sleep 2
+    break
+  fi
+  if python3 "$UI" "$OUT/08d-download-permission.xml" --text "Downloads" >/dev/null 2>&1; then
+    break
+  fi
+  sleep 1
+done
+capture 08e-download-queued
 adb shell input keyevent 4 || true
 sleep 3
 dump_ui 09-main
-if tap_ui "$OUT/09-main.xml" --text "Downloads" --pick bottom; then
-  sleep 2
-  capture 10-downloads
-  download_ready=0
-  for ((i = 1; i <= 200; i++)); do
-    sleep 3
-    dump_ui 10-downloads
-    if python3 "$UI" "$OUT/10-downloads.xml" --text "Saved offline" >/dev/null 2>&1; then
-      download_ready=1
-      break
-    fi
-    if python3 "$UI" "$OUT/10-downloads.xml" --text "Download failed" >/dev/null 2>&1; then
-      break
-    fi
-  done
-  capture 10-downloads-complete
-  if [[ "$download_ready" != "1" ]]; then
-    echo "Offline download did not complete during the smoke test" >&2
+if ! tap_ui "$OUT/09-main.xml" --text "Downloads" --pick bottom; then
+  echo "Downloads tab was not reachable from the main screen" >&2
+  exit 1
+fi
+sleep 2
+capture 10-downloads
+download_ready=0
+for ((i = 1; i <= 200; i++)); do
+  sleep 3
+  dump_ui 10-downloads
+  if python3 "$UI" "$OUT/10-downloads.xml" --text "Saved offline" >/dev/null 2>&1; then
+    download_ready=1
+    break
+  fi
+  if python3 "$UI" "$OUT/10-downloads.xml" --text "Download failed" >/dev/null 2>&1; then
+    break
+  fi
+done
+capture 10-downloads-complete
+if [[ "$download_ready" != "1" ]]; then
+  echo "Offline download did not complete during the smoke test" >&2
+  exit 1
+fi
+if ! tap_ui "$OUT/10-downloads-complete.xml" --text "Play" --exact-text --pick first; then
+  echo "Play button was not found for the saved download" >&2
+  exit 1
+fi
+offline_ok=0
+for ((i = 1; i <= 12; i++)); do
+  sleep 1
+  dump_ui 10c-offline-player
+  if python3 "$UI" "$OUT/10c-offline-player.xml" --text "Could not start playback" >/dev/null 2>&1; then
+    echo "Offline playback failed in the smoke test" >&2
     exit 1
   fi
-  if tap_ui "$OUT/10-downloads-complete.xml" --text "Play" --exact-text --pick first; then
-    offline_ok=0
-    for ((i = 1; i <= 12; i++)); do
-      sleep 1
-      dump_ui 10c-offline-player
-      if python3 "$UI" "$OUT/10c-offline-player.xml" --text "Could not start playback" >/dev/null 2>&1; then
-        echo "Offline playback failed in the smoke test" >&2
-        exit 1
-      fi
-      if python3 "$UI" "$OUT/10c-offline-player.xml" --desc "Rotate screen" >/dev/null 2>&1; then
-        offline_ok=1
-        break
-      fi
-    done
-    capture 10b-offline-player
-    if [[ "$offline_ok" != "1" ]]; then
-      echo "Offline player did not open in the smoke test" >&2
-      exit 1
-    fi
-    adb shell input keyevent 4 || true
-    sleep 2
+  if python3 "$UI" "$OUT/10c-offline-player.xml" --desc "Rotate screen" >/dev/null 2>&1; then
+    offline_ok=1
+    break
   fi
+done
+capture 10b-offline-player
+if [[ "$offline_ok" != "1" ]]; then
+  echo "Offline player did not open in the smoke test" >&2
+  exit 1
 fi
+adb shell input keyevent 4 || true
+sleep 2
 
 # 7. Search history: clear the query, view recent searches, remove one entry.
 if tap_ui "$OUT/10-downloads.xml" --text "Search" --pick bottom; then
