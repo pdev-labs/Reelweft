@@ -213,7 +213,7 @@ EOF
       --enable-parser=h264,hevc,mpeg4video,av1,aac,aac_latm,ac3,dca,mpegaudio,flac,opus,vorbis,vp8,vp9 \
       --enable-filter=aresample,aformat,format,scale,null,anull,setpts,asetpts,buffer,buffersink,abuffer,abuffersink \
       --enable-bsfs \
-      --extra-cflags="-O2 -fPIC -fPIE $extra_cflags" \
+      --extra-cflags="-O2 -fPIC -fPIE -I$prefix_xml/include $extra_cflags" \
       --extra-ldflags="-pie -Wl,-z,max-page-size=16384" \
       --extra-libs="-lm -ldl -llog" \
       $extra_configure; then
