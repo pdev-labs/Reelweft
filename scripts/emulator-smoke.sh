@@ -90,9 +90,15 @@ if tap_ui "$OUT/02-search.xml" --class-name EditText --pick first; then
         tap_ui "$OUT/06-ready.xml" --text "Play" --pick last || true
         sleep 20
         capture 07-player
-        adb shell input swipe 540 1800 540 900 300 || true
-        sleep 3
+        dump_ui 07b-fullscreen
+        tap_ui "$OUT/07b-fullscreen.xml" --text "Got it" --pick first || true
+        sleep 1
+        adb shell input tap 540 1200 || true
+        sleep 1
         capture 08-player-controls
+        adb shell input swipe 260 1150 820 1150 450 || true
+        sleep 0.3
+        capture 08b-player-scrub
       fi
     fi
   fi
