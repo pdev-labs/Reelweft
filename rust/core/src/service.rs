@@ -124,6 +124,56 @@ impl MovieBoxService {
         adapter.search(query, page).await
     }
 
+    /// Searches every available provider in a stable order. Providers that fail are
+    /// skipped so one broken source never hides results from the rest; an error is
+    /// returned only when every selected provider fails.
+    pub async fn search_all_typed(
+        &self,
+        query: &str,
+        page: usize,
+    ) -> Result<Vec<CatalogItem>, ProviderError> {
+        let mut futures = Vec::new();
+        for provider in ProviderKind::ENABLED {
+            let Some(adapter) = self.providers.get(&provider) else {
+                continue;
+            };
+            let adapter = Arc::clone(adapter);
+            let query = query.to_string();
+            futures.push(async move { (provider, adapter.search(&query, page).await) });
+        }
+        let results = futures::future::join_all(futures).await;
+        let mut items = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut first_error: Option<ProviderError> = None;
+        let mut any_success = false;
+        for (provider, result) in results {
+            match result {
+                Ok(provider_items) => {
+                    any_success = true;
+                    for item in provider_items {
+                        let key = (item.id.provider, item.id.value.clone());
+                        if seen.insert(key) {
+                            items.push(item);
+                        }
+                    }
+                }
+                Err(error) => {
+                    log::warn!("search failed for {provider}: {error}");
+                    if first_error.is_none() {
+                        first_error = Some(error);
+                    }
+                }
+            }
+        }
+        if any_success {
+            Ok(items)
+        } else {
+            Err(first_error.unwrap_or_else(|| {
+                ProviderError::Unavailable("No searchable providers are available".to_string())
+            }))
+        }
+    }
+
     pub async fn episode_streams(
         &self,
         provider: ProviderKind,
@@ -1075,5 +1125,76 @@ mod tests {
             .expect("episode_streams should succeed");
         assert_eq!(releases.len(), 1);
         assert_eq!(releases[0].filename, "drama-1-S01E03.mp4");
+    }
+
+    #[tokio::test]
+    async fn test_search_all_merges_providers_and_tolerates_partial_failures() {
+        struct FakeAllProvider {
+            kind: ProviderKind,
+            fail: bool,
+        }
+
+        impl crate::providers::Provider for FakeAllProvider {
+            fn id(&self) -> ProviderKind {
+                self.kind
+            }
+
+            async fn search(
+                &self,
+                query: &str,
+                _page: usize,
+            ) -> Result<Vec<CatalogItem>, ProviderError> {
+                if self.fail {
+                    return Err(ProviderError::Unavailable("offline".to_string()));
+                }
+                Ok(vec![CatalogItem {
+                    id: crate::providers::models::ProviderMediaId {
+                        provider: self.kind,
+                        value: format!("{query}-{}", self.kind.cache_key()),
+                    },
+                    title: format!("{query} on {:?}", self.kind),
+                    year: None,
+                    media_type: crate::providers::models::MediaType::Movie,
+                    poster_url: None,
+                    season_count: None,
+                }])
+            }
+
+            async fn details(&self, _id: &str) -> Result<MediaDetails, ProviderError> {
+                Err(ProviderError::NotFound)
+            }
+        }
+
+        let mut service = MovieBoxService::new();
+        service.providers.clear();
+        service.providers.insert(
+            ProviderKind::MovieBox,
+            Arc::new(FakeAllProvider {
+                kind: ProviderKind::MovieBox,
+                fail: true,
+            }),
+        );
+        service.providers.insert(
+            ProviderKind::NetMirror,
+            Arc::new(FakeAllProvider {
+                kind: ProviderKind::NetMirror,
+                fail: false,
+            }),
+        );
+        let results = service
+            .search_all_typed("avatar", 1)
+            .await
+            .expect("one working provider should return results");
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].id.provider, ProviderKind::NetMirror);
+
+        service.providers.insert(
+            ProviderKind::NetMirror,
+            Arc::new(FakeAllProvider {
+                kind: ProviderKind::NetMirror,
+                fail: true,
+            }),
+        );
+        assert!(service.search_all_typed("avatar", 1).await.is_err());
     }
 }

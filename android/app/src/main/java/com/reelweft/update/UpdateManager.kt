@@ -11,6 +11,7 @@ import android.os.Build
 import android.provider.Settings
 import com.reelweft.BuildConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -145,59 +146,74 @@ class UpdateManager(private val context: Context) {
 
     suspend fun download(info: UpdateInfo, onProgress: (Float) -> Unit): File =
         withContext(Dispatchers.IO) {
-            updateDir.mkdirs()
-            val partial = File(updateDir, "reelweft-update.apk.part")
-            val target = updateFile
-            partial.delete()
-            target.delete()
-
-            val connection = apiConnection(info.apkUrl)
-            try {
-                if (connection.responseCode !in 200..299) {
-                    throw UpdateException("Download server returned HTTP ${connection.responseCode}")
-                }
-                val total = connection.contentLengthLong.takeIf { it > 0 } ?: info.sizeBytes
-                val digest = MessageDigest.getInstance("SHA-256")
-                var downloaded = 0L
-                connection.inputStream.use { input ->
-                    partial.outputStream().use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            output.write(buffer, 0, read)
-                            digest.update(buffer, 0, read)
-                            downloaded += read
-                            if (total > 0) onProgress((downloaded.toFloat() / total).coerceIn(0f, 1f))
-                        }
+            var lastError: Exception? = null
+            for (attempt in 0 until DOWNLOAD_ATTEMPTS) {
+                try {
+                    return@withContext downloadOnce(info, onProgress)
+                } catch (e: Exception) {
+                    lastError = e
+                    if (attempt < DOWNLOAD_ATTEMPTS - 1) {
+                        delay(700L * (attempt + 1))
                     }
                 }
-                if (info.sizeBytes > 0 && downloaded != info.sizeBytes) {
-                    partial.delete()
-                    throw UpdateException("The downloaded size does not match the update manifest.")
-                }
-                val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
-                if (info.sha256.isNotBlank() && actualHash != info.sha256) {
-                    partial.delete()
-                    throw UpdateException("Checksum mismatch. The update was discarded.")
-                }
-                if (!partial.renameTo(target)) {
-                    partial.delete()
-                    throw UpdateException("Could not save the downloaded update")
-                }
-            } catch (e: Exception) {
-                connection.disconnect()
-                throw e
             }
-            connection.disconnect()
-            try {
-                validateApk(target, info)
-            } catch (e: Exception) {
-                target.delete()
-                throw e
-            }
-            target
+            throw lastError ?: UpdateException("Could not download the update")
         }
+
+    private fun downloadOnce(info: UpdateInfo, onProgress: (Float) -> Unit): File {
+        updateDir.mkdirs()
+        val partial = File(updateDir, "reelweft-update.apk.part")
+        val target = updateFile
+        partial.delete()
+        target.delete()
+
+        val connection = apiConnection(info.apkUrl)
+        try {
+            if (connection.responseCode !in 200..299) {
+                throw UpdateException("Download server returned HTTP ${connection.responseCode}")
+            }
+            val total = connection.contentLengthLong.takeIf { it > 0 } ?: info.sizeBytes
+            val digest = MessageDigest.getInstance("SHA-256")
+            var downloaded = 0L
+            connection.inputStream.use { input ->
+                partial.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                        digest.update(buffer, 0, read)
+                        downloaded += read
+                        if (total > 0) onProgress((downloaded.toFloat() / total).coerceIn(0f, 1f))
+                    }
+                }
+            }
+            if (info.sizeBytes > 0 && downloaded != info.sizeBytes) {
+                partial.delete()
+                throw UpdateException("The downloaded size does not match the update manifest.")
+            }
+            val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
+            if (info.sha256.isNotBlank() && actualHash != info.sha256) {
+                partial.delete()
+                throw UpdateException("Checksum mismatch. The update was discarded.")
+            }
+            if (!partial.renameTo(target)) {
+                partial.delete()
+                throw UpdateException("Could not save the downloaded update")
+            }
+        } catch (e: Exception) {
+            runCatching { connection.disconnect() }
+            throw e
+        }
+        runCatching { connection.disconnect() }
+        try {
+            validateApk(target, info)
+        } catch (e: Exception) {
+            target.delete()
+            throw e
+        }
+        return target
+    }
 
     private fun validateApk(apk: File, info: UpdateInfo) {
         if (info.sizeBytes > 0 && apk.length() != info.sizeBytes) {
@@ -276,33 +292,45 @@ class UpdateManager(private val context: Context) {
         app.startActivity(intent)
     }
 
-    /**
-     * Stages the verified APK in a PackageInstaller session. This avoids content-URI
-     * handoffs to the system installer and works reliably on Android 11+.
-     */
-    suspend fun install(apk: File) = withContext(Dispatchers.IO) {
+    /** Abandons staged sessions left over from earlier failed or interrupted attempts. */
+    fun cleanupStaleSessions() {
         val installer = app.packageManager.packageInstaller
         runCatching {
             installer.mySessions.forEach { session ->
                 runCatching { installer.abandonSession(session.sessionId) }
             }
         }
+    }
+
+    /**
+     * Stages the verified APK in a PackageInstaller session. This avoids content-URI
+     * handoffs to the system installer and works reliably on Android 11+.
+     */
+    suspend fun install(apk: File) = withContext(Dispatchers.IO) {
+        val installer = app.packageManager.packageInstaller
+        cleanupStaleSessions()
         val params = PackageInstaller.SessionParams(
             PackageInstaller.SessionParams.MODE_FULL_INSTALL,
         ).apply {
             setSize(apk.length())
+            setInstallReason(PackageManager.INSTALL_REASON_UPDATE)
         }
         val sessionId = installer.createSession(params)
         try {
             installer.openSession(sessionId).use { session ->
-                apk.inputStream().use { input ->
+                val copied = apk.inputStream().use { input ->
                     session.openWrite("reelweft-update.apk", 0L, apk.length()).use { output ->
-                        input.copyTo(output)
+                        val bytes = input.copyTo(output)
                         session.fsync(output)
+                        bytes
                     }
+                }
+                if (copied != apk.length()) {
+                    throw UpdateException("Could not stage the complete update package")
                 }
                 val statusIntent = Intent(app, UpdateInstallReceiver::class.java).apply {
                     action = UpdateInstallReceiver.ACTION_INSTALL_STATUS
+                    putExtra(UpdateInstallReceiver.EXTRA_SESSION_ID, sessionId)
                 }
                 val pendingIntentFlags = PendingIntent.FLAG_UPDATE_CURRENT or
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -322,5 +350,9 @@ class UpdateManager(private val context: Context) {
             runCatching { installer.abandonSession(sessionId) }
             throw e
         }
+    }
+
+    private companion object {
+        const val DOWNLOAD_ATTEMPTS = 3
     }
 }

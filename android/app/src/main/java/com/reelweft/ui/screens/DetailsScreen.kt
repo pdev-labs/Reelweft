@@ -37,6 +37,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -79,8 +81,8 @@ import com.reelweft.ui.DetailsUi
 import com.reelweft.ui.Motion
 import com.reelweft.ui.PendingPlayback
 import com.reelweft.ui.WidthSize
+import com.reelweft.ui.components.DetailsLoadingSkeleton
 import com.reelweft.ui.components.ErrorState
-import com.reelweft.ui.components.LoadingState
 import com.reelweft.ui.components.formatBytes
 import com.reelweft.ui.rememberWidthSize
 
@@ -94,7 +96,7 @@ fun DetailsScreen(viewModel: AppViewModel) {
         Box(Modifier.weight(1f)) {
             val loaded = state.details
             when {
-                state.loading -> LoadingState(label = "Loading details…")
+                state.loading -> DetailsLoadingSkeleton()
                 state.error != null -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
                     ErrorState(state.error!!, onRetry = { state.item?.let(viewModel::openDetails) })
                 }
@@ -245,6 +247,8 @@ private fun LazyListScope.detailsHeaderItems(
     item(key = "title", contentType = "header") {
         val colors = MaterialTheme.colorScheme
         val posterWidth = if (wide) 160.dp else 124.dp
+        val watchlist by viewModel.watchlist.collectAsStateWithLifecycle()
+        val saved = watchlist.any { it.provider == loaded.id.provider && it.mediaId == loaded.id.value }
         Row(Modifier.fillMaxWidth()) {
             AsyncImage(
                 model = loaded.posterUrl,
@@ -258,13 +262,29 @@ private fun LazyListScope.detailsHeaderItems(
             )
             Spacer(Modifier.width(18.dp))
             Column(Modifier.weight(1f)) {
-                Text(
-                    loaded.title,
-                    color = colors.onSurface,
-                    style = MaterialTheme.typography.headlineSmall,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.Top) {
+                    Text(
+                        loaded.title,
+                        color = colors.onSurface,
+                        style = MaterialTheme.typography.headlineSmall,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Surface(
+                        onClick = { viewModel.toggleWatchlist(loaded) },
+                        shape = CircleShape,
+                        color = if (saved) colors.primaryContainer else colors.surfaceContainerHigh,
+                        contentColor = if (saved) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                    ) {
+                        Icon(
+                            if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                            contentDescription = if (saved) "Remove from Watchlist" else "Add to Watchlist",
+                            modifier = Modifier.padding(10.dp).size(22.dp),
+                        )
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 val meta = listOfNotNull(
                     loaded.year,

@@ -65,23 +65,18 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.reelweft.data.PROVIDER_OPTIONS
+import com.reelweft.data.providerLabel
 import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.LocalNavDockClearance
 import com.reelweft.ui.Motion
 import com.reelweft.ui.components.EmptyState
 import com.reelweft.ui.components.ErrorState
-import com.reelweft.ui.components.LoadingState
 import com.reelweft.ui.components.PosterCard
+import com.reelweft.ui.components.PosterGridSkeleton
 import com.reelweft.ui.rememberInteractionScale
 
-private val providers = listOf(
-    "moviebox" to "MovieBox",
-    "netmirror" to "NetMirror",
-    "fourkhdhub" to "4KHDHub",
-    "dramachi" to "Dramachi",
-    "bdix_circleftp" to "CircleFTP",
-    "bdix_dhakaflix" to "DhakaFlix",
-)
+private val providers = PROVIDER_OPTIONS
 
 private enum class SearchPane { Suggestions, History, Loading, Error, Results, Empty }
 
@@ -215,7 +210,9 @@ fun SearchScreen(viewModel: AppViewModel) {
                             Spacer(Modifier.height(12.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(providers.size) { index ->
-                                    val (id, label) = providers[index]
+                                    val option = providers[index]
+                                    val id = option.id
+                                    val label = option.label
                                     val selected = provider == id
                                     FilterChip(
                                         selected = selected,
@@ -250,7 +247,14 @@ fun SearchScreen(viewModel: AppViewModel) {
                                 onClearAll = { showClearHistory = true },
                                 modifier = Modifier.fillMaxSize(),
                             )
-                            SearchPane.Loading -> LoadingState(label = "Searching ${providerLabel(provider)}…")
+                            SearchPane.Loading -> PosterGridSkeleton(
+                                label = if (provider == "all") {
+                                    "Searching all providers…"
+                                } else {
+                                    "Searching ${providerLabel(provider)}…"
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                            )
                             SearchPane.Error -> ErrorState(
                                 message = state.error.orEmpty(),
                                 onRetry = { viewModel.submitSearch() },
@@ -275,13 +279,18 @@ fun SearchScreen(viewModel: AppViewModel) {
                                             onClick = { viewModel.openDetails(item) },
                                             modifier = Modifier.animateItem(),
                                             cardWidth = null,
+                                            sourceLabel = if (provider == "all") providerLabel(item.id.provider) else null,
                                         )
                                     }
                                 }
                             }
                             SearchPane.Empty -> EmptyState(
                                 title = "Start a search",
-                                body = "Enter a title to search the selected provider. No account is needed.",
+                                body = if (provider == "all") {
+                                    "Enter a title to search across every provider. No account is needed."
+                                } else {
+                                    "Enter a title to search the selected provider. No account is needed."
+                                },
                                 modifier = Modifier.padding(top = 48.dp),
                             )
                             SearchPane.Suggestions -> Unit
@@ -427,5 +436,3 @@ private fun SearchActionRow(
         }
     }
 }
-
-private fun providerLabel(id: String): String = providers.firstOrNull { it.first == id }?.second ?: id

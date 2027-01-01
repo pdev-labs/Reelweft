@@ -1,0 +1,287 @@
+package com.reelweft.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.reelweft.data.WatchHistoryEntry
+import com.reelweft.data.WatchlistItem
+import com.reelweft.data.formatWatchTime
+import com.reelweft.data.watchProgressFraction
+import com.reelweft.data.watchProgressLabel
+import com.reelweft.ui.components.PosterCard
+
+@Composable
+internal fun WatchHistoryRow(
+    entry: WatchHistoryEntry,
+    resuming: Boolean,
+    onClick: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val posterModel = rememberPosterModel(entry.posterUrl, context)
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = colors.surfaceContainerLow,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(52.dp)
+                    .height(78.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .background(colors.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (posterModel != null) {
+                    AsyncImage(
+                        model = posterModel,
+                        contentDescription = entry.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(width = 52.dp, height = 78.dp),
+                    )
+                } else {
+                    Text(
+                        entry.title.take(1).uppercase(),
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+                if (resuming) {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp, 78.dp)
+                            .background(Color.Black.copy(alpha = 0.45f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.5.dp,
+                            color = Color.White,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    entry.title,
+                    color = colors.onSurface,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val subtitle = listOfNotNull(
+                    entry.episodeLabel(),
+                    if (entry.isOffline) "Offline" else entry.sourceLabel,
+                ).joinToString(" · ")
+                if (subtitle.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        subtitle,
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { watchProgressFraction(entry.positionMs, entry.durationMs) },
+                    modifier = Modifier.fillMaxWidth().height(5.dp),
+                    trackColor = colors.surfaceContainerHighest,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "${watchProgressLabel(entry)} · ${formatWatchTime(entry.updatedAt)}",
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+            Spacer(Modifier.width(4.dp))
+            IconButton(onClick = onRemove) {
+                Icon(
+                    Icons.Rounded.Delete,
+                    contentDescription = "Remove ${entry.title} from watch history",
+                    tint = colors.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ContinueWatchingCard(
+    entry: WatchHistoryEntry,
+    resuming: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val posterModel = rememberPosterModel(entry.posterUrl, context)
+    Surface(
+        onClick = onClick,
+        modifier = modifier.width(280.dp),
+        shape = MaterialTheme.shapes.large,
+        color = colors.surfaceContainerLow,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(78.dp)
+                    .height(117.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .background(colors.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (posterModel != null) {
+                    AsyncImage(
+                        model = posterModel,
+                        contentDescription = entry.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(width = 78.dp, height = 117.dp),
+                    )
+                } else {
+                    Text(
+                        entry.title.take(1).uppercase(),
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                }
+                if (resuming) {
+                    Box(
+                        modifier = Modifier
+                            .size(78.dp, 117.dp)
+                            .background(Color.Black.copy(alpha = 0.45f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                            strokeWidth = 2.5.dp,
+                            color = Color.White,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    entry.title,
+                    color = colors.onSurface,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val episode = entry.episodeLabel()
+                if (episode != null) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        episode,
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = { watchProgressFraction(entry.positionMs, entry.durationMs) },
+                    modifier = Modifier.fillMaxWidth().height(5.dp),
+                    trackColor = colors.surfaceContainerHighest,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (resuming) "Opening…" else watchProgressLabel(entry),
+                    color = colors.primary,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun WatchlistPosterCard(
+    item: WatchlistItem,
+    onClick: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier) {
+        PosterCard(
+            item = item.toCatalogItem(),
+            onClick = onClick,
+            cardWidth = null,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Surface(
+            onClick = onRemove,
+            modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
+            shape = CircleShape,
+            color = Color.Black.copy(alpha = 0.68f),
+            contentColor = Color.White,
+        ) {
+            Icon(
+                Icons.Rounded.Bookmark,
+                contentDescription = "Remove ${item.title} from Watchlist",
+                modifier = Modifier.padding(7.dp).size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun rememberPosterModel(posterUrl: String?, context: android.content.Context): ImageRequest? =
+    androidx.compose.runtime.remember(posterUrl, context) {
+        posterUrl?.takeIf { it.isNotBlank() }?.let { url ->
+            ImageRequest.Builder(context)
+                .data(url)
+                .size(240)
+                .crossfade(true)
+                .build()
+        }
+    }

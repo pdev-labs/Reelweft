@@ -1,0 +1,100 @@
+package com.reelweft.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.reelweft.ui.AppViewModel
+import com.reelweft.ui.HomeTab
+import com.reelweft.ui.components.EmptyState
+
+@Composable
+fun WatchlistScreen(viewModel: AppViewModel) {
+    val watchlist by viewModel.watchlist.collectAsStateWithLifecycle()
+    val colors = MaterialTheme.colorScheme
+
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 146.dp),
+            modifier = Modifier
+                .widthIn(max = 1120.dp)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 40.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        onClick = { viewModel.selectTab(HomeTab.YOU) },
+                        shape = CircleShape,
+                        color = colors.surfaceContainerHigh,
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back to You",
+                            tint = colors.onSurface,
+                            modifier = Modifier.padding(12.dp).size(24.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column {
+                        Text("Watchlist", color = colors.onBackground, style = MaterialTheme.typography.headlineMedium)
+                        Text(
+                            if (watchlist.isEmpty()) {
+                                "Saved titles appear here."
+                            } else {
+                                "${watchlist.size} saved ${if (watchlist.size == 1) "title" else "titles"} on this device."
+                            },
+                            color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+
+            if (watchlist.isEmpty()) {
+                item(key = "empty", span = { GridItemSpan(maxLineSpan) }, contentType = "state") {
+                    EmptyState(
+                        title = "Your watchlist is empty",
+                        body = "Open any title and tap the bookmark button to save it here for later.",
+                        modifier = Modifier.padding(top = 48.dp),
+                    )
+                }
+            } else {
+                items(watchlist, key = { it.key }, contentType = { "watchlist" }) { item ->
+                    WatchlistPosterCard(
+                        item = item,
+                        onClick = { viewModel.openWatchlistItem(item) },
+                        onRemove = { viewModel.removeWatchlistItem(item) },
+                        modifier = Modifier.animateItem(),
+                    )
+                }
+            }
+        }
+    }
+}

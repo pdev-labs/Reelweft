@@ -1,0 +1,462 @@
+package com.reelweft.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.reelweft.data.continueWatchingEntries
+import com.reelweft.data.providerLabel
+import com.reelweft.data.recentWatchHistory
+import com.reelweft.download.DownloadState
+import com.reelweft.ui.AppViewModel
+import com.reelweft.ui.HomeTab
+import com.reelweft.ui.LocalNavDockClearance
+import com.reelweft.ui.components.CreditsFooter
+import com.reelweft.ui.components.ProviderPickerDialog
+import com.reelweft.ui.theme.AppearanceSettings
+import com.reelweft.ui.theme.ThemeMode
+
+@Composable
+fun YouScreen(viewModel: AppViewModel) {
+    val watchHistory by viewModel.watchHistory.collectAsStateWithLifecycle()
+    val watchlist by viewModel.watchlist.collectAsStateWithLifecycle()
+    val appearance by viewModel.appearance.collectAsStateWithLifecycle()
+    val defaultProvider by viewModel.defaultSearchProvider.collectAsStateWithLifecycle()
+    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    val resumingKey by viewModel.resumingWatchKey.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val dockClearance = LocalNavDockClearance.current
+    var showProviderPicker by remember { mutableStateOf(false) }
+    var confirmClearHistory by remember { mutableStateOf(false) }
+
+    val continueWatching = remember(watchHistory) { continueWatchingEntries(watchHistory) }
+    val recentHistory = remember(watchHistory) { recentWatchHistory(watchHistory, 5) }
+    val savedOffline = remember(downloads) { downloads.count { it.state == DownloadState.COMPLETED } }
+    val activeDownloads = remember(downloads) {
+        downloads.count {
+            it.state == DownloadState.QUEUED ||
+                it.state == DownloadState.DOWNLOADING ||
+                it.state == DownloadState.PAUSING ||
+                it.state == DownloadState.PAUSED
+        }
+    }
+
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier
+                .widthIn(max = 1040.dp)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 40.dp + dockClearance),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            item(key = "header", contentType = "header") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("You", color = colors.onBackground, style = MaterialTheme.typography.displaySmall)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            "Your watch history, saved titles and preferences.",
+                            color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Surface(
+                        onClick = viewModel::openSettings,
+                        shape = CircleShape,
+                        color = colors.surfaceContainerHigh,
+                        contentColor = colors.onSurface,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Settings,
+                            contentDescription = "Settings",
+                            modifier = Modifier.padding(12.dp).size(24.dp),
+                        )
+                    }
+                }
+            }
+
+            item(key = "quick-preferences", contentType = "card") {
+                QuickPreferencesCard(
+                    appearance = appearance,
+                    defaultProvider = defaultProvider,
+                    viewModel = viewModel,
+                    onChangeProvider = { showProviderPicker = true },
+                )
+            }
+
+            if (continueWatching.isNotEmpty()) {
+                item(key = "continue-header", contentType = "header") {
+                    SectionHeader(
+                        title = "Continue watching",
+                        actionLabel = "History",
+                        onAction = viewModel::openWatchHistory,
+                    )
+                }
+                item(key = "continue-row", contentType = "row") {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(continueWatching, key = { it.key }) { entry ->
+                            ContinueWatchingCard(
+                                entry = entry,
+                                resuming = resumingKey == entry.key,
+                                onClick = { viewModel.resumeWatchEntry(entry) },
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(key = "watchlist-header", contentType = "header") {
+                SectionHeader(
+                    title = "Watchlist",
+                    actionLabel = if (watchlist.isNotEmpty()) "See all" else null,
+                    onAction = viewModel::openWatchlist,
+                )
+            }
+            if (watchlist.isEmpty()) {
+                item(key = "watchlist-empty", contentType = "state") {
+                    EmptyHint("Save titles with the bookmark button on any details page. They will wait for you here.")
+                }
+            } else {
+                item(key = "watchlist-row", contentType = "row") {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(watchlist, key = { it.key }) { item ->
+                            WatchlistPosterCard(
+                                item = item,
+                                onClick = { viewModel.openWatchlistItem(item) },
+                                onRemove = { viewModel.removeWatchlistItem(item) },
+                                modifier = Modifier.width(146.dp).animateItem(),
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(key = "history-header", contentType = "header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Watch history",
+                        color = colors.onSurface,
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (watchHistory.isNotEmpty()) {
+                        TextButton(onClick = viewModel::openWatchHistory) { Text("See all") }
+                        TextButton(onClick = { confirmClearHistory = true }) { Text("Clear") }
+                    }
+                }
+            }
+            if (recentHistory.isEmpty()) {
+                item(key = "history-empty", contentType = "state") {
+                    EmptyHint("Nothing watched yet. Play something and it will show up here so you can pick up where you left off.")
+                }
+            } else {
+                items(recentHistory, key = { "history:${it.key}" }, contentType = { "history" }) { entry ->
+                    WatchHistoryRow(
+                        entry = entry,
+                        resuming = resumingKey == entry.key,
+                        onClick = { viewModel.resumeWatchEntry(entry) },
+                        onRemove = { viewModel.removeWatchHistory(entry) },
+                        modifier = Modifier.animateItem(),
+                    )
+                }
+            }
+
+            item(key = "downloads-shortcut", contentType = "card") {
+                Surface(
+                    onClick = { viewModel.selectTab(HomeTab.DOWNLOADS) },
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = colors.surfaceContainerLow,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(shape = CircleShape, color = colors.secondaryContainer) {
+                            Icon(
+                                Icons.Rounded.Download,
+                                contentDescription = null,
+                                tint = colors.onSecondaryContainer,
+                                modifier = Modifier.padding(10.dp).size(22.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Downloads", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
+                            val summary = buildString {
+                                append("$savedOffline saved offline")
+                                if (activeDownloads > 0) append(" · $activeDownloads active")
+                            }
+                            Text(summary, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = colors.onSurfaceVariant)
+                    }
+                }
+            }
+
+            item(key = "privacy", contentType = "note") {
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = colors.surfaceContainerLow,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            "Your watch history, watchlist and preferences stay on this device. Reelweft sends no analytics.",
+                            color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+
+            item(key = "credits", contentType = "credits") {
+                CreditsFooter(
+                    onOpenProfile = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/pdev-labs")),
+                            )
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    if (showProviderPicker) {
+        ProviderPickerDialog(
+            selectedId = defaultProvider,
+            onSelect = { provider ->
+                viewModel.setDefaultSearchProvider(provider)
+                showProviderPicker = false
+            },
+            onDismiss = { showProviderPicker = false },
+        )
+    }
+
+    if (confirmClearHistory) {
+        AlertDialog(
+            onDismissRequest = { confirmClearHistory = false },
+            title = { Text("Clear watch history?") },
+            text = { Text("All watch history and continue-watching progress on this device will be removed. Your watchlist and downloads stay.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.clearWatchHistory()
+                        confirmClearHistory = false
+                    },
+                ) { Text("Clear all") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearHistory = false }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SectionHeader(
+    title: String,
+    actionLabel: String?,
+    onAction: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            color = colors.onSurface,
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.weight(1f),
+        )
+        if (actionLabel != null) {
+            TextButton(onClick = onAction) { Text(actionLabel) }
+        }
+    }
+}
+
+@Composable
+private fun EmptyHint(text: String) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = colors.surfaceContainerLow,
+    ) {
+        Text(
+            text,
+            color = colors.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+        )
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun QuickPreferencesCard(
+    appearance: AppearanceSettings,
+    defaultProvider: String,
+    viewModel: AppViewModel,
+    onChangeProvider: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val dynamicSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val modes = listOf(ThemeMode.SYSTEM to "System", ThemeMode.LIGHT to "Light", ThemeMode.DARK to "Dark")
+
+    Card(
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = CircleShape, color = colors.primaryContainer) {
+                    Icon(
+                        Icons.Rounded.Tune,
+                        contentDescription = null,
+                        tint = colors.onPrimaryContainer,
+                        modifier = Modifier.padding(10.dp).size(22.dp),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Quick preferences", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
+                    Text("Common controls, also available in Settings", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+                TextButton(onClick = viewModel::openSettings) {
+                    Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("All settings")
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("Default search provider", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onChangeProvider,
+                modifier = Modifier.fillMaxWidth().height(46.dp),
+                shape = MaterialTheme.shapes.large,
+            ) {
+                Text("Change provider · ${providerLabel(defaultProvider)}", fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("Theme", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(8.dp))
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                modes.forEachIndexed { index, (mode, label) ->
+                    SegmentedButton(
+                        selected = appearance.themeMode == mode,
+                        onClick = { viewModel.setThemeMode(mode) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
+                        icon = {},
+                    ) { Text(label, maxLines = 1) }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            PreferenceSwitchRow(
+                title = "Player gestures",
+                detail = "Double-tap to seek or pause, drag for brightness or volume, pinch to zoom.",
+                checked = appearance.playerGestures,
+                enabled = true,
+                onCheckedChange = viewModel::setPlayerGestures,
+            )
+            Spacer(Modifier.height(10.dp))
+            PreferenceSwitchRow(
+                title = "Wallpaper colours",
+                detail = if (dynamicSupported) {
+                    "Use colours from your wallpaper on Android 12 and newer."
+                } else {
+                    "Requires Android 12 or newer. Reelweft uses its blue palette."
+                },
+                checked = appearance.useDynamicColor && dynamicSupported,
+                enabled = dynamicSupported,
+                onCheckedChange = viewModel::setDynamicColor,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PreferenceSwitchRow(
+    title: String,
+    detail: String,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = colors.onSurface, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(detail, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+    }
+}

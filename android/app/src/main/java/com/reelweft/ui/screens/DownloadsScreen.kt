@@ -35,7 +35,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -63,6 +62,7 @@ import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.LocalNavDockClearance
 import com.reelweft.ui.Motion
 import com.reelweft.ui.components.EmptyState
+import com.reelweft.ui.components.WavyProgressIndicator
 import com.reelweft.ui.components.formatBytes
 import java.io.File
 import java.util.Locale
@@ -382,18 +382,10 @@ private fun DownloadCard(
 
             Spacer(Modifier.height(12.dp))
             if (item.state == DownloadState.DOWNLOADING || item.state == DownloadState.PAUSING) {
-                if (item.total != null && item.total > 0L) {
-                    LinearProgressIndicator(
-                        progress = { animatedFraction },
-                        modifier = Modifier.fillMaxWidth().height(8.dp),
-                        trackColor = colors.surfaceContainerHighest,
-                    )
-                } else {
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth().height(8.dp),
-                        trackColor = colors.surfaceContainerHighest,
-                    )
-                }
+                WavyProgressIndicator(
+                    progress = if (item.total != null && item.total > 0L) animatedFraction else null,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Spacer(Modifier.height(8.dp))
             }
             Row(

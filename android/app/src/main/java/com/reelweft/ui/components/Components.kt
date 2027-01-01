@@ -98,6 +98,7 @@ fun PosterCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     cardWidth: Int? = 136,
+    sourceLabel: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -173,7 +174,11 @@ fun PosterCard(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            val meta = listOfNotNull(item.year, if (item.mediaType == "series") "Series" else null).joinToString(" · ")
+            val meta = listOfNotNull(
+                item.year,
+                if (item.mediaType == "series") "Series" else null,
+                sourceLabel?.takeIf { it.isNotBlank() },
+            ).joinToString(" · ")
             if (meta.isNotBlank()) {
                 Spacer(Modifier.height(3.dp))
                 Text(meta, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium, maxLines = 1)

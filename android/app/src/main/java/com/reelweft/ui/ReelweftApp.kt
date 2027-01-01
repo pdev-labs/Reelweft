@@ -38,8 +38,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
@@ -69,12 +69,15 @@ import com.reelweft.ui.screens.HomeScreen
 import com.reelweft.ui.screens.PlayerScreen
 import com.reelweft.ui.screens.SearchScreen
 import com.reelweft.ui.screens.SettingsScreen
+import com.reelweft.ui.screens.WatchHistoryScreen
+import com.reelweft.ui.screens.WatchlistScreen
+import com.reelweft.ui.screens.YouScreen
 
 private val destinations = listOf(
     NavDestination(HomeTab.HOME, "Home", Icons.Rounded.Home),
     NavDestination(HomeTab.SEARCH, "Search", Icons.Rounded.Search),
     NavDestination(HomeTab.DOWNLOADS, "Downloads", Icons.Rounded.Download),
-    NavDestination(HomeTab.SETTINGS, "Settings", Icons.Rounded.Settings),
+    NavDestination(HomeTab.YOU, "You", Icons.Rounded.Person),
 )
 
 @Composable
@@ -93,7 +96,7 @@ fun ReelweftApp(viewModel: AppViewModel) {
     val isTv = rememberIsTelevision()
     val useRail = isTv || widthSize != WidthSize.Compact
     val tabScreen = screen is Screen.Home || screen is Screen.Search ||
-        screen is Screen.Downloads || screen is Screen.Settings
+        screen is Screen.Downloads || screen is Screen.You
     val showFloatingDock = !useRail && tabScreen
     val navigationBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val dockClearance = if (showFloatingDock) {
@@ -142,11 +145,14 @@ fun ReelweftApp(viewModel: AppViewModel) {
 
     BackHandler(
         enabled = screen is Screen.Details || screen is Screen.Player ||
-            (tabScreen && activeTab != HomeTab.HOME),
+            screen is Screen.Settings || screen is Screen.WatchHistory ||
+            screen is Screen.Watchlist || (tabScreen && activeTab != HomeTab.HOME),
     ) {
         when (screen) {
             is Screen.Player -> viewModel.closePlayer()
             is Screen.Details -> viewModel.selectTab(activeTab)
+            is Screen.Settings, is Screen.WatchHistory, is Screen.Watchlist ->
+                viewModel.selectTab(HomeTab.YOU)
             else -> viewModel.selectTab(HomeTab.HOME)
         }
     }
@@ -161,6 +167,9 @@ fun ReelweftApp(viewModel: AppViewModel) {
                 onNext = viewModel::playNextEpisode,
                 onDismissNavigationError = viewModel::dismissPlayerNavigationError,
                 gesturesEnabled = appearance.playerGestures,
+                onProgress = { positionMs, durationMs, ended, persistNow ->
+                    viewModel.onPlaybackProgress(positionMs, durationMs, ended, persistNow)
+                },
             )
         } else {
             Box(Modifier.fillMaxSize()) {
@@ -241,8 +250,11 @@ fun ReelweftApp(viewModel: AppViewModel) {
                                 is Screen.Home -> HomeScreen(viewModel)
                                 is Screen.Search -> SearchScreen(viewModel)
                                 is Screen.Downloads -> DownloadsScreen(viewModel)
+                                is Screen.You -> YouScreen(viewModel)
                                 is Screen.Details -> DetailsScreen(viewModel)
                                 is Screen.Settings -> SettingsScreen(viewModel)
+                                is Screen.WatchHistory -> WatchHistoryScreen(viewModel)
+                                is Screen.Watchlist -> WatchlistScreen(viewModel)
                                 is Screen.Player -> Unit
                             }
                         }

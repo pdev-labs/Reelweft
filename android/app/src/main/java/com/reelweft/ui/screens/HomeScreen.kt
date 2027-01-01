@@ -69,7 +69,7 @@ import com.reelweft.ui.Motion
 import com.reelweft.ui.UpdateUi
 import com.reelweft.ui.WidthSize
 import com.reelweft.ui.components.ErrorState
-import com.reelweft.ui.components.LoadingState
+import com.reelweft.ui.components.HomeLoadingSkeleton
 import com.reelweft.ui.components.PosterCard
 import com.reelweft.ui.rememberInteractionScale
 import com.reelweft.ui.rememberWidthSize
@@ -115,7 +115,7 @@ fun HomeScreen(viewModel: AppViewModel) {
                         exit = fadeOut(tween(Motion.Fast)) + shrinkVertically(tween(Motion.Medium)),
                     ) {
                         update.info?.let { info ->
-                            UpdateBanner(info = info, onView = { viewModel.selectTab(HomeTab.SETTINGS) })
+                            UpdateBanner(info = info, onView = viewModel::openSettings)
                         }
                     }
                 }
@@ -127,7 +127,7 @@ fun HomeScreen(viewModel: AppViewModel) {
                     span = { GridItemSpan(maxLineSpan) },
                     contentType = "state",
                 ) {
-                    LoadingState(Modifier.height(280.dp), "Loading the home feed…")
+                    HomeLoadingSkeleton()
                 }
                 state.error != null && state.data.isEmpty() -> item(
                     key = "error",

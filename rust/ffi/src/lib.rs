@@ -502,16 +502,25 @@ async fn handle_call_blocking(method: String, args: String) -> String {
             Err(e) => Err(e),
         },
         "search" => match parse_args::<SearchArgs>(&args) {
-            Ok(a) => match provider(&a.provider) {
-                Ok(p) => service()
-                    .search_typed(p, &a.query, a.page)
-                    .await
-                    .map_err(|e| provider_error(e, p))
-                    .and_then(|items| {
-                        serde_json::to_value(json!({ "items": items })).map_err(|e| e.to_string())
-                    }),
-                Err(e) => Err(e),
-            },
+            Ok(a) => {
+                let search = if a.provider.trim().eq_ignore_ascii_case("all") {
+                    service()
+                        .search_all_typed(&a.query, a.page)
+                        .await
+                        .map_err(|e| format!("Could not search any provider. {e}"))
+                } else {
+                    match provider(&a.provider) {
+                        Ok(p) => service()
+                            .search_typed(p, &a.query, a.page)
+                            .await
+                            .map_err(|e| provider_error(e, p)),
+                        Err(e) => Err(e),
+                    }
+                };
+                search.and_then(|items| {
+                    serde_json::to_value(json!({ "items": items })).map_err(|e| e.to_string())
+                })
+            }
             Err(e) => Err(e),
         },
         "suggest" => match parse_args::<SearchArgs>(&args) {
@@ -787,5 +796,11 @@ mod tests {
         let response: Value = serde_json::from_str(&call("health", "{}")).unwrap();
         assert_eq!(response["ok"], true);
         assert_eq!(response["data"]["engine"], "reelweft-core");
+    }
+
+    #[test]
+    fn all_is_not_a_concrete_provider() {
+        assert!(provider("all").is_err());
+        assert!(ProviderKind::parse("all").is_none());
     }
 }

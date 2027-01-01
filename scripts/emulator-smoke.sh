@@ -113,6 +113,10 @@ if tap_ui "$OUT/02-search.xml" --class-name EditText --pick first; then
   if tap_ui "$OUT/03-search-results.xml" --desc-nonempty --exclude-desc "Search" --min-center-y 650 --max-center-y 2100 --pick top; then
     sleep 4
     capture 04-details
+    if tap_ui "$OUT/04-details.xml" --desc "Add to Watchlist" --pick first; then
+      sleep 1
+      capture 04b-watchlist
+    fi
     sleep 8
     adb shell input swipe 540 1850 540 700 350 || true
     sleep 2
@@ -230,6 +234,44 @@ if tap_ui "$OUT/10-downloads.xml" --text "Search" --pick bottom; then
     fi
   fi
 fi
+
+# 8. You tab, watch library sub-screens, Settings and credits footer.
+if ! tap_ui "$OUT/13-search-history-removed.xml" --text "You" --pick bottom; then
+  dump_ui 13-search-history-removed
+  if ! tap_ui "$OUT/13-search-history-removed.xml" --text "You" --pick bottom; then
+    echo "You tab was not reachable from the main screen" >&2
+    exit 1
+  fi
+fi
+sleep 2
+capture 14-you
+if tap_ui "$OUT/14-you.xml" --text "See all" --pick first; then
+  sleep 2
+  capture 14b-you-library
+  adb shell input keyevent 4 || true
+  sleep 2
+  capture 14c-you-return
+fi
+if tap_ui "$OUT/14c-you-return.xml" --desc "Settings" --pick first || tap_ui "$OUT/14-you.xml" --desc "Settings" --pick first; then
+  sleep 2
+  capture 15-settings
+  adb shell input keyevent 4 || true
+  sleep 2
+  capture 16-you-return
+fi
+for ((i = 1; i <= 4; i++)); do
+  adb shell input swipe 540 1750 540 650 350 || true
+  sleep 1
+done
+capture 17-you-scrolled
+for ((i = 1; i <= 5; i++)); do
+  if python3 "$UI" "$OUT/17-you-scrolled.xml" --text "Reelweft is made by" >/dev/null 2>&1; then
+    break
+  fi
+  adb shell input swipe 540 1750 540 650 350 || true
+  sleep 1
+  capture 17-you-scrolled
+done
 
 adb shell dumpsys activity activities > "$OUT/activities.txt" 2>&1 || true
 adb logcat -d > "$OUT/logcat.txt" 2>&1 || true

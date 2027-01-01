@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.History
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -33,7 +35,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
@@ -51,15 +52,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reelweft.BuildConfig
-import com.reelweft.R
+import com.reelweft.data.providerLabel
 import com.reelweft.ui.AppViewModel
+import com.reelweft.ui.HomeTab
 import com.reelweft.ui.LocalNavDockClearance
 import com.reelweft.ui.UpdateUi
+import com.reelweft.ui.components.CreditsFooter
+import com.reelweft.ui.components.ProviderPickerDialog
+import com.reelweft.ui.components.WavyProgressIndicator
 import com.reelweft.ui.components.formatBytes
 import com.reelweft.ui.theme.AppearanceSettings
 import com.reelweft.ui.theme.ThemeMode
@@ -71,10 +75,12 @@ fun SettingsScreen(viewModel: AppViewModel) {
     val updateChannel by viewModel.updateChannel.collectAsStateWithLifecycle()
     val appearance by viewModel.appearance.collectAsStateWithLifecycle()
     val history by viewModel.searchHistory.collectAsStateWithLifecycle()
+    val defaultProvider by viewModel.defaultSearchProvider.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val dockClearance = LocalNavDockClearance.current
     var confirmClearHistory by remember { mutableStateOf(false) }
+    var showProviderPicker by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -85,15 +91,33 @@ fun SettingsScreen(viewModel: AppViewModel) {
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             item(key = "header", contentType = "header") {
-                Column {
-                    Text("Settings", color = colors.onBackground, style = MaterialTheme.typography.displaySmall)
-                    Spacer(Modifier.height(2.dp))
-                    Text("Theme, playback, search and app updates.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        onClick = { viewModel.selectTab(HomeTab.YOU) },
+                        shape = CircleShape,
+                        color = colors.surfaceContainerHigh,
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back to You",
+                            tint = colors.onSurface,
+                            modifier = Modifier.padding(12.dp).size(24.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column {
+                        Text("Settings", color = colors.onBackground, style = MaterialTheme.typography.displaySmall)
+                        Spacer(Modifier.height(2.dp))
+                        Text("Theme, playback, search and app updates.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                    }
                 }
             }
 
             item(key = "appearance", contentType = "card") { AppearanceCard(appearance, viewModel) }
             item(key = "playback", contentType = "card") { PlaybackCard(appearance, viewModel) }
+            item(key = "default-provider", contentType = "card") {
+                DefaultProviderCard(defaultProvider) { showProviderPicker = true }
+            }
             item(key = "search-history", contentType = "card") {
                 SearchHistoryCard(
                     historyCount = history.size,
@@ -197,6 +221,57 @@ fun SettingsScreen(viewModel: AppViewModel) {
                 }
             },
         )
+    }
+
+    if (showProviderPicker) {
+        ProviderPickerDialog(
+            selectedId = defaultProvider,
+            onSelect = { provider ->
+                viewModel.setDefaultSearchProvider(provider)
+                showProviderPicker = false
+            },
+            onDismiss = { showProviderPicker = false },
+        )
+    }
+}
+
+@Composable
+private fun DefaultProviderCard(provider: String, onChange: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Card(
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = CircleShape, color = colors.primaryContainer) {
+                    Icon(
+                        Icons.Rounded.Tune,
+                        contentDescription = null,
+                        tint = colors.onPrimaryContainer,
+                        modifier = Modifier.padding(10.dp).size(22.dp),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Default search provider", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        "Search opens with ${providerLabel(provider)} selected. You can still switch chips for a single search.",
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            OutlinedButton(
+                onClick = onChange,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = MaterialTheme.shapes.large,
+            ) {
+                Text("Change provider · ${providerLabel(provider)}", fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 
@@ -444,10 +519,9 @@ private fun UpdatesCard(update: UpdateUi, channel: UpdateChannel, viewModel: App
 
             if (update.downloading) {
                 Spacer(Modifier.height(16.dp))
-                LinearProgressIndicator(
-                    progress = { update.progress },
-                    modifier = Modifier.fillMaxWidth().height(8.dp),
-                    trackColor = colors.surfaceContainerHighest,
+                WavyProgressIndicator(
+                    progress = update.progress,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))
                 Text("Downloading update… ${(update.progress * 100).toInt()}%", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
@@ -513,55 +587,5 @@ private fun InfoRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         Text(label, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(88.dp))
         Text(value, color = colors.onSurface, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-    }
-}
-
-@Composable
-private fun CreditsFooter(onOpenProfile: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text("Reelweft is made by", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        Spacer(Modifier.height(8.dp))
-        Surface(
-            onClick = onOpenProfile,
-            shape = MaterialTheme.shapes.extraLarge,
-            color = colors.surfaceContainerLow,
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_github),
-                    contentDescription = null,
-                    tint = colors.onSurface,
-                    modifier = Modifier.size(22.dp),
-                )
-                Spacer(Modifier.width(10.dp))
-                Column {
-                    Text(
-                        "pdev-labs",
-                        color = colors.onSurface,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        "github.com/pdev-labs",
-                        color = colors.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                Icon(
-                    Icons.Rounded.OpenInNew,
-                    contentDescription = null,
-                    tint = colors.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
     }
 }

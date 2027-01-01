@@ -73,6 +73,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -146,8 +147,10 @@ fun PlayerScreen(
     onNext: () -> Unit = {},
     onDismissNavigationError: () -> Unit = {},
     gesturesEnabled: Boolean = true,
+    onProgress: (Long, Long, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
 ) {
     val playbackKey = request.streamUrl to request.subtitleUrl
+    val reportProgress by rememberUpdatedState(onProgress)
     val context = LocalContext.current
     val view = LocalView.current
     val activity = remember(context) { context.findActivity() }
@@ -238,6 +241,13 @@ fun PlayerScreen(
 
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         playing = isPlaying
+                        if (!isPlaying) {
+                            val pos = currentPosition.coerceAtLeast(0L)
+                            if (pos >= 1_000L) {
+                                val dur = duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: durationMs
+                                reportProgress(pos, dur, false, true)
+                            }
+                        }
                     }
 
                     override fun onPlaybackStateChanged(playbackState: Int) {
@@ -250,6 +260,9 @@ fun PlayerScreen(
                 }
                 addListener(listener)
                 setMediaItem(item)
+                if (request.initialPositionMs > 0L) {
+                    seekTo(request.initialPositionMs)
+                }
                 setPlaybackSpeed(playbackSpeed)
                 prepare()
                 playWhenReady = true
@@ -263,6 +276,9 @@ fun PlayerScreen(
     DisposableEffect(lifecycleOwner, player) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
+                val pos = player.currentPosition.coerceAtLeast(0L)
+                val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: durationMs
+                reportProgress(pos, dur, player.playbackState == Player.STATE_ENDED, true)
                 player.pause()
             }
         }
@@ -303,7 +319,18 @@ fun PlayerScreen(
             if (reportedDuration != C.TIME_UNSET && reportedDuration > 0) {
                 durationMs = reportedDuration
             }
+            if (!scrubbing && player.playbackState != Player.STATE_IDLE) {
+                reportProgress(positionMs, durationMs, false, false)
+            }
             delay(400)
+        }
+    }
+
+    LaunchedEffect(playbackEnded) {
+        if (playbackEnded) {
+            val reportedDuration = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: durationMs
+            val finalPosition = player.currentPosition.coerceAtLeast(reportedDuration)
+            reportProgress(finalPosition, reportedDuration, true, true)
         }
     }
 
@@ -335,6 +362,8 @@ fun PlayerScreen(
     LaunchedEffect(playbackKey, playbackEnded, request.hasNext) {
         if (playbackEnded && request.hasNext && !autoAdvanceHandled) {
             autoAdvanceHandled = true
+            val reportedDuration = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: durationMs
+            reportProgress(reportedDuration.coerceAtLeast(player.currentPosition), reportedDuration, true, true)
             if (!navigation.switching) {
                 onNext()
             }
