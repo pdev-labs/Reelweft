@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -38,6 +39,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reelweft.ui.screens.DetailsScreen
+import com.reelweft.ui.screens.DownloadsScreen
 import com.reelweft.ui.screens.HomeScreen
 import com.reelweft.ui.screens.PlayerScreen
 import com.reelweft.ui.screens.SearchScreen
@@ -48,6 +50,7 @@ private data class NavDestination(val tab: HomeTab, val label: String, val icon:
 private val destinations = listOf(
     NavDestination(HomeTab.HOME, "Home", Icons.Rounded.Home),
     NavDestination(HomeTab.SEARCH, "Search", Icons.Rounded.Search),
+    NavDestination(HomeTab.DOWNLOADS, "Downloads", Icons.Rounded.Download),
     NavDestination(HomeTab.SETTINGS, "Settings", Icons.Rounded.Settings),
 )
 
@@ -59,7 +62,8 @@ fun ReelweftApp(viewModel: AppViewModel) {
     val configuration = LocalConfiguration.current
     val isTv = (configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
     val useRail = isTv || configuration.screenWidthDp >= 840
-    val tabScreen = screen is Screen.Home || screen is Screen.Search || screen is Screen.Settings
+    val tabScreen = screen is Screen.Home || screen is Screen.Search ||
+        screen is Screen.Downloads || screen is Screen.Settings
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
 
@@ -150,6 +154,7 @@ fun ReelweftApp(viewModel: AppViewModel) {
                         when (screen) {
                             is Screen.Home -> HomeScreen(viewModel)
                             is Screen.Search -> SearchScreen(viewModel)
+                            is Screen.Downloads -> DownloadsScreen(viewModel)
                             is Screen.Details -> DetailsScreen(viewModel)
                             is Screen.Settings -> SettingsScreen(viewModel)
                             is Screen.Player -> Unit

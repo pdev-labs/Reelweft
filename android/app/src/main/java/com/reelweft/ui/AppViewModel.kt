@@ -1,6 +1,11 @@
 package com.reelweft.ui
 
 import android.app.Application
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.reelweft.BuildConfig
@@ -11,6 +16,13 @@ import com.reelweft.data.NativeReelweftRepository
 import com.reelweft.data.PlaybackSource
 import com.reelweft.data.Release
 import com.reelweft.data.SubtitleOption
+import com.reelweft.data.releaseToJson
+import com.reelweft.download.DownloadExporter
+import com.reelweft.download.DownloadItem
+import com.reelweft.download.DownloadPaths
+import com.reelweft.download.DownloadService
+import com.reelweft.download.DownloadState
+import com.reelweft.download.DownloadStore
 import com.reelweft.player.ExternalPlaybackService
 import com.reelweft.update.UpdateInfo
 import com.reelweft.update.UpdateManager
@@ -24,17 +36,21 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 
 enum class HomeTab(val label: String) {
     HOME("Home"),
     SEARCH("Search"),
+    DOWNLOADS("Downloads"),
     SETTINGS("Settings"),
 }
 
 sealed interface Screen {
     data object Home : Screen
     data object Search : Screen
+    data object Downloads : Screen
     data class Details(val item: CatalogItem) : Screen
     data class Player(val request: PlayerRequest) : Screen
     data object Settings : Screen
@@ -108,6 +124,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val pendingPlayback = MutableStateFlow<PendingPlayback?>(null)
     val updateUi = MutableStateFlow(UpdateUi())
     val searchProvider = MutableStateFlow("moviebox")
+    val downloads = DownloadStore.items
 
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val events = _events.asSharedFlow()
@@ -120,6 +137,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var detailJob: kotlinx.coroutines.Job? = null
 
     init {
+        DownloadStore.ensureLoaded(application)
         loadHome()
         checkForUpdates(manual = false)
     }
@@ -143,6 +161,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         screen.value = when (tab) {
             HomeTab.HOME -> Screen.Home
             HomeTab.SEARCH -> Screen.Search
+            HomeTab.DOWNLOADS -> Screen.Downloads
             HomeTab.SETTINGS -> Screen.Settings
         }
     }
@@ -367,13 +386,253 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun downloadSelectedRelease() {
+        val state = details.value
+        if (state.resolving) return
+        val loaded = state.details ?: return
+        val release = state.releases.getOrNull(state.selectedRelease) ?: return
+        val season = loaded.seasons.getOrNull(state.seasonIndex)
+        val episode = season?.episodes?.getOrNull(state.episodeIndex)
+        details.value = state.copy(resolving = true)
+        viewModelScope.launch {
+            try {
+                val source = repository.resolveDownload(release)
+                val captions = try {
+                    if (release.provider == "moviebox" && !release.resourceId.isNullOrBlank()) {
+                        repository.captions(
+                            subjectId = loaded.id.value,
+                            resourceId = release.resourceId,
+                            siblingIds = loaded.siblingIds(),
+                            season = season?.number ?: 0,
+                            episode = episode?.number ?: 0,
+                        )
+                    } else {
+                        emptyList()
+                    }
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                enqueueDownload(
+                    title = loaded.title,
+                    posterUrl = loaded.posterUrl,
+                    release = release,
+                    source = source,
+                    caption = captions.firstOrNull(),
+                )
+            } catch (e: Exception) {
+                emit(friendly(e))
+            } finally {
+                details.value = details.value.copy(resolving = false)
+            }
+        }
+    }
+
+    fun downloadPendingPlayback() {
+        val pending = pendingPlayback.value ?: return
+        pendingPlayback.value = null
+        val posterUrl = details.value.details?.posterUrl
+        viewModelScope.launch {
+            try {
+                val source = repository.resolveDownload(pending.release)
+                enqueueDownload(
+                    title = pending.title,
+                    posterUrl = posterUrl,
+                    release = pending.release,
+                    source = source,
+                    caption = pending.captions.getOrNull(pending.selectedCaption),
+                )
+            } catch (e: Exception) {
+                emit(friendly(e))
+            }
+        }
+    }
+
+    private fun enqueueDownload(
+        title: String,
+        posterUrl: String?,
+        release: Release,
+        source: PlaybackSource,
+        caption: SubtitleOption?,
+    ) {
+        if (DownloadPaths.isUnsupportedManifest(source.url)) {
+            emit("This source is DASH or HLS. Standalone MP4 export for those sources is coming next — pick a direct MP4 source for now.")
+            return
+        }
+        val app = getApplication<Application>()
+        val directory = DownloadPaths.libraryDir(app)
+        val fileName = DownloadPaths.fileNameFor(release, title)
+        val destination = File(directory, fileName).absolutePath
+        val existing = DownloadStore.items.value.firstOrNull { it.filePath == destination }
+        if (existing != null) {
+            when {
+                existing.state == DownloadState.COMPLETED && File(destination).isFile -> {
+                    emit("“$title” is already saved offline.")
+                    return
+                }
+                existing.state != DownloadState.FAILED -> {
+                    emit("“$title” is already in Downloads.")
+                    return
+                }
+                else -> DownloadStore.remove(existing.id)
+            }
+        }
+        val subtitleUrl = caption?.url?.takeIf { it.isNotBlank() }
+        val item = DownloadItem(
+            id = UUID.randomUUID().toString(),
+            title = title,
+            fileName = fileName,
+            filePath = destination,
+            posterUrl = posterUrl,
+            quality = release.displayQuality,
+            releaseJson = releaseToJson(release).toString(),
+            downloadUrl = source.url,
+            headers = source.headers,
+            subtitleUrl = subtitleUrl,
+            subtitlePath = subtitleUrl?.let { DownloadPaths.subtitlePathFor(destination, it) },
+            state = DownloadState.QUEUED,
+        )
+        DownloadStore.add(item)
+        DownloadService.start(app, item.id)
+        emit("Added “$title” to Downloads")
+    }
+
+    fun pauseDownload(item: DownloadItem) {
+        if (item.state == DownloadState.QUEUED) {
+            DownloadStore.markPaused(item.id)
+        } else if (item.state == DownloadState.DOWNLOADING || item.state == DownloadState.PAUSING) {
+            DownloadService.pause(getApplication(), item.id)
+        }
+    }
+
+    fun resumeDownload(item: DownloadItem) {
+        if (item.state != DownloadState.PAUSED && item.state != DownloadState.FAILED) return
+        DownloadStore.markQueued(item.id, refreshSource = true)
+        DownloadService.resume(getApplication(), item.id)
+    }
+
+    fun cancelDownload(item: DownloadItem) {
+        if (item.state == DownloadState.DOWNLOADING || item.state == DownloadState.PAUSING ||
+            item.state == DownloadState.QUEUED
+        ) {
+            DownloadService.cancel(getApplication(), item.id)
+        } else {
+            deleteDownload(item)
+        }
+    }
+
+    fun deleteDownload(item: DownloadItem) {
+        if (item.state == DownloadState.DOWNLOADING || item.state == DownloadState.PAUSING ||
+            item.state == DownloadState.QUEUED
+        ) {
+            DownloadService.cancel(getApplication(), item.id)
+            return
+        }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { repository.removeDownload(item.id) }
+                deleteDownloadFiles(item)
+            }
+            DownloadStore.remove(item.id)
+        }
+    }
+
+    fun playDownloaded(item: DownloadItem) {
+        val file = File(item.filePath)
+        if (!file.isFile) {
+            emit("That offline file is no longer on this device.")
+            return
+        }
+        val subtitleFile = item.subtitlePath?.let(::File)?.takeIf { it.isFile }
+        screen.value = Screen.Player(
+            PlayerRequest(
+                title = item.title,
+                streamUrl = Uri.fromFile(file).toString(),
+                subtitleUrl = subtitleFile?.let { Uri.fromFile(it).toString() },
+                subtitleMimeType = DownloadPaths.subtitleMimeForPath(subtitleFile?.absolutePath),
+                subtitleName = subtitleFile?.name,
+                sourceLabel = "Offline · ${item.quality}",
+            ),
+        )
+    }
+
+    fun openDownloadInExternalPlayer(item: DownloadItem) {
+        val app = getApplication<Application>()
+        val file = File(item.filePath)
+        if (!file.isFile) {
+            emit("That offline file is no longer on this device.")
+            return
+        }
+        try {
+            val uri = FileProvider.getUriForFile(app, "${BuildConfig.APPLICATION_ID}.downloads", file)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "video/mp4")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                putExtra("title", item.title)
+            }
+            app.startActivity(
+                Intent.createChooser(intent, "Play with").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        } catch (_: ActivityNotFoundException) {
+            emit("No app on this device can open this video. Install VLC or another player.")
+        } catch (e: Exception) {
+            emit("Could not open another player: ${friendly(e)}")
+        }
+    }
+
+    fun exportDownload(item: DownloadItem) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            emit("Choose where to save the exported file.")
+            return
+        }
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    DownloadExporter.exportToMovies(app, File(item.filePath), item.fileName)
+                }
+                emit("Exported to Movies/Reelweft")
+            } catch (e: Exception) {
+                emit("Export failed: ${friendly(e)}")
+            }
+        }
+    }
+
+    fun exportDownloadToUri(item: DownloadItem, uri: Uri?) {
+        if (uri == null) return
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    DownloadExporter.copyToUri(app, File(item.filePath), uri)
+                }
+                emit("Exported “${item.fileName}”")
+            } catch (e: Exception) {
+                emit("Export failed: ${friendly(e)}")
+            }
+        }
+    }
+
+    private fun deleteDownloadFiles(item: DownloadItem) {
+        runCatching { File(item.filePath).delete() }
+        runCatching { File("${item.filePath}.part").delete() }
+        runCatching { File("${item.filePath}.part.json").delete() }
+        runCatching { File("${item.filePath}.part.lock").delete() }
+        item.subtitlePath?.let { runCatching { File(it).delete() } }
+    }
+
     private fun previousRelay(): String? = currentRelaySession
 
     fun closePlayer() {
         val session = currentRelaySession
         currentRelaySession = null
-        screen.value = Screen.Details(details.value.item ?: return)
-        viewModelScope.launch { repository.stopRelay(session) }
+        if (session != null) {
+            viewModelScope.launch { repository.stopRelay(session) }
+        }
+        screen.value = when {
+            activeTab.value == HomeTab.DOWNLOADS -> Screen.Downloads
+            details.value.item != null -> Screen.Details(details.value.item!!)
+            else -> Screen.Home
+        }
     }
 
     fun checkForUpdates(manual: Boolean = true) {

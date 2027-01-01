@@ -8,7 +8,7 @@ Reelweft is the GPLv3 Android successor to [MovieBox-Tui](https://github.com/mes
 
 ## Project status
 
-Under active development. The current milestone is a CI-signed development build with provider browsing, search, details, embedded Media3 playback, external-player handoff, GitHub-based updates and a Material You interface in Reelweft blue. Offline downloads are the next milestone.
+Under active development. The current milestone is a CI-signed development build with provider browsing, search, details, embedded Media3 playback, external-player handoff, GitHub-based updates, a Material You interface in Reelweft blue, and direct-MP4 offline downloads. DASH/HLS standalone MP4 export is the next milestone.
 
 - **App ID:** `com.reelweft`
 - **Material You UI:** Compose Material 3 with tonal blue surfaces, large rounded shapes, system/light/dark appearance and optional Android 12+ wallpaper colours in Settings. The launcher icon, TV banner and player controls follow the same blue palette, with a monochrome themed-icon layer on Android 13+.
@@ -16,6 +16,7 @@ Under active development. The current milestone is a CI-signed development build
 - **Android TV:** same APK, leanback launcher entry, blue TV banner, remote-friendly focus and D-pad navigation.
 - **Playback:** Media3/ExoPlayer with side-loaded subtitles and custom Material You controls (seek bar, ±10 seconds, play/pause). Signed URLs and DASH rewrites go through an in-process loopback relay; no child process is spawned.
 - **VLC and external players:** the playback sheet's **Another app** action starts a foreground relay service and hands a local stream URL to Android's app chooser.
+- **Offline downloads:** the **Downloads** tab manages a persistent queue with resume metadata, pause/resume/cancel/retry, a foreground progress notification, and an offline library. Files stay in Reelweft's app-managed library for reliable offline playback and VLC handoff; **Export** copies a finished MP4 into public `Movies/Reelweft` (MediaStore on Android 10+, system file picker on Android 8–9). Direct MP4 sources are supported now; DASH/HLS remuxing to a single MP4 is planned next.
 - **Updates:** development builds are published as GitHub prereleases. The app checks for them in Settings, downloads the right APK, verifies its checksum and signing certificate, and hands it to Android's package installer.
 - **Privacy:** no telemetry. The GitHub update check is the only automatic external request made by the app itself.
 

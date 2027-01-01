@@ -21,8 +21,20 @@ interface ReelweftRepository {
         episode: Int,
     ): List<SubtitleOption>
     suspend fun resolve(release: Release): PlaybackSource
+    suspend fun resolveDownload(release: Release): PlaybackSource
     suspend fun startRelay(source: PlaybackSource, subtitleUrl: String?): RelayInfo
     suspend fun stopRelay(sessionId: String? = null)
+    suspend fun startDownload(
+        jobId: String,
+        url: String,
+        headers: List<Pair<String, String>>,
+        destination: String,
+    ): DownloadJobStatus
+    suspend fun downloadStatuses(): List<DownloadJobStatus>
+    suspend fun pauseDownload(jobId: String): DownloadJobStatus
+    suspend fun cancelDownload(jobId: String)
+    suspend fun removeDownload(jobId: String)
+    suspend fun saveSubtitle(url: String, headers: List<Pair<String, String>>, destination: String)
 }
 
 class NativeReelweftRepository(context: Context) : ReelweftRepository {
@@ -91,18 +103,22 @@ class NativeReelweftRepository(context: Context) : ReelweftRepository {
         return toObjectList(data).map(::parseSubtitle)
     }
 
-    override suspend fun resolve(release: Release): PlaybackSource {
-        val data = call("resolve", JSONObject().put("release", releaseToJson(release)).put("download", false))
+    override suspend fun resolve(release: Release): PlaybackSource = resolveRelease(release, download = false)
+
+    override suspend fun resolveDownload(release: Release): PlaybackSource = resolveRelease(release, download = true)
+
+    private suspend fun resolveRelease(release: Release, download: Boolean): PlaybackSource {
+        val data = call(
+            "resolve",
+            JSONObject().put("release", releaseToJson(release)).put("download", download),
+        )
         return parsePlaybackSource(data)
     }
 
     override suspend fun startRelay(source: PlaybackSource, subtitleUrl: String?): RelayInfo {
-        val headers = JSONArray().apply {
-            source.headers.forEach { (name, value) -> put(JSONArray().put(name).put(value)) }
-        }
         val args = JSONObject()
             .put("url", source.url)
-            .put("headers", headers)
+            .put("headers", headersToJson(source.headers))
             .put("subtitleUrl", subtitleUrl ?: JSONObject.NULL)
             .put("maxHeight", source.maxHeight ?: JSONObject.NULL)
         return parseRelay(call("startRelay", args))
@@ -118,6 +134,58 @@ class NativeReelweftRepository(context: Context) : ReelweftRepository {
             }
         }
     }
+
+    override suspend fun startDownload(
+        jobId: String,
+        url: String,
+        headers: List<Pair<String, String>>,
+        destination: String,
+    ): DownloadJobStatus {
+        val args = JSONObject()
+            .put("jobId", jobId)
+            .put("url", url)
+            .put("headers", headersToJson(headers))
+            .put("destination", destination)
+        return parseDownloadJobStatus(call("downloadStart", args))
+    }
+
+    override suspend fun downloadStatuses(): List<DownloadJobStatus> {
+        val data = call("downloadStatus")
+        val items = data.optJSONArray("items") ?: return emptyList()
+        return (0 until items.length()).mapNotNull { index ->
+            items.optJSONObject(index)?.let(::parseDownloadJobStatus)
+        }
+    }
+
+    override suspend fun pauseDownload(jobId: String): DownloadJobStatus =
+        parseDownloadJobStatus(call("downloadPause", JSONObject().put("jobId", jobId)))
+
+    override suspend fun cancelDownload(jobId: String) {
+        call("downloadCancel", JSONObject().put("jobId", jobId))
+    }
+
+    override suspend fun removeDownload(jobId: String) {
+        call("downloadRemove", JSONObject().put("jobId", jobId))
+    }
+
+    override suspend fun saveSubtitle(
+        url: String,
+        headers: List<Pair<String, String>>,
+        destination: String,
+    ) {
+        call(
+            "saveSubtitle",
+            JSONObject()
+                .put("url", url)
+                .put("headers", headersToJson(headers))
+                .put("destination", destination),
+        )
+    }
+
+    private fun headersToJson(headers: List<Pair<String, String>>): JSONArray =
+        JSONArray().apply {
+            headers.forEach { (name, value) -> put(JSONArray().put(name).put(value)) }
+        }
 
     private fun toObjectList(data: JSONObject): List<JSONObject> {
         val array = data.optJSONArray("items") ?: return emptyList()

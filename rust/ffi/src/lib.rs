@@ -6,23 +6,56 @@
 //! to exercise through Rust unit tests.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use jni::JNIEnv;
 use jni::objects::{JClass, JString};
 use jni::sys::jstring;
 use reelweft_core::config;
+use reelweft_core::download::DownloadOutcome;
 use reelweft_core::providers::models::{
     MediaDetails, PlaybackSource, ProviderError, ProviderKind, Release, ResolutionIntent,
 };
 use reelweft_core::proxy::RelaySession;
-use reelweft_core::service::MovieBoxService;
+use reelweft_core::service::{MovieBoxService, fetch_subtitle_bytes};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
 static SERVICE: OnceLock<MovieBoxService> = OnceLock::new();
 static RELAYS: OnceLock<Mutex<HashMap<String, RelaySession>>> = OnceLock::new();
+static DOWNLOADS: OnceLock<Mutex<HashMap<String, DownloadJob>>> = OnceLock::new();
+
+struct DownloadJob {
+    id: String,
+    destination: String,
+    status: String,
+    downloaded: u64,
+    total: Option<u64>,
+    bytes_per_second: f64,
+    error: Option<String>,
+    cancel: Arc<AtomicBool>,
+    discard: Arc<AtomicBool>,
+    generation: u64,
+}
+
+fn downloads() -> &'static Mutex<HashMap<String, DownloadJob>> {
+    DOWNLOADS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn job_json(job: &DownloadJob) -> Value {
+    json!({
+        "jobId": job.id,
+        "state": job.status,
+        "downloaded": job.downloaded,
+        "total": job.total,
+        "bytesPerSecond": job.bytes_per_second,
+        "error": job.error,
+        "destination": job.destination,
+    })
+}
 
 fn runtime() -> &'static tokio::runtime::Runtime {
     RUNTIME.get_or_init(|| {
@@ -127,6 +160,207 @@ struct RelayArgs {
 struct StopRelayArgs {
     #[serde(default)]
     session_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DownloadStartArgs {
+    job_id: String,
+    url: String,
+    #[serde(default)]
+    headers: Vec<(String, String)>,
+    destination: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DownloadJobArgs {
+    job_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveSubtitleArgs {
+    url: String,
+    #[serde(default)]
+    headers: Vec<(String, String)>,
+    destination: String,
+}
+
+async fn cleanup_download_files(destination: &Path) {
+    let _ = tokio::fs::remove_file(destination).await;
+    for suffix in ["part", "part.json", "part.lock"] {
+        let mut name = destination.as_os_str().to_os_string();
+        name.push(".");
+        name.push(suffix);
+        let _ = tokio::fs::remove_file(PathBuf::from(name)).await;
+    }
+}
+
+fn spawn_download_job(
+    job_id: String,
+    url: String,
+    destination: PathBuf,
+    client: reqwest::Client,
+    generation: u64,
+    cancel: Arc<AtomicBool>,
+    discard: Arc<AtomicBool>,
+) {
+    runtime().spawn(async move {
+        let report_id = job_id.clone();
+        let outcome = reelweft_core::download::download(
+            &client,
+            &url,
+            destination.as_path(),
+            Arc::clone(&cancel),
+            move |progress| {
+                if let Ok(mut guard) = downloads().lock()
+                    && let Some(job) = guard.get_mut(&report_id)
+                    && job.generation == generation
+                    && job.status == "running"
+                {
+                    job.downloaded = progress.downloaded;
+                    job.total = progress.total;
+                    job.bytes_per_second = progress.bytes_per_second;
+                }
+            },
+        )
+        .await;
+        let discarded = discard.load(Ordering::Relaxed);
+        if let Ok(mut guard) = downloads().lock()
+            && let Some(job) = guard.get_mut(&job_id)
+            && job.generation == generation
+        {
+            if discarded {
+                job.status = "cancelled".into();
+                job.downloaded = 0;
+                job.total = None;
+                job.bytes_per_second = 0.0;
+                job.error = None;
+            } else {
+                match outcome {
+                    Ok(DownloadOutcome::Completed { bytes }) => {
+                        job.status = "completed".into();
+                        job.downloaded = bytes;
+                        job.total = Some(bytes);
+                        job.bytes_per_second = 0.0;
+                        job.error = None;
+                    }
+                    Ok(DownloadOutcome::Paused { bytes }) => {
+                        job.status = "paused".into();
+                        job.downloaded = bytes;
+                        job.bytes_per_second = 0.0;
+                    }
+                    Err(error) => {
+                        job.status = "failed".into();
+                        job.bytes_per_second = 0.0;
+                        job.error = Some(error.user_message());
+                    }
+                }
+            }
+        }
+        if discarded {
+            cleanup_download_files(&destination).await;
+        }
+    });
+}
+
+fn start_download(a: DownloadStartArgs) -> Result<Value, String> {
+    let clean = a
+        .url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if !reelweft_core::net::is_http_url(&a.url) {
+        return Err("This source does not have a downloadable HTTP address.".into());
+    }
+    if reelweft_core::util::is_dash_url(&a.url) || clean.ends_with(".m3u8") {
+        return Err(
+            "This source is a DASH or HLS stream. Standalone MP4 export for those sources is coming next; pick a direct MP4 source for now."
+                .into(),
+        );
+    }
+    let destination = PathBuf::from(&a.destination);
+    if destination.as_os_str().is_empty() {
+        return Err("Download destination is missing.".into());
+    }
+    if let Some(parent) = destination.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("could not create download folder: {e}"))?;
+    }
+    let client = reelweft_core::download::build_download_client(&a.headers)?;
+
+    let (snapshot, generation, cancel, discard) = {
+        let mut guard = downloads()
+            .lock()
+            .map_err(|_| "download registry is unavailable".to_string())?;
+        if let Some(job) = guard.get_mut(&a.job_id) {
+            if job.status == "running" {
+                return Ok(job_json(job));
+            }
+            if job.status == "completed" && Path::new(&job.destination).is_file() {
+                return Ok(job_json(job));
+            }
+            job.destination = a.destination.clone();
+            job.status = "running".into();
+            job.error = None;
+            job.bytes_per_second = 0.0;
+            job.generation = job.generation.wrapping_add(1);
+            job.cancel = Arc::new(AtomicBool::new(false));
+            job.discard = Arc::new(AtomicBool::new(false));
+            let generation = job.generation;
+            let cancel = Arc::clone(&job.cancel);
+            let discard = Arc::clone(&job.discard);
+            (job_json(job), generation, cancel, discard)
+        } else {
+            let cancel = Arc::new(AtomicBool::new(false));
+            let discard = Arc::new(AtomicBool::new(false));
+            let job = DownloadJob {
+                id: a.job_id.clone(),
+                destination: a.destination.clone(),
+                status: "running".into(),
+                downloaded: 0,
+                total: None,
+                bytes_per_second: 0.0,
+                error: None,
+                cancel: Arc::clone(&cancel),
+                discard: Arc::clone(&discard),
+                generation: 1,
+            };
+            let value = job_json(&job);
+            guard.insert(a.job_id.clone(), job);
+            (value, 1, cancel, discard)
+        }
+    };
+    spawn_download_job(
+        a.job_id,
+        a.url,
+        destination,
+        client,
+        generation,
+        cancel,
+        discard,
+    );
+    Ok(snapshot)
+}
+
+async fn save_subtitle_file(a: SaveSubtitleArgs) -> Result<Value, String> {
+    let destination = PathBuf::from(&a.destination);
+    let bytes = fetch_subtitle_bytes(service().http_client(), &a.url, &a.headers, 8).await?;
+    if let Some(parent) = destination.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|e| format!("could not create subtitle folder: {e}"))?;
+    }
+    tokio::fs::write(&destination, &bytes)
+        .await
+        .map_err(|e| format!("could not save subtitle: {e}"))?;
+    Ok(json!({ "saved": true, "bytes": bytes.len() }))
 }
 
 fn one() -> usize {
@@ -299,6 +533,68 @@ async fn handle_call_blocking(method: String, args: String) -> String {
                 }
                 Ok(json!({ "stopped": true }))
             }
+            Err(e) => Err(e),
+        },
+        "downloadStart" => match parse_args::<DownloadStartArgs>(&args) {
+            Ok(a) => start_download(a),
+            Err(e) => Err(e),
+        },
+        "downloadStatus" => {
+            let items: Vec<Value> = match downloads().lock() {
+                Ok(guard) => guard.values().map(job_json).collect(),
+                Err(_) => return err("download registry is unavailable"),
+            };
+            Ok(json!({ "items": items }))
+        }
+        "downloadPause" => match parse_args::<DownloadJobArgs>(&args) {
+            Ok(a) => (|| -> Result<Value, String> {
+                let mut guard = downloads()
+                    .lock()
+                    .map_err(|_| "download registry is unavailable".to_string())?;
+                let job = guard
+                    .get_mut(&a.job_id)
+                    .ok_or_else(|| "download job was not found".to_string())?;
+                if job.status == "running" {
+                    job.cancel.store(true, Ordering::Relaxed);
+                }
+                Ok(job_json(job))
+            })(),
+            Err(e) => Err(e),
+        },
+        "downloadCancel" => match parse_args::<DownloadJobArgs>(&args) {
+            Ok(a) => {
+                if let Ok(mut guard) = downloads().lock()
+                    && let Some(job) = guard.get_mut(&a.job_id)
+                {
+                    job.cancel.store(true, Ordering::Relaxed);
+                    job.discard.store(true, Ordering::Relaxed);
+                    job.status = "cancelled".into();
+                    job.bytes_per_second = 0.0;
+                    job.downloaded = 0;
+                    job.total = None;
+                    job.error = None;
+                }
+                Ok(json!({ "cancelled": true }))
+            }
+            Err(e) => Err(e),
+        },
+        "downloadRemove" => match parse_args::<DownloadJobArgs>(&args) {
+            Ok(a) => (|| -> Result<Value, String> {
+                let mut guard = downloads()
+                    .lock()
+                    .map_err(|_| "download registry is unavailable".to_string())?;
+                if let Some(job) = guard.get(&a.job_id)
+                    && job.status == "running"
+                {
+                    return Err("Cancel the download before deleting it.".into());
+                }
+                guard.remove(&a.job_id);
+                Ok(json!({ "removed": true }))
+            })(),
+            Err(e) => Err(e),
+        },
+        "saveSubtitle" => match parse_args::<SaveSubtitleArgs>(&args) {
+            Ok(a) => save_subtitle_file(a).await,
             Err(e) => Err(e),
         },
         other => Err(format!("unknown bridge method: {other}")),

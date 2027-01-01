@@ -1,0 +1,282 @@
+package com.reelweft.download
+
+import android.content.Context
+import android.os.Environment
+import android.util.Log
+import com.reelweft.data.Release
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+enum class DownloadState(val wire: String) {
+    QUEUED("queued"),
+    DOWNLOADING("downloading"),
+    PAUSING("pausing"),
+    PAUSED("paused"),
+    COMPLETED("completed"),
+    FAILED("failed"),
+}
+
+data class DownloadItem(
+    val id: String,
+    val title: String,
+    val fileName: String,
+    val filePath: String,
+    val posterUrl: String?,
+    val quality: String,
+    val releaseJson: String,
+    val downloadUrl: String,
+    val headers: List<Pair<String, String>>,
+    val subtitleUrl: String?,
+    val subtitlePath: String?,
+    val state: DownloadState,
+    val downloaded: Long = 0L,
+    val total: Long? = null,
+    val bytesPerSecond: Double = 0.0,
+    val error: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val refreshSource: Boolean = false,
+)
+
+object DownloadPaths {
+    fun libraryDir(context: Context): File {
+        val external = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)
+        val dir = if (external != null) {
+            File(external, "Reelweft")
+        } else {
+            File(context.filesDir, "Reelweft")
+        }
+        if (!dir.exists()) dir.mkdirs()
+        return dir
+    }
+
+    fun sanitizeStem(input: String): String {
+        val cleaned = input
+            .take(110)
+            .map { character ->
+                if (character.isISOControl() || character in "/\\:*?\"<>|") '_' else character
+            }
+            .joinToString("")
+            .trim('.', ' ', '_')
+        return cleaned.ifBlank { "Reelweft download" }
+    }
+
+    fun fileNameFor(release: Release, title: String): String {
+        val base = release.filename.takeIf { it.isNotBlank() } ?: "$title ${release.displayQuality}"
+        val stem = sanitizeStem(base)
+        return if (stem.endsWith(".mp4", ignoreCase = true)) stem else "$stem.mp4"
+    }
+
+    fun subtitlePathFor(videoPath: String, subtitleUrl: String): String {
+        val clean = subtitleUrl.substringBefore('?').substringBefore('#').lowercase()
+        val ext = when {
+            clean.endsWith(".vtt") -> "vtt"
+            clean.endsWith(".srt") -> "srt"
+            clean.endsWith(".ass") -> "ass"
+            clean.endsWith(".ssa") -> "ssa"
+            clean.endsWith(".ttml") -> "ttml"
+            clean.endsWith(".xml") -> "ttml"
+            else -> "vtt"
+        }
+        val file = File(videoPath)
+        return File(file.parentFile, "${file.nameWithoutExtension}.$ext").absolutePath
+    }
+
+    fun subtitleMimeForPath(path: String?): String? {
+        if (path.isNullOrBlank()) return null
+        return when (path.substringBefore('?').substringBefore('#').substringAfterLast('.', "").lowercase()) {
+            "vtt" -> "text/vtt"
+            "srt" -> "application/x-subrip"
+            "ass", "ssa" -> "text/x-ssa"
+            "ttml", "xml" -> "application/ttml+xml"
+            else -> "text/vtt"
+        }
+    }
+
+    fun isUnsupportedManifest(url: String): Boolean {
+        val clean = url.substringBefore('?').substringBefore('#').lowercase()
+        return clean.endsWith(".mpd") || clean.endsWith(".m3u8") || clean.contains("/dash/")
+    }
+}
+
+object DownloadStore {
+    private const val TAG = "ReelweftDownloads"
+    private const val FILE_NAME = "downloads.json"
+
+    private val lock = Any()
+    private var appContext: Context? = null
+    private var loaded = false
+    private val _items = MutableStateFlow<List<DownloadItem>>(emptyList())
+    val items: StateFlow<List<DownloadItem>> = _items.asStateFlow()
+
+    fun ensureLoaded(context: Context) {
+        synchronized(lock) {
+            if (loaded) return
+            appContext = context.applicationContext
+            loaded = true
+            val loadedItems = readItems(appContext!!)
+            val recovered = loadedItems.map { item ->
+                if (item.state == DownloadState.DOWNLOADING || item.state == DownloadState.PAUSING ||
+                    item.state == DownloadState.QUEUED
+                ) {
+                    item.copy(
+                        state = DownloadState.PAUSED,
+                        bytesPerSecond = 0.0,
+                        error = "Interrupted. Tap resume to continue.",
+                        refreshSource = true,
+                    )
+                } else {
+                    item
+                }
+            }
+            _items.value = recovered
+            if (recovered != loadedItems) persistLocked()
+        }
+    }
+
+    fun find(id: String): DownloadItem? = _items.value.firstOrNull { it.id == id }
+
+    fun add(item: DownloadItem) {
+        synchronized(lock) {
+            _items.value = _items.value.filterNot { it.id == item.id } + item
+            persistLocked()
+        }
+    }
+
+    fun update(
+        id: String,
+        persist: Boolean = true,
+        transform: (DownloadItem) -> DownloadItem,
+    ): DownloadItem? {
+        synchronized(lock) {
+            var changed: DownloadItem? = null
+            _items.value = _items.value.map { item ->
+                if (item.id == id) {
+                    transform(item).also { changed = it }
+                } else {
+                    item
+                }
+            }
+            if (changed != null && persist) persistLocked()
+            return changed
+        }
+    }
+
+    fun remove(id: String) {
+        synchronized(lock) {
+            _items.value = _items.value.filterNot { it.id == id }
+            persistLocked()
+        }
+    }
+
+    fun markQueued(id: String, refreshSource: Boolean): DownloadItem? =
+        update(id) { item ->
+            item.copy(
+                state = DownloadState.QUEUED,
+                error = null,
+                bytesPerSecond = 0.0,
+                refreshSource = refreshSource || item.refreshSource,
+            )
+        }
+
+    fun markPaused(id: String): DownloadItem? =
+        update(id) { item ->
+            if (item.state == DownloadState.QUEUED || item.state == DownloadState.DOWNLOADING ||
+                item.state == DownloadState.PAUSING
+            ) {
+                item.copy(state = DownloadState.PAUSED, bytesPerSecond = 0.0, error = null)
+            } else {
+                item
+            }
+        }
+
+    fun persist() {
+        synchronized(lock) { persistLocked() }
+    }
+
+    private fun persistLocked() {
+        val context = appContext ?: return
+        runCatching {
+            val array = JSONArray()
+            _items.value.forEach { item -> array.put(itemToJson(item)) }
+            val target = File(context.filesDir, FILE_NAME)
+            val temp = File(context.filesDir, "$FILE_NAME.tmp")
+            temp.writeText(array.toString())
+            if (!temp.renameTo(target)) {
+                target.writeText(array.toString())
+                temp.delete()
+            }
+        }.onFailure { Log.w(TAG, "Could not save download queue: ${it.message}") }
+    }
+
+    private fun readItems(context: Context): List<DownloadItem> {
+        val file = File(context.filesDir, FILE_NAME)
+        if (!file.isFile) return emptyList()
+        return runCatching {
+            val array = JSONArray(file.readText())
+            (0 until array.length()).mapNotNull { index ->
+                val json = array.optJSONObject(index) ?: return@mapNotNull null
+                runCatching { itemFromJson(json) }.getOrNull()
+            }
+        }.onFailure { Log.w(TAG, "Could not read download queue: ${it.message}") }
+            .getOrDefault(emptyList())
+    }
+
+    private fun itemToJson(item: DownloadItem): JSONObject = JSONObject().apply {
+        put("id", item.id)
+        put("title", item.title)
+        put("fileName", item.fileName)
+        put("filePath", item.filePath)
+        put("posterUrl", item.posterUrl ?: JSONObject.NULL)
+        put("quality", item.quality)
+        put("releaseJson", item.releaseJson)
+        put("downloadUrl", item.downloadUrl)
+        put("headers", JSONArray().apply {
+            item.headers.forEach { (name, value) -> put(JSONArray().put(name).put(value)) }
+        })
+        put("subtitleUrl", item.subtitleUrl ?: JSONObject.NULL)
+        put("subtitlePath", item.subtitlePath ?: JSONObject.NULL)
+        put("state", item.state.wire)
+        put("downloaded", item.downloaded)
+        put("total", item.total ?: JSONObject.NULL)
+        put("bytesPerSecond", item.bytesPerSecond)
+        put("error", item.error ?: JSONObject.NULL)
+        put("createdAt", item.createdAt)
+        put("refreshSource", item.refreshSource)
+    }
+
+    private fun itemFromJson(json: JSONObject): DownloadItem {
+        val headersArray = json.optJSONArray("headers")
+        val headers = headersArray?.let { array ->
+            (0 until array.length()).mapNotNull { index ->
+                val pair = array.optJSONArray(index) ?: return@mapNotNull null
+                if (pair.length() < 2) null else pair.optString(0) to pair.optString(1)
+            }
+        } ?: emptyList()
+        val state = DownloadState.entries.firstOrNull { it.wire == json.optString("state") }
+            ?: DownloadState.PAUSED
+        return DownloadItem(
+            id = json.getString("id"),
+            title = json.optString("title"),
+            fileName = json.optString("fileName"),
+            filePath = json.getString("filePath"),
+            posterUrl = json.optString("posterUrl").takeIf { it.isNotBlank() && !json.isNull("posterUrl") },
+            quality = json.optString("quality"),
+            releaseJson = json.optString("releaseJson"),
+            downloadUrl = json.optString("downloadUrl"),
+            headers = headers,
+            subtitleUrl = json.optString("subtitleUrl").takeIf { it.isNotBlank() && !json.isNull("subtitleUrl") },
+            subtitlePath = json.optString("subtitlePath").takeIf { it.isNotBlank() && !json.isNull("subtitlePath") },
+            state = state,
+            downloaded = json.optLong("downloaded", 0L),
+            total = if (json.isNull("total")) null else json.optLong("total").takeIf { it > 0L },
+            bytesPerSecond = json.optDouble("bytesPerSecond", 0.0),
+            error = json.optString("error").takeIf { it.isNotBlank() && !json.isNull("error") },
+            createdAt = json.optLong("createdAt", System.currentTimeMillis()),
+            refreshSource = json.optBoolean("refreshSource", false),
+        )
+    }
+}

@@ -98,6 +98,17 @@ if tap_ui "$OUT/02-search.xml" --class-name EditText --pick first; then
   fi
 fi
 
+# 6. Return to the main tabs and open the Downloads section.
+adb shell input keyevent 4 || true
+sleep 2
+adb shell input keyevent 4 || true
+sleep 2
+dump_ui 09-main
+if tap_ui "$OUT/09-main.xml" --text "Downloads" --pick bottom; then
+  sleep 2
+  capture 10-downloads
+fi
+
 adb shell dumpsys activity activities > "$OUT/activities.txt" 2>&1 || true
 adb logcat -d > "$OUT/logcat.txt" 2>&1 || true
 if ! adb shell pidof "$PKG" >/dev/null 2>&1; then

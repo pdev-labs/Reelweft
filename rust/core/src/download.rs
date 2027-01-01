@@ -1,6 +1,9 @@
 use reqwest::{
     Client, StatusCode,
-    header::{ACCEPT_RANGES, CONTENT_RANGE, ETAG, IF_RANGE, LAST_MODIFIED, RANGE},
+    header::{
+        ACCEPT_RANGES, CONTENT_RANGE, ETAG, HeaderMap, HeaderName, HeaderValue, IF_RANGE,
+        LAST_MODIFIED, RANGE, USER_AGENT,
+    },
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -17,7 +20,30 @@ use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 const MAX_ATTEMPTS: usize = 4;
 const SEGMENT_THRESHOLD: u64 = 8 * 1024 * 1024;
 const MAX_SEGMENTS: usize = 16;
-pub const DEFAULT_STREAM_NAME: &str = "MovieBox-Tui_Stream";
+pub const DEFAULT_STREAM_NAME: &str = "Reelweft_Stream";
+
+/// Builds an HTTP client carrying the per-source request headers needed for
+/// download requests, with Reelweft's DNS and redirect safeguards applied.
+pub fn build_download_client(headers: &[(String, String)]) -> Result<Client, String> {
+    let mut map = HeaderMap::new();
+    for (name, value) in headers {
+        let name = HeaderName::from_bytes(name.trim().as_bytes())
+            .map_err(|e| format!("invalid download header name: {e}"))?;
+        let value = HeaderValue::from_str(value.trim())
+            .map_err(|e| format!("invalid download header value: {e}"))?;
+        map.insert(name, value);
+    }
+    if !map.contains_key(USER_AGENT) {
+        map.insert(
+            USER_AGENT,
+            HeaderValue::from_static(crate::net::APP_HTTP_USER_AGENT),
+        );
+    }
+    crate::net::http_client_builder_base()
+        .default_headers(map)
+        .build()
+        .map_err(|e| format!("could not build download client: {e}"))
+}
 
 pub fn safe_file_stem(value: &str) -> String {
     let mut stem = value

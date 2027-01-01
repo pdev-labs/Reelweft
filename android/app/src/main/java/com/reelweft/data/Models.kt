@@ -81,6 +81,16 @@ data class PlaybackSource(
 
 data class RelayInfo(val sessionId: String, val url: String, val subtitleUrl: String?)
 
+data class DownloadJobStatus(
+    val jobId: String,
+    val state: String,
+    val downloaded: Long,
+    val total: Long?,
+    val bytesPerSecond: Double,
+    val error: String?,
+    val destination: String?,
+)
+
 private fun JSONObject.nullableString(key: String): String? =
     if (!has(key) || isNull(key)) null else optString(key).takeIf { it.isNotBlank() }
 
@@ -181,6 +191,16 @@ fun parseRelay(json: JSONObject): RelayInfo = RelayInfo(
     sessionId = json.getString("sessionId"),
     url = json.getString("url"),
     subtitleUrl = json.nullableString("subtitleUrl"),
+)
+
+fun parseDownloadJobStatus(json: JSONObject): DownloadJobStatus = DownloadJobStatus(
+    jobId = json.optString("jobId"),
+    state = json.optString("state", "unknown"),
+    downloaded = json.optLong("downloaded", 0L),
+    total = json.nullableLong("total"),
+    bytesPerSecond = json.optDouble("bytesPerSecond", 0.0),
+    error = json.nullableString("error"),
+    destination = json.nullableString("destination"),
 )
 
 private fun JSONObject.putNullable(key: String, value: Any?) {

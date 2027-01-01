@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
@@ -36,6 +37,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -93,23 +96,36 @@ fun DetailsScreen(viewModel: AppViewModel) {
                 Column {
                     HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
                     val release = state.releases.getOrNull(state.selectedRelease)
-                    Button(
-                        onClick = viewModel::playSelectedRelease,
-                        enabled = release != null && !state.resolving,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp).height(56.dp),
-                        shape = MaterialTheme.shapes.extraLarge,
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        if (state.resolving) {
-                            CircularProgressIndicator(color = colors.onPrimary, strokeWidth = 2.5.dp, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Text("Preparing playback…", style = MaterialTheme.typography.titleMedium)
-                        } else {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(24.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                if (release != null) "Play · ${release.displayQuality}" else "Select a source",
-                                style = MaterialTheme.typography.titleMedium,
-                            )
+                        FilledTonalIconButton(
+                            onClick = viewModel::downloadSelectedRelease,
+                            enabled = release != null && !state.resolving,
+                            modifier = Modifier.size(56.dp),
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = "Download for offline")
+                        }
+                        Button(
+                            onClick = viewModel::playSelectedRelease,
+                            enabled = release != null && !state.resolving,
+                            modifier = Modifier.weight(1f).height(56.dp),
+                            shape = MaterialTheme.shapes.extraLarge,
+                        ) {
+                            if (state.resolving) {
+                                CircularProgressIndicator(color = colors.onPrimary, strokeWidth = 2.5.dp, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(10.dp))
+                                Text("Preparing playback…", style = MaterialTheme.typography.titleMedium)
+                            } else {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(24.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    if (release != null) "Play · ${release.displayQuality}" else "Select a source",
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                            }
                         }
                     }
                 }
@@ -391,22 +407,32 @@ private fun PendingPlaybackSheet(pending: PendingPlayback, viewModel: AppViewMod
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
                     onClick = viewModel::openInExternalPlayer,
-                    modifier = Modifier.weight(1f).height(52.dp),
+                    modifier = Modifier.weight(1f).height(50.dp),
                     shape = MaterialTheme.shapes.large,
                 ) {
                     Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Another app", maxLines = 1)
                 }
-                Button(
-                    onClick = viewModel::confirmPlayback,
-                    modifier = Modifier.weight(1f).height(52.dp),
+                FilledTonalButton(
+                    onClick = viewModel::downloadPendingPlayback,
+                    modifier = Modifier.weight(1f).height(50.dp),
                     shape = MaterialTheme.shapes.large,
                 ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Play", fontWeight = FontWeight.Bold)
+                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Download", maxLines = 1)
                 }
+            }
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = viewModel::confirmPlayback,
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = MaterialTheme.shapes.large,
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Play", fontWeight = FontWeight.Bold)
             }
         }
     }
