@@ -178,12 +178,24 @@ mod tests {
     fn classifies_stream_manifest_urls() {
         assert!(is_hls_url("https://cdn.example.com/hls/abc"));
         assert!(is_hls_manifest_url("https://cdn.example.com/hls/abc"));
-        assert!(is_hls_manifest_url("https://cdn.example.com/hls/abc/index.m3u8?token=1"));
-        assert!(is_hls_manifest_url("https://cdn.example.com/hls/abc/master.m3u"));
-        assert!(!is_hls_manifest_url("https://cdn.example.com/hls/abc/seg-001.ts"));
-        assert!(!is_hls_manifest_url("https://cdn.example.com/hls/abc/init.mp4"));
-        assert!(is_dash_manifest_url("https://cdn.example.com/dash/abc/index.mpd?token=1"));
-        assert!(!is_dash_manifest_url("https://cdn.example.com/dash/abc/chunk-1.m4s"));
+        assert!(is_hls_manifest_url(
+            "https://cdn.example.com/hls/abc/index.m3u8?token=1"
+        ));
+        assert!(is_hls_manifest_url(
+            "https://cdn.example.com/hls/abc/master.m3u"
+        ));
+        assert!(!is_hls_manifest_url(
+            "https://cdn.example.com/hls/abc/seg-001.ts"
+        ));
+        assert!(!is_hls_manifest_url(
+            "https://cdn.example.com/hls/abc/init.mp4"
+        ));
+        assert!(is_dash_manifest_url(
+            "https://cdn.example.com/dash/abc/index.mpd?token=1"
+        ));
+        assert!(!is_dash_manifest_url(
+            "https://cdn.example.com/dash/abc/chunk-1.m4s"
+        ));
         assert!(is_dash_url("https://cdn.example.com/dash/abc/stream"));
         assert!(!is_hls_url("https://cdn.example.com/files/movie.mp4"));
         assert!(is_non_mp4_media_url(

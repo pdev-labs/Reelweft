@@ -624,10 +624,7 @@ async fn handle_connection(
 
         let within_manifest_limit = content_length.is_none_or(|len| len <= MAX_MANIFEST_BYTES);
 
-        if (is_hls_candidate || is_dash_candidate)
-            && status.is_success()
-            && within_manifest_limit
-        {
+        if (is_hls_candidate || is_dash_candidate) && status.is_success() && within_manifest_limit {
             let upstream_headers = upstream_res.headers().clone();
             let manifest_bytes = upstream_res.bytes().await?;
             if manifest_bytes.len() > MAX_MANIFEST_BYTES {
@@ -650,79 +647,79 @@ async fn handle_connection(
             let is_dash_manifest = is_dash_candidate && looks_like_dash_manifest(manifest_head);
 
             if is_hls_manifest {
-            let token_prefix = if ctx.token.is_empty() {
-                String::new()
-            } else {
-                format!("/{}", ctx.token)
-            };
-            let (rewritten, foreign_authorities) = rewrite_hls_playlist(
-                manifest_head,
-                &target_url,
-                proxy_port,
-                &token_prefix,
-                target_host,
-            );
-            register_extra_hosts(ctx, &foreign_authorities);
-            let rewritten_bytes = rewritten.as_bytes();
-            let conn_header = if client_close {
-                "Connection: close\r\n"
-            } else {
-                "Connection: keep-alive\r\n"
-            };
-            let headers_out = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: {}\r\n{conn_header}\r\n",
-                rewritten_bytes.len()
-            );
-            writer.write_all(headers_out.as_bytes()).await?;
-            writer.write_all(rewritten_bytes).await?;
-            writer.flush().await?;
-            if client_close {
-                return Ok(());
+                let token_prefix = if ctx.token.is_empty() {
+                    String::new()
+                } else {
+                    format!("/{}", ctx.token)
+                };
+                let (rewritten, foreign_authorities) = rewrite_hls_playlist(
+                    manifest_head,
+                    &target_url,
+                    proxy_port,
+                    &token_prefix,
+                    target_host,
+                );
+                register_extra_hosts(ctx, &foreign_authorities);
+                let rewritten_bytes = rewritten.as_bytes();
+                let conn_header = if client_close {
+                    "Connection: close\r\n"
+                } else {
+                    "Connection: keep-alive\r\n"
+                };
+                let headers_out = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: {}\r\n{conn_header}\r\n",
+                    rewritten_bytes.len()
+                );
+                writer.write_all(headers_out.as_bytes()).await?;
+                writer.write_all(rewritten_bytes).await?;
+                writer.flush().await?;
+                if client_close {
+                    return Ok(());
+                }
+                continue;
             }
-            continue;
-        }
 
             if is_dash_manifest {
-            let mpd_scheme = if target_url.starts_with("https://") {
-                Some("https")
-            } else if target_url.starts_with("http://") {
-                Some("http")
-            } else {
-                None
-            };
-            let (rewritten, foreign_authorities) = rewrite_dash_manifest(
-                manifest_head,
-                proxy_port,
-                &ctx.token,
-                target_host,
-                mpd_scheme,
-                None,
-                max_height,
-            );
-            register_extra_hosts(ctx, &foreign_authorities);
-            let rewritten_bytes = rewritten.as_bytes();
-            if !is_dynamic_mpd(&manifest_bytes)
-                && let Ok(mut lock) = ctx.manifest_cache.lock()
-            {
-                *lock = Some((target_url.clone(), Arc::from(rewritten_bytes)));
-            }
+                let mpd_scheme = if target_url.starts_with("https://") {
+                    Some("https")
+                } else if target_url.starts_with("http://") {
+                    Some("http")
+                } else {
+                    None
+                };
+                let (rewritten, foreign_authorities) = rewrite_dash_manifest(
+                    manifest_head,
+                    proxy_port,
+                    &ctx.token,
+                    target_host,
+                    mpd_scheme,
+                    None,
+                    max_height,
+                );
+                register_extra_hosts(ctx, &foreign_authorities);
+                let rewritten_bytes = rewritten.as_bytes();
+                if !is_dynamic_mpd(&manifest_bytes)
+                    && let Ok(mut lock) = ctx.manifest_cache.lock()
+                {
+                    *lock = Some((target_url.clone(), Arc::from(rewritten_bytes)));
+                }
 
-            let conn_header = if client_close {
-                "Connection: close\r\n"
-            } else {
-                "Connection: keep-alive\r\n"
-            };
-            let headers_out = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/dash+xml\r\nContent-Length: {}\r\n{conn_header}\r\n",
-                rewritten_bytes.len()
-            );
-            writer.write_all(headers_out.as_bytes()).await?;
-            writer.write_all(rewritten_bytes).await?;
-            writer.flush().await?;
-            if client_close {
-                return Ok(());
-            }
-            continue;
+                let conn_header = if client_close {
+                    "Connection: close\r\n"
+                } else {
+                    "Connection: keep-alive\r\n"
+                };
+                let headers_out = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/dash+xml\r\nContent-Length: {}\r\n{conn_header}\r\n",
+                    rewritten_bytes.len()
+                );
+                writer.write_all(headers_out.as_bytes()).await?;
+                writer.write_all(rewritten_bytes).await?;
+                writer.flush().await?;
+                if client_close {
+                    return Ok(());
+                }
+                continue;
             }
 
             let content_type = upstream_headers
@@ -2385,18 +2382,19 @@ mod tests {
             "/tok",
             Some("cdn.example.com"),
         );
-        assert!(rewritten.contains(
-            "URI=\"http://127.0.0.1:8888/tok/https/keys.example.com/k.key\""
-        ));
+        assert!(
+            rewritten.contains("URI=\"http://127.0.0.1:8888/tok/https/keys.example.com/k.key\"")
+        );
         assert!(rewritten.contains(
             "#EXT-X-MAP:URI=\"http://127.0.0.1:8888/tok/https/cdn.example.com/hls/movie/init.mp4\""
         ));
         assert!(rewritten.contains(
             "http://127.0.0.1:8888/tok/https/cdn.example.com/hls/movie/720p/index.m3u8?token=abc"
         ));
-        assert!(rewritten.contains(
-            "URI=\"http://127.0.0.1:8888/tok/https/cdn.example.com/audio/en.m3u8\""
-        ));
+        assert!(
+            rewritten
+                .contains("URI=\"http://127.0.0.1:8888/tok/https/cdn.example.com/audio/en.m3u8\"")
+        );
         assert_eq!(authorities, vec!["keys.example.com".to_string()]);
         assert!(rewritten.starts_with("#EXTM3U\n"));
     }
@@ -2412,7 +2410,9 @@ mod tests {
             Some("cdn.example.com"),
         );
         assert!(rewritten.contains("http://127.0.0.1:8888/tok/https/cdn.example.com/seg.ts"));
-        assert!(rewritten.contains("http://127.0.0.1:8888/tok/https/cdn.example.com/hls/movie/seg2.ts"));
+        assert!(
+            rewritten.contains("http://127.0.0.1:8888/tok/https/cdn.example.com/hls/movie/seg2.ts")
+        );
         assert!(authorities.is_empty());
     }
 }

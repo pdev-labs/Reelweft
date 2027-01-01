@@ -6,6 +6,7 @@ use reqwest::{
     },
 };
 use serde::{Deserialize, Serialize};
+use std::process::Stdio;
 use std::{
     path::{Path, PathBuf},
     sync::{
@@ -14,7 +15,6 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use std::process::Stdio;
 use thiserror::Error;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
@@ -272,18 +272,8 @@ where
             .args(["-map", "0:v:0?", "-map", "0:a:0?"]);
         if transcode {
             cmd.args([
-                "-c:v",
-                "libx264",
-                "-preset",
-                "veryfast",
-                "-crf",
-                "23",
-                "-pix_fmt",
-                "yuv420p",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "192k",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "192k",
             ]);
         } else {
             cmd.args(["-c", "copy"]);
