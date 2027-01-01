@@ -19,7 +19,7 @@ Under active development. The current milestone is a CI-signed development build
 - **Search suggestions and history:** debounced MovieBox suggestions while typing, plus an on-device recent-search list (up to 20 entries) with per-row delete, **Clear all** confirmation, and a **Search history** card in Settings.
 - **VLC and external players:** the playback sheet's **Another app** action starts a foreground relay service and hands a local stream URL to Android's app chooser.
 - **Offline downloads:** the **Downloads** tab manages a persistent queue with resume metadata, pause/resume/cancel/retry, a foreground progress notification, and an offline library. Files stay in Reelweft's app-managed library for reliable offline playback and VLC handoff; **Export** copies a finished MP4 into public `Movies/Reelweft` (MediaStore on Android 10+, system file picker on Android 8–9). Direct MP4 sources are supported now; DASH/HLS remuxing to a single MP4 is planned next.
-- **Updates:** development builds are published as GitHub prereleases. The app checks for them in Settings, downloads the right APK, verifies its checksum and signing certificate, and hands it to Android's package installer.
+- **Updates:** development builds are published as GitHub prereleases. The app checks for them in Settings, verifies any cached package against the offered release, downloads the APK, checks its checksum, version code, application ID and signing certificate, and stages it through Android's PackageInstaller session flow.
 - **Privacy:** no telemetry. The GitHub update check is the only automatic external request made by the app itself.
 
 ## Repository layout

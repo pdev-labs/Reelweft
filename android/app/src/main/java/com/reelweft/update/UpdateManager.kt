@@ -1,13 +1,14 @@
 package com.reelweft.update
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.core.content.FileProvider
 import com.reelweft.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -33,6 +34,10 @@ class UpdateException(message: String) : Exception(message)
 
 class UpdateManager(private val context: Context) {
     private val app = context.applicationContext
+    private val updateDir: File
+        get() = File(app.cacheDir, "updates")
+    private val updateFile: File
+        get() = File(updateDir, "reelweft-update.apk")
 
     private fun apiConnection(url: String): HttpURLConnection =
         (URL(url).openConnection() as HttpURLConnection).apply {
@@ -112,11 +117,24 @@ class UpdateManager(private val context: Context) {
         )
     }
 
+    /** Returns the cached APK only when it is still byte-for-byte the offered release. */
+    suspend fun verifiedCachedApk(info: UpdateInfo): File? = withContext(Dispatchers.IO) {
+        val cached = updateFile
+        if (!cached.isFile) return@withContext null
+        try {
+            validateApk(cached, info)
+            cached
+        } catch (_: Exception) {
+            cached.delete()
+            null
+        }
+    }
+
     suspend fun download(info: UpdateInfo, onProgress: (Float) -> Unit): File =
         withContext(Dispatchers.IO) {
-            val dir = File(app.cacheDir, "updates").apply { mkdirs() }
-            val partial = File(dir, "reelweft-update.apk.part")
-            val target = File(dir, "reelweft-update.apk")
+            updateDir.mkdirs()
+            val partial = File(updateDir, "reelweft-update.apk.part")
+            val target = updateFile
             partial.delete()
             target.delete()
 
@@ -159,11 +177,39 @@ class UpdateManager(private val context: Context) {
                 throw e
             }
             connection.disconnect()
-            verifySigner(target)
+            try {
+                validateApk(target, info)
+            } catch (e: Exception) {
+                target.delete()
+                throw e
+            }
             target
         }
 
-    private fun verifySigner(apk: File) {
+    private fun validateApk(apk: File, info: UpdateInfo) {
+        if (info.sizeBytes > 0 && apk.length() != info.sizeBytes) {
+            throw UpdateException("The cached update size does not match the release manifest")
+        }
+        if (info.sha256.isNotBlank() && sha256(apk) != info.sha256) {
+            throw UpdateException("The cached update checksum does not match the release manifest")
+        }
+        verifyArchive(apk, info.versionCode)
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun verifyArchive(apk: File, expectedVersionCode: Int?) {
         val pm = app.packageManager
         val flags = if (Build.VERSION.SDK_INT >= 28) {
             PackageManager.GET_SIGNING_CERTIFICATES
@@ -174,17 +220,24 @@ class UpdateManager(private val context: Context) {
         val archive = pm.getPackageArchiveInfo(apk.absolutePath, flags)
             ?: throw UpdateException("The downloaded file is not a valid Android package")
         if (archive.packageName != app.packageName) {
-            apk.delete()
             throw UpdateException("The update package has the wrong application ID")
+        }
+        if (expectedVersionCode != null && packageVersionCode(archive) != expectedVersionCode) {
+            throw UpdateException("The update package does not match the release manifest")
         }
         val current = pm.getPackageInfo(app.packageName, flags)
         val expected = signerDigests(current)
         val actual = signerDigests(archive)
         if (expected.isEmpty() || actual.isEmpty() || expected != actual) {
-            apk.delete()
             throw UpdateException("The update is not signed by the installed app's key")
         }
     }
+
+    private fun packageVersionCode(info: PackageInfo): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode.toInt() else {
+            @Suppress("DEPRECATION")
+            info.versionCode
+        }
 
     @Suppress("DEPRECATION")
     private fun signerDigests(info: PackageInfo): Set<String> {
@@ -200,9 +253,6 @@ class UpdateManager(private val context: Context) {
         }?.toSet() ?: emptySet()
     }
 
-    fun downloadedApk(): File? =
-        File(app.cacheDir, "updates/reelweft-update.apk").takeIf { it.isFile }
-
     fun canInstallPackages(): Boolean = app.packageManager.canRequestPackageInstalls()
 
     fun openInstallPermissionSettings() {
@@ -213,14 +263,52 @@ class UpdateManager(private val context: Context) {
         app.startActivity(intent)
     }
 
-    fun launchInstaller(apk: File) {
-        val uri = FileProvider.getUriForFile(app, "${app.packageName}.updates", apk)
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    /**
+     * Stages the verified APK in a PackageInstaller session. This avoids content-URI
+     * handoffs to the system installer and works reliably on Android 11+.
+     */
+    suspend fun install(apk: File) = withContext(Dispatchers.IO) {
+        val installer = app.packageManager.packageInstaller
+        runCatching {
+            installer.mySessions.forEach { session ->
+                runCatching { installer.abandonSession(session.sessionId) }
+            }
         }
-        app.startActivity(intent)
+        val params = PackageInstaller.SessionParams(
+            PackageInstaller.SessionParams.MODE_FULL_INSTALL,
+        ).apply {
+            setSize(apk.length())
+        }
+        val sessionId = installer.createSession(params)
+        try {
+            installer.openSession(sessionId).use { session ->
+                apk.inputStream().use { input ->
+                    session.openWrite("reelweft-update.apk", 0L, apk.length()).use { output ->
+                        input.copyTo(output)
+                        session.fsync(output)
+                    }
+                }
+                val statusIntent = Intent(app, UpdateInstallReceiver::class.java).apply {
+                    action = UpdateInstallReceiver.ACTION_INSTALL_STATUS
+                }
+                val pendingIntentFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        PendingIntent.FLAG_MUTABLE
+                    } else {
+                        0
+                    }
+                val pendingIntent = PendingIntent.getBroadcast(
+                    app,
+                    sessionId,
+                    statusIntent,
+                    pendingIntentFlags,
+                )
+                session.commit(pendingIntent.intentSender)
+            }
+        } catch (e: Exception) {
+            runCatching { installer.abandonSession(sessionId) }
+            throw e
+        }
     }
 
     companion object {

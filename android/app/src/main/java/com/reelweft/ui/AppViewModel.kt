@@ -126,6 +126,7 @@ data class UpdateUi(
     val info: UpdateInfo? = null,
     val checking: Boolean = false,
     val downloading: Boolean = false,
+    val installing: Boolean = false,
     val progress: Float = 0f,
     val downloadedApk: File? = null,
     val message: String? = null,
@@ -898,12 +899,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun checkForUpdates(manual: Boolean = true) {
         val current = updateUi.value
-        if (current.checking || current.downloading) return
+        if (current.checking || current.downloading || current.installing) return
         updateUi.value = current.copy(checking = true, message = null)
         viewModelScope.launch {
             try {
                 val info = updates.checkForUpdate()
-                val existing = if (info != null) updates.downloadedApk() else null
+                val existing = if (info != null) updates.verifiedCachedApk(info) else null
                 updateUi.value = updateUi.value.copy(
                     info = info,
                     checking = false,
@@ -926,15 +927,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun downloadOrInstallUpdate() {
         val state = updateUi.value
         val info = state.info ?: return
-        if (state.downloading) return
-        val existing = state.downloadedApk ?: updates.downloadedApk()
-        if (existing != null && existing.isFile) {
-            updateUi.value = state.copy(downloadedApk = existing)
-            installDownloaded(existing)
-            return
-        }
-        updateUi.value = state.copy(downloading = true, progress = 0f, message = null)
+        if (state.downloading || state.installing) return
+        updateUi.value = state.copy(message = null)
         viewModelScope.launch {
+            val existing = updates.verifiedCachedApk(info)
+            if (existing != null) {
+                updateUi.value = updateUi.value.copy(downloadedApk = existing)
+                installDownloaded(existing)
+                return@launch
+            }
+            updateUi.value = updateUi.value.copy(
+                downloading = true,
+                downloadedApk = null,
+                progress = 0f,
+                message = null,
+            )
             try {
                 val apk = updates.download(info) { progress ->
                     updateUi.value = updateUi.value.copy(progress = progress)
@@ -955,6 +962,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun installDownloaded(apk: File) {
+        if (updateUi.value.installing) return
         if (!updates.canInstallPackages()) {
             updateUi.value = updateUi.value.copy(
                 message = "Allow “Install unknown apps” for Reelweft, then tap Install again.",
@@ -962,8 +970,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             updates.openInstallPermissionSettings()
             return
         }
-        runCatching { updates.launchInstaller(apk) }
-            .onFailure { updateUi.value = updateUi.value.copy(message = "Could not open the installer: ${it.message}") }
+        updateUi.value = updateUi.value.copy(installing = true, message = "Opening Android's package installer…")
+        viewModelScope.launch {
+            try {
+                updates.install(apk)
+                updateUi.value = updateUi.value.copy(installing = false, message = null)
+            } catch (e: Exception) {
+                updateUi.value = updateUi.value.copy(
+                    installing = false,
+                    message = "Could not open the installer: ${friendly(e)}",
+                )
+            }
+        }
     }
 
     private fun subtitleMimeType(caption: SubtitleOption?): String? {

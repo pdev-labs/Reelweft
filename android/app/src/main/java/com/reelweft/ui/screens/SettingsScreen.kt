@@ -410,14 +410,17 @@ private fun UpdatesCard(update: UpdateUi, viewModel: AppViewModel) {
                 onClick = {
                     if (update.info == null) viewModel.checkForUpdates(manual = true) else viewModel.downloadOrInstallUpdate()
                 },
-                enabled = !update.checking && !update.downloading,
+                enabled = !update.checking && !update.downloading && !update.installing,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = MaterialTheme.shapes.large,
             ) {
-                if (update.checking) {
+                if (update.checking || update.installing) {
                     CircularProgressIndicator(color = colors.onPrimary, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(10.dp))
-                    Text("Checking GitHub Releases…", fontWeight = FontWeight.Bold)
+                    Text(
+                        if (update.checking) "Checking GitHub Releases…" else "Opening package installer…",
+                        fontWeight = FontWeight.Bold,
+                    )
                 } else {
                     Text(
                         when {
@@ -430,7 +433,7 @@ private fun UpdatesCard(update: UpdateUi, viewModel: AppViewModel) {
                 }
             }
 
-            if (info != null && update.downloadedApk == null && !update.downloading) {
+            if (info != null && update.downloadedApk == null && !update.downloading && !update.installing) {
                 Spacer(Modifier.height(4.dp))
                 TextButton(onClick = { viewModel.checkForUpdates(manual = true) }, enabled = !update.checking) {
                     Text("Check again")
