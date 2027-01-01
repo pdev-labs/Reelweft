@@ -60,6 +60,7 @@ import coil.request.ImageRequest
 import com.reelweft.download.DownloadItem
 import com.reelweft.download.DownloadState
 import com.reelweft.ui.AppViewModel
+import com.reelweft.ui.LocalNavDockClearance
 import com.reelweft.ui.Motion
 import com.reelweft.ui.components.EmptyState
 import com.reelweft.ui.components.formatBytes
@@ -70,6 +71,7 @@ import java.util.Locale
 fun DownloadsScreen(viewModel: AppViewModel) {
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val colors = MaterialTheme.colorScheme
+    val dockClearance = LocalNavDockClearance.current
     var deleteTarget by remember { mutableStateOf<DownloadItem?>(null) }
     var exportTarget by remember { mutableStateOf<DownloadItem?>(null) }
     val exportLauncher = rememberLauncherForActivityResult(
@@ -98,7 +100,7 @@ fun DownloadsScreen(viewModel: AppViewModel) {
             modifier = Modifier
                 .widthIn(max = 1120.dp)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 40.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 40.dp + dockClearance),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {

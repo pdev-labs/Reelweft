@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reelweft.BuildConfig
 import com.reelweft.ui.AppViewModel
+import com.reelweft.ui.LocalNavDockClearance
 import com.reelweft.ui.UpdateUi
 import com.reelweft.ui.components.formatBytes
 import com.reelweft.ui.theme.AppearanceSettings
@@ -66,6 +67,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
     val history by viewModel.searchHistory.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
+    val dockClearance = LocalNavDockClearance.current
     var confirmClearHistory by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -73,7 +75,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
             modifier = Modifier
                 .widthIn(max = 840.dp)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 40.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 40.dp + dockClearance),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             item(key = "header", contentType = "header") {

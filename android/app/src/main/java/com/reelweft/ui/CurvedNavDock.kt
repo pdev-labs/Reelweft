@@ -47,7 +47,8 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 
 private val DockBodyHeight = 62.dp
-private val DockTotalHeight = 76.dp
+internal val DockTotalHeight = 76.dp
+internal val DockBottomMargin = 8.dp
 private val DockSidePadding = 12.dp
 private val DockCornerRadius = 22.dp
 private val DockBumpHeight = 8.dp
@@ -91,7 +92,7 @@ fun CurvedNavDock(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+            .padding(start = 16.dp, end = 16.dp, bottom = DockBottomMargin)
             .height(DockTotalHeight),
     ) {
         Surface(

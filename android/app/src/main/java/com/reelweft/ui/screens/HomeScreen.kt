@@ -64,6 +64,7 @@ import coil.request.ImageRequest
 import com.reelweft.data.CatalogItem
 import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.HomeTab
+import com.reelweft.ui.LocalNavDockClearance
 import com.reelweft.ui.Motion
 import com.reelweft.ui.UpdateUi
 import com.reelweft.ui.WidthSize
@@ -80,6 +81,7 @@ fun HomeScreen(viewModel: AppViewModel) {
     val colors = MaterialTheme.colorScheme
     val widthSize = rememberWidthSize()
     val wideHero = widthSize != WidthSize.Compact
+    val dockClearance = LocalNavDockClearance.current
     val picks = remember(state.data) { state.data.drop(1) }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -88,7 +90,7 @@ fun HomeScreen(viewModel: AppViewModel) {
             modifier = Modifier
                 .widthIn(max = 1120.dp)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 36.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 36.dp + dockClearance),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {

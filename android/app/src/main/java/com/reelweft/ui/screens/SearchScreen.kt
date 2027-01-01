@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reelweft.ui.AppViewModel
+import com.reelweft.ui.LocalNavDockClearance
 import com.reelweft.ui.Motion
 import com.reelweft.ui.components.EmptyState
 import com.reelweft.ui.components.ErrorState
@@ -92,6 +93,7 @@ fun SearchScreen(viewModel: AppViewModel) {
     val provider by viewModel.searchProvider.collectAsStateWithLifecycle()
     val keyboard = LocalSoftwareKeyboardController.current
     val colors = MaterialTheme.colorScheme
+    val dockClearance = LocalNavDockClearance.current
     var showClearHistory by remember { mutableStateOf(false) }
     val submit = {
         keyboard?.hide()
@@ -167,7 +169,7 @@ fun SearchScreen(viewModel: AppViewModel) {
                 if (current == SearchPane.Suggestions) {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 36.dp),
+                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 36.dp + dockClearance),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         item(key = "suggestions-label", contentType = "header") {
@@ -258,7 +260,7 @@ fun SearchScreen(viewModel: AppViewModel) {
                                 LazyVerticalGrid(
                                     columns = GridCells.Adaptive(138.dp),
                                     modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 36.dp),
+                                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 36.dp + dockClearance),
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     verticalArrangement = Arrangement.spacedBy(16.dp),
                                 ) {
@@ -322,9 +324,10 @@ private fun HistoryPanel(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val dockClearance = LocalNavDockClearance.current
     LazyColumn(
         modifier = modifier,
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 36.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 36.dp + dockClearance),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item(key = "history-header", contentType = "header") {

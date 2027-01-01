@@ -14,12 +14,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -28,8 +26,13 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
@@ -47,12 +50,14 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -89,6 +94,18 @@ fun ReelweftApp(viewModel: AppViewModel) {
     val useRail = isTv || widthSize != WidthSize.Compact
     val tabScreen = screen is Screen.Home || screen is Screen.Search ||
         screen is Screen.Downloads || screen is Screen.Settings
+    val showFloatingDock = !useRail && tabScreen
+    val navigationBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val dockClearance = if (showFloatingDock) {
+        DockTotalHeight + DockBottomMargin + navigationBarInset + 20.dp
+    } else {
+        0.dp
+    }
+    val contentWindowInsets = if (showFloatingDock) {
+        WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+    } else {
+        WindowInsets.safeDrawing
+    }
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
 
@@ -146,28 +163,20 @@ fun ReelweftApp(viewModel: AppViewModel) {
                 gesturesEnabled = appearance.playerGestures,
             )
         } else {
-            Scaffold(
-                containerColor = colors.background,
-                contentWindowInsets = WindowInsets.safeDrawing,
-                snackbarHost = { SnackbarHost(snackbarHost) },
-                bottomBar = {
-                    AnimatedVisibility(
-                        visible = !useRail && tabScreen,
-                        enter = expandVertically(tween(Motion.Medium)) +
-                            fadeIn(tween(Motion.Medium)) +
-                            slideInVertically(tween(Motion.Medium)) { it / 2 },
-                        exit = shrinkVertically(tween(Motion.Fast)) +
-                            fadeOut(tween(Motion.Fast)) +
-                            slideOutVertically(tween(Motion.Fast)) { it / 2 },
-                    ) {
-                        CurvedNavDock(
-                            destinations = destinations,
-                            selectedTab = activeTab,
-                            onSelect = viewModel::selectTab,
-                        )
-                    }
-                },
-            ) { innerPadding ->
+            Box(Modifier.fillMaxSize()) {
+                CompositionLocalProvider(LocalNavDockClearance provides dockClearance) {
+                    Scaffold(
+                        containerColor = colors.background,
+                        contentWindowInsets = contentWindowInsets,
+                        snackbarHost = {
+                            SnackbarHost(
+                                hostState = snackbarHost,
+                                modifier = Modifier.padding(
+                                    bottom = if (showFloatingDock) dockClearance else 0.dp,
+                                ),
+                            )
+                        },
+                    ) { innerPadding ->
                 Row(Modifier.fillMaxSize().padding(innerPadding)) {
                     if (useRail && tabScreen) {
                         NavigationRail(containerColor = colors.surfaceContainer) {
@@ -238,6 +247,24 @@ fun ReelweftApp(viewModel: AppViewModel) {
                             }
                         }
                     }
+                }
+            }
+                }
+                AnimatedVisibility(
+                    visible = showFloatingDock,
+                    enter = fadeIn(tween(Motion.Medium)) +
+                        slideInVertically(tween(Motion.Medium)) { it / 2 },
+                    exit = fadeOut(tween(Motion.Fast)) +
+                        slideOutVertically(tween(Motion.Fast)) { it / 2 },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth(),
+                ) {
+                    CurvedNavDock(
+                        destinations = destinations,
+                        selectedTab = activeTab,
+                        onSelect = viewModel::selectTab,
+                    )
                 }
             }
         }
