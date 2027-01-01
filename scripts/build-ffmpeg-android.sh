@@ -175,7 +175,7 @@ EOF
     unset PKG_CONFIG_SYSROOT_DIR || true
 
     # shellcheck disable=SC2086
-    ./configure \
+    if ! ./configure \
       --prefix="$prefix_ff" \
       --target-os=android \
       --arch="$ff_arch" \
@@ -216,7 +216,11 @@ EOF
       --extra-cflags="-O2 -fPIC -fPIE $extra_cflags" \
       --extra-ldflags="-pie -Wl,-z,max-page-size=16384" \
       --extra-libs="-lm -ldl -lpthread -llog" \
-      $extra_configure
+      $extra_configure; then
+      echo "FFmpeg configure failed for $abi" >&2
+      tail -120 ffbuild/config.log >&2 || true
+      exit 1
+    fi
     make -j"$JOBS" ffmpeg
     mkdir -p "$OUT_DIR/$abi"
     cp ffmpeg "$OUT_DIR/$abi/libffmpeg.so"

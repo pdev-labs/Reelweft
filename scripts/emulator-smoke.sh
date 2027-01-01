@@ -104,18 +104,43 @@ if tap_ui "$OUT/02-search.xml" --class-name EditText --pick first; then
   fi
 fi
 
-# 6. Return to the main tabs and open the Downloads section.
+# 6. Return to details, queue an offline download, then check Downloads.
 dump_ui 08b-exit
 tap_ui "$OUT/08b-exit.xml" --text "Got it" --pick first || true
 sleep 1
 adb shell input keyevent 4 || true
-sleep 2
+sleep 3
+dump_ui 08c-details
+if tap_ui "$OUT/08c-details.xml" --desc "Download for offline" --pick first; then
+  sleep 3
+  capture 08d-download-started
+fi
 adb shell input keyevent 4 || true
 sleep 2
 dump_ui 09-main
 if tap_ui "$OUT/09-main.xml" --text "Downloads" --pick bottom; then
   sleep 2
   capture 10-downloads
+  download_ready=0
+  for ((i = 1; i <= 80; i++)); do
+    sleep 3
+    dump_ui 10-downloads
+    if python3 "$UI" "$OUT/10-downloads.xml" --text "Saved offline" >/dev/null 2>&1; then
+      download_ready=1
+      break
+    fi
+  done
+  capture 10-downloads-complete
+  if [[ "$download_ready" != "1" ]]; then
+    echo "Offline download did not complete during the smoke test" >&2
+    exit 1
+  fi
+  if tap_ui "$OUT/10-downloads-complete.xml" --text "Play" --pick first; then
+    sleep 15
+    capture 10b-offline-player
+    adb shell input keyevent 4 || true
+    sleep 2
+  fi
 fi
 
 # 7. Search history: clear the query, view recent searches, remove one entry.
