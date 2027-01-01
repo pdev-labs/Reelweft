@@ -107,6 +107,8 @@ EOF
   make_wrapper "$host-nm" "$TOOLCHAIN/bin/llvm-nm"
   make_wrapper "$host-strip" "$TOOLCHAIN/bin/llvm-strip"
   make_wrapper "$host-ld" "$TOOLCHAIN/bin/ld.lld"
+  make_wrapper "$host-strings" "/usr/bin/strings"
+  make_wrapper "$host-pkg-config" "/usr/bin/pkg-config"
 
   local prefix="$BUILD_DIR/prefix-$abi"
   rm -rf "$prefix"

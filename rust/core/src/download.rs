@@ -259,6 +259,9 @@ where
         .await
         .map_err(DownloadError::Stream)?;
     let is_hls = crate::util::is_hls_url(url);
+    log::info!(
+        "stream download started (hls={is_hls}, max_height={max_height:?}) via local relay"
+    );
 
     for (attempt, transcode) in [(1usize, false), (2usize, true)] {
         let _ = tokio::fs::remove_file(&partial).await;
@@ -367,6 +370,9 @@ where
 
         let bytes = file_len(&partial).await;
         if status.is_some_and(|s| s.success()) && bytes > 0 {
+            log::info!(
+                "stream download converted to MP4 (transcode={transcode}, bytes={bytes})"
+            );
             if tokio::fs::rename(&partial, destination).await.is_err() {
                 let _ = tokio::fs::remove_file(destination).await;
                 tokio::fs::rename(&partial, destination)
@@ -1894,6 +1900,58 @@ mod tests {
         assert!(matches!(error, DownloadError::Stream(_)));
         assert!(error.user_message().contains("converter"));
         assert!(!dest.exists());
+        let _ = tokio::fs::remove_dir_all(&temp_dir).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_stream_download_falls_back_to_transcode() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp_dir =
+            std::env::temp_dir().join(format!("reelweft_stream_fallback_{}", std::process::id()));
+        let _ = tokio::fs::remove_dir_all(&temp_dir).await;
+        tokio::fs::create_dir_all(&temp_dir).await.unwrap();
+        let converter = temp_dir.join("fake-ffmpeg");
+        let script = r#"#!/bin/sh
+has_copy=0
+prev=""
+out=""
+for arg in "$@"; do
+  if [ "$prev" = "-c" ] && [ "$arg" = "copy" ]; then
+    has_copy=1
+  fi
+  prev="$arg"
+  out="$arg"
+done
+if [ "$has_copy" = "1" ]; then
+  echo "copy failed" >&2
+  exit 1
+fi
+printf 'FAKEMP4DATA' > "$out"
+"#;
+        tokio::fs::write(&converter, script).await.unwrap();
+        let mut permissions = tokio::fs::metadata(&converter).await.unwrap().permissions();
+        permissions.set_mode(0o755);
+        tokio::fs::set_permissions(&converter, permissions)
+            .await
+            .unwrap();
+
+        let dest = temp_dir.join("fallback.mp4");
+        let cancel = Arc::new(AtomicBool::new(false));
+        let outcome = download_stream(
+            "https://cdn.example.com/dash/index.mpd",
+            &[],
+            &dest,
+            &converter,
+            Some(720),
+            cancel,
+            |_| {},
+        )
+        .await
+        .unwrap();
+        assert!(matches!(outcome, DownloadOutcome::Completed { bytes } if bytes == 11));
+        assert_eq!(tokio::fs::read(&dest).await.unwrap(), b"FAKEMP4DATA");
         let _ = tokio::fs::remove_dir_all(&temp_dir).await;
     }
 }
