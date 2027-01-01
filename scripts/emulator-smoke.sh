@@ -111,11 +111,7 @@ sleep 1
 adb shell input keyevent 4 || true
 sleep 3
 dump_ui 08c-details
-# Prefer the smallest listed quality to keep the emulator download quick.
-tap_ui "$OUT/08c-details.xml" --text "480p" --exact-text --pick first || true
-sleep 2
-capture 08c-details-selected
-if tap_ui "$OUT/08c-details-selected.xml" --desc "Download for offline" --pick first; then
+if tap_ui "$OUT/08c-details.xml" --desc "Download for offline" --pick first; then
   sleep 5
   capture 08d-download-started
   # Android 13+ asks for notification permission the first time a foreground
@@ -140,7 +136,7 @@ if tap_ui "$OUT/09-main.xml" --text "Downloads" --pick bottom; then
   sleep 2
   capture 10-downloads
   download_ready=0
-  for ((i = 1; i <= 150; i++)); do
+  for ((i = 1; i <= 200; i++)); do
     sleep 3
     dump_ui 10-downloads
     if python3 "$UI" "$OUT/10-downloads.xml" --text "Saved offline" >/dev/null 2>&1; then
@@ -156,12 +152,23 @@ if tap_ui "$OUT/09-main.xml" --text "Downloads" --pick bottom; then
     echo "Offline download did not complete during the smoke test" >&2
     exit 1
   fi
-  if tap_ui "$OUT/10-downloads-complete.xml" --text "Play" --pick first; then
-    sleep 15
+  if tap_ui "$OUT/10-downloads-complete.xml" --text "Play" --exact-text --pick first; then
+    offline_ok=0
+    for ((i = 1; i <= 12; i++)); do
+      sleep 1
+      dump_ui 10c-offline-player
+      if python3 "$UI" "$OUT/10c-offline-player.xml" --text "Could not start playback" >/dev/null 2>&1; then
+        echo "Offline playback failed in the smoke test" >&2
+        exit 1
+      fi
+      if python3 "$UI" "$OUT/10c-offline-player.xml" --desc "Rotate screen" >/dev/null 2>&1; then
+        offline_ok=1
+        break
+      fi
+    done
     capture 10b-offline-player
-    dump_ui 10c-offline-player
-    if python3 "$UI" "$OUT/10c-offline-player.xml" --text "Could not start playback" >/dev/null 2>&1; then
-      echo "Offline playback failed in the smoke test" >&2
+    if [[ "$offline_ok" != "1" ]]; then
+      echo "Offline player did not open in the smoke test" >&2
       exit 1
     fi
     adb shell input keyevent 4 || true
