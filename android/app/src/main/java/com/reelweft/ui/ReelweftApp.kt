@@ -10,10 +10,20 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -29,9 +39,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
@@ -47,7 +54,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -58,8 +64,6 @@ import com.reelweft.ui.screens.HomeScreen
 import com.reelweft.ui.screens.PlayerScreen
 import com.reelweft.ui.screens.SearchScreen
 import com.reelweft.ui.screens.SettingsScreen
-
-private data class NavDestination(val tab: HomeTab, val label: String, val icon: ImageVector)
 
 private val destinations = listOf(
     NavDestination(HomeTab.HOME, "Home", Icons.Rounded.Home),
@@ -142,25 +146,20 @@ fun ReelweftApp(viewModel: AppViewModel) {
                 contentWindowInsets = WindowInsets.safeDrawing,
                 snackbarHost = { SnackbarHost(snackbarHost) },
                 bottomBar = {
-                    if (!useRail && tabScreen) {
-                        NavigationBar(containerColor = colors.surfaceContainer, tonalElevation = 0.dp) {
-                            destinations.forEach { destination ->
-                                val selected = tabScreen && activeTab == destination.tab
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { viewModel.selectTab(destination.tab) },
-                                    icon = { Icon(destination.icon, contentDescription = destination.label) },
-                                    label = { Text(destination.label) },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = colors.onSecondaryContainer,
-                                        selectedTextColor = colors.onSurface,
-                                        indicatorColor = colors.secondaryContainer,
-                                        unselectedIconColor = colors.onSurfaceVariant,
-                                        unselectedTextColor = colors.onSurfaceVariant,
-                                    ),
-                                )
-                            }
-                        }
+                    AnimatedVisibility(
+                        visible = !useRail && tabScreen,
+                        enter = expandVertically(tween(Motion.Medium)) +
+                            fadeIn(tween(Motion.Medium)) +
+                            slideInVertically(tween(Motion.Medium)) { it / 2 },
+                        exit = shrinkVertically(tween(Motion.Fast)) +
+                            fadeOut(tween(Motion.Fast)) +
+                            slideOutVertically(tween(Motion.Fast)) { it / 2 },
+                    ) {
+                        CurvedNavDock(
+                            destinations = destinations,
+                            selectedTab = activeTab,
+                            onSelect = viewModel::selectTab,
+                        )
                     }
                 },
             ) { innerPadding ->
@@ -189,9 +188,37 @@ fun ReelweftApp(viewModel: AppViewModel) {
                         AnimatedContent(
                             targetState = screen,
                             transitionSpec = {
-                                (fadeIn(animationSpec = tween(Motion.Medium)) +
-                                    slideInHorizontally(animationSpec = tween(Motion.Medium)) { it / 12 })
-                                    .togetherWith(fadeOut(animationSpec = tween(Motion.Fast)))
+                                when {
+                                    targetState is Screen.Details -> {
+                                        (fadeIn(tween(Motion.Medium)) +
+                                            slideInHorizontally(tween(Motion.Medium)) { it / 10 })
+                                            .togetherWith(fadeOut(tween(Motion.Fast)))
+                                    }
+                                    initialState is Screen.Details -> {
+                                        (fadeIn(tween(Motion.Medium)) +
+                                            slideInHorizontally(tween(Motion.Medium)) { -it / 16 })
+                                            .togetherWith(
+                                                slideOutHorizontally(tween(Motion.Fast)) { it / 10 } +
+                                                    fadeOut(tween(Motion.Fast)),
+                                            )
+                                    }
+                                    else -> {
+                                        // Depth fade-through for tab changes.
+                                        (fadeIn(tween(Motion.Medium)) +
+                                            scaleIn(
+                                                animationSpec = spring(
+                                                    dampingRatio = 0.85f,
+                                                    stiffness = Spring.StiffnessMediumLow,
+                                                ),
+                                                initialScale = 0.985f,
+                                            ) +
+                                            slideInVertically(tween(Motion.Medium)) { it / 48 })
+                                            .togetherWith(
+                                                fadeOut(tween(Motion.Fast)) +
+                                                    scaleOut(tween(Motion.Fast), targetScale = 1.015f),
+                                            )
+                                    }
+                                }
                             },
                             label = "app-screen",
                             modifier = Modifier.fillMaxSize(),

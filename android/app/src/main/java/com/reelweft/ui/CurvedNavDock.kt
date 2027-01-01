@@ -1,0 +1,294 @@
+package com.reelweft.ui
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+
+private val DockBodyHeight = 62.dp
+private val DockTotalHeight = 76.dp
+private val DockSidePadding = 12.dp
+private val DockCornerRadius = 22.dp
+private val DockBumpHeight = 8.dp
+private val DockBumpHalfWidth = 22.dp
+
+data class NavDestination(
+    val tab: HomeTab,
+    val label: String,
+    val icon: ImageVector,
+)
+
+/**
+ * Floating curved bottom dock used on compact layouts. Its top edge has a
+ * soft rise that follows the selected tab with spring motion.
+ */
+@Composable
+fun CurvedNavDock(
+    destinations: List<NavDestination>,
+    selectedTab: HomeTab,
+    onSelect: (HomeTab) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val selectedIndex = destinations.indexOfFirst { it.tab == selectedTab }.coerceAtLeast(0)
+    val curvePosition by animateFloatAsState(
+        targetValue = selectedIndex.toFloat(),
+        animationSpec = spring(
+            dampingRatio = 0.78f,
+            stiffness = 340f,
+        ),
+        label = "dock-curve",
+    )
+    val shape = remember(curvePosition, destinations.size) {
+        CurvedDockShape(
+            selectedFraction = curvePosition,
+            count = destinations.size,
+        )
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+            .height(DockTotalHeight),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            shape = shape,
+            color = colors.surfaceContainer,
+            tonalElevation = 3.dp,
+            shadowElevation = 8.dp,
+            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(DockBodyHeight)
+                        .padding(horizontal = DockSidePadding),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    destinations.forEachIndexed { index, destination ->
+                        CurvedNavItem(
+                            destination = destination,
+                            selected = index == selectedIndex,
+                            onClick = { onSelect(destination.tab) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CurvedNavItem(
+    destination: NavDestination,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val selection by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.62f,
+            stiffness = 420f,
+        ),
+        label = "nav-item-selection",
+    )
+    val labelColor by animateColorAsState(
+        targetValue = if (selected) colors.onSurface else colors.onSurfaceVariant,
+        animationSpec = tween(Motion.Medium),
+        label = "nav-label-color",
+    )
+    val iconColor by animateColorAsState(
+        targetValue = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
+        animationSpec = tween(Motion.Medium),
+        label = "nav-icon-color",
+    )
+    val interactionSource = remember { MutableInteractionSource() }
+
+    Box(
+        modifier = modifier.selectable(
+            selected = selected,
+            onClick = onClick,
+            role = Role.Tab,
+            interactionSource = interactionSource,
+            indication = LocalIndication.current,
+        ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Box(
+                modifier = Modifier.size(width = 52.dp, height = 28.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .graphicsLayer {
+                            val scale = 0.55f + 0.45f * selection
+                            scaleX = scale
+                            scaleY = scale
+                            alpha = selection
+                        }
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.secondaryContainer),
+                )
+                Icon(
+                    destination.icon,
+                    contentDescription = destination.label,
+                    tint = iconColor,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .graphicsLayer {
+                            val scale = 0.94f + 0.1f * selection
+                            scaleX = scale
+                            scaleY = scale
+                        },
+                )
+            }
+            Spacer(Modifier.height(1.dp))
+            Text(
+                destination.label,
+                color = labelColor,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/**
+ * Builds a rounded dock outline whose top edge rises smoothly around the
+ * currently selected tab. Kept as a real Shape so Surface elevation, shadows
+ * and borders follow the curve.
+ */
+private class CurvedDockShape(
+    private val selectedFraction: Float,
+    private val count: Int,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val path = Path()
+        with(density) {
+            val width = size.width
+            val bottom = size.height
+            val bodyHeight = DockBodyHeight.toPx()
+            val top = bottom - bodyHeight
+            val radius = DockCornerRadius.toPx().coerceAtMost(width / 2f)
+            val sidePadding = DockSidePadding.toPx()
+            val bumpHeight = DockBumpHeight.toPx()
+            val tabCount = count.coerceAtLeast(1)
+            val usableWidth = (width - sidePadding * 2f).coerceAtLeast(1f)
+            val fraction = selectedFraction.coerceIn(0f, (tabCount - 1).toFloat())
+            val bumpCenter = sidePadding + usableWidth * (fraction + 0.5f) / tabCount.toFloat()
+            val bumpHalf = minOf(
+                DockBumpHalfWidth.toPx(),
+                (bumpCenter - radius).coerceAtLeast(radius * 0.15f),
+                ((width - radius) - bumpCenter).coerceAtLeast(radius * 0.15f),
+            )
+
+            path.moveTo(radius, bottom)
+            path.lineTo(width - radius, bottom)
+            path.arcTo(
+                Rect(width - 2f * radius, bottom - 2f * radius, width, bottom),
+                startAngleDegrees = 90f,
+                sweepAngleDegrees = -90f,
+                forceMoveTo = false,
+            )
+            path.lineTo(width, top + radius)
+            path.arcTo(
+                Rect(width - 2f * radius, top, width, top + 2f * radius),
+                startAngleDegrees = 0f,
+                sweepAngleDegrees = -90f,
+                forceMoveTo = false,
+            )
+
+            // Top edge, right to left, with a smooth bump around the active tab.
+            val steps = 72
+            for (step in 1..steps) {
+                val t = step.toFloat() / steps.toFloat()
+                val x = (width - radius) + (radius - (width - radius)) * t
+                val distance = abs(x - bumpCenter)
+                val rise = if (distance >= bumpHalf) {
+                    0f
+                } else {
+                    val u = 1f - distance / bumpHalf
+                    u * u * (3f - 2f * u)
+                }
+                path.lineTo(x, top - bumpHeight * rise)
+            }
+
+            path.arcTo(
+                Rect(0f, top, 2f * radius, top + 2f * radius),
+                startAngleDegrees = -90f,
+                sweepAngleDegrees = -90f,
+                forceMoveTo = false,
+            )
+            path.lineTo(0f, bottom - radius)
+            path.arcTo(
+                Rect(0f, bottom - 2f * radius, 2f * radius, bottom),
+                startAngleDegrees = 180f,
+                sweepAngleDegrees = -90f,
+                forceMoveTo = false,
+            )
+            path.close()
+        }
+        return Outline.Generic(path)
+    }
+}
