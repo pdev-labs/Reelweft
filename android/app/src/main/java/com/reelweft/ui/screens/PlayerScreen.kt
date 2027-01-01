@@ -220,6 +220,7 @@ fun PlayerScreen(
     var scrubFraction by remember(playbackKey) { mutableStateOf(0f) }
     var zoom by remember(playbackKey) { mutableStateOf(1f) }
     var pan by remember(playbackKey) { mutableStateOf(Offset.Zero) }
+    var dragOffsetY by remember(playbackKey) { mutableStateOf(0f) }
     var locked by remember { mutableStateOf(false) }
     var playbackSpeed by remember { mutableStateOf(playback.currentSpeed) }
     var brightness by remember(activity) {
@@ -334,7 +335,8 @@ fun PlayerScreen(
         Modifier
             .fillMaxWidth()
             .then(if (fullscreen) Modifier.fillMaxSize() else Modifier.aspectRatio(16f / 9f))
-            .background(Color.Black),
+            .background(Color.Black)
+            .graphicsLayer { translationY = dragOffsetY },
     ) {
         AndroidView(
             modifier = Modifier
@@ -575,6 +577,47 @@ fun PlayerScreen(
                             else -> Unit
                         }
                     }
+                }
+            }
+            !fullscreen -> Modifier.pointerInput(playbackKey) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val threshold = maxOf(72.dp.toPx(), size.height * 0.18f)
+                    var moved = false
+                    var draggingDown = false
+                    var draggingUp = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        val dy = change.position.y - down.position.y
+                        val dx = change.position.x - down.position.x
+                        if (!moved && (abs(dy) > viewConfiguration.touchSlop || abs(dx) > viewConfiguration.touchSlop)) {
+                            moved = true
+                            val vertical = abs(dy) >= abs(dx)
+                            draggingDown = vertical && dy > 0f
+                            draggingUp = vertical && dy < 0f
+                        }
+                        if (draggingDown) {
+                            dragOffsetY = dy.coerceAtLeast(0f)
+                            change.consume()
+                        } else if (draggingUp) {
+                            change.consume()
+                        }
+                        if (!change.pressed) {
+                            if (draggingDown && dy > threshold) {
+                                dragOffsetY = 0f
+                                onBack()
+                            } else if (draggingUp && -dy > threshold) {
+                                dragOffsetY = 0f
+                                setFullscreen(true)
+                            } else if (!moved) {
+                                controlsVisible = !controlsVisible
+                                if (controlsVisible) interactionTick++
+                            }
+                            break
+                        }
+                    }
+                    dragOffsetY = 0f
                 }
             }
             else -> Modifier.clickable(

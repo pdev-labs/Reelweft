@@ -18,16 +18,19 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -38,6 +41,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
@@ -68,12 +72,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import com.reelweft.ui.screens.DetailsScreen
 import com.reelweft.ui.screens.DownloadsScreen
 import com.reelweft.ui.screens.HomeScreen
@@ -124,7 +133,7 @@ fun ReelweftApp(
     val navigationBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val dockClearance = if (showFloatingDock) {
         DockTotalHeight + DockBottomMargin + navigationBarInset + 20.dp +
-            if (miniPlayerVisible) 78.dp else 0.dp
+            if (miniPlayerVisible) 92.dp else 0.dp
     } else {
         0.dp
     }
@@ -301,6 +310,7 @@ fun ReelweftApp(
                                 .joinToString(" · ")
                                 .ifBlank { "Reelweft" },
                             playing = playing,
+                            player = viewModel.playback.player,
                             onTogglePlay = { viewModel.playback.togglePlayPause() },
                             onExpand = { viewModel.expandPlayer() },
                             onClose = { viewModel.closePlayer() },
@@ -376,6 +386,7 @@ private fun MiniPlayerBar(
     title: String,
     subtitle: String,
     playing: Boolean,
+    player: androidx.media3.exoplayer.ExoPlayer,
     onTogglePlay: () -> Unit,
     onExpand: () -> Unit,
     onClose: () -> Unit,
@@ -392,9 +403,34 @@ private fun MiniPlayerBar(
         shadowElevation = 8.dp,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Box(
+                modifier = Modifier
+                    .width(118.dp)
+                    .aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.Black),
+                contentAlignment = Alignment.Center,
+            ) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        PlayerView(ctx).apply {
+                            useController = false
+                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                            setShutterBackgroundColor(android.graphics.Color.BLACK)
+                            isClickable = false
+                            isFocusable = false
+                            setOnClickListener(null)
+                        }
+                    },
+                    update = { view -> view.player = player },
+                )
+            }
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     title,
@@ -404,7 +440,7 @@ private fun MiniPlayerBar(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.size(2.dp))
+                Spacer(Modifier.height(2.dp))
                 Text(
                     subtitle,
                     color = colors.onSurfaceVariant,
@@ -413,7 +449,7 @@ private fun MiniPlayerBar(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
             Surface(
                 onClick = onTogglePlay,
                 shape = CircleShape,
@@ -423,7 +459,7 @@ private fun MiniPlayerBar(
                 Icon(
                     if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (playing) "Pause" else "Resume",
-                    modifier = Modifier.padding(9.dp).size(22.dp),
+                    modifier = Modifier.padding(8.dp).size(20.dp),
                 )
             }
             IconButton(onClick = onClose) {

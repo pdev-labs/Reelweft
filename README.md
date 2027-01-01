@@ -91,3 +91,7 @@ After you watch, save or add titles to playlists, Reelweft searches available pr
 ### Player layout and controls
 
 In portrait, the player sits below the system status bar at a 16:9 YouTube-style size with the title and source details underneath, followed by recommendations. Half-screen controls use a compact YouTube-style overlay (back and picture-in-picture above, timestamps, progress bar, play/pause, episode skip, speed and fullscreen below). Fullscreen keeps the expanded controls and locks the orientation to landscape.
+
+### Player gestures
+
+In the half-screen player, drag down on the video to minimize playback into the in-app mini-player, and drag up to enter fullscreen. The mini-player now shows live video in a 16:9 thumbnail next to the title, play/pause and close controls.
