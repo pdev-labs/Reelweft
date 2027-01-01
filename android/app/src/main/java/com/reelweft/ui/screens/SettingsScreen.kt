@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -34,6 +35,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -435,11 +437,23 @@ private fun UpdatesCard(update: UpdateUi, viewModel: AppViewModel) {
                 }
             }
 
-            if (info != null && update.downloadedApk == null && !update.downloading && !update.installing) {
-                Spacer(Modifier.height(4.dp))
-                TextButton(onClick = { viewModel.checkForUpdates(manual = true) }, enabled = !update.checking) {
-                    Text("Check again")
-                }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { viewModel.checkForUpdates(manual = true) },
+                enabled = !update.checking && !update.downloading && !update.installing,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = MaterialTheme.shapes.large,
+            ) {
+                Icon(
+                    Icons.Rounded.Refresh,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (update.checking) "Rechecking GitHub Releases…" else "Recheck for updates",
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
             update.message?.let { message ->
                 Spacer(Modifier.height(8.dp))

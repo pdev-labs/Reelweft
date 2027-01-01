@@ -44,33 +44,47 @@ class UpdateManager(private val context: Context) {
             connectTimeout = 15_000
             readTimeout = 30_000
             instanceFollowRedirects = true
+            useCaches = false
             setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("User-Agent", "Reelweft/${BuildConfig.VERSION_NAME}")
             setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+            setRequestProperty("Cache-Control", "no-cache, no-store")
+            setRequestProperty("Pragma", "no-cache")
         }
 
     suspend fun checkForUpdate(): UpdateInfo? = withContext(Dispatchers.IO) {
-        val releasesUrl = "https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases?per_page=20"
+        val releasesUrl = "https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases?per_page=100"
         val connection = apiConnection(releasesUrl)
         try {
             val code = connection.responseCode
             if (code == 404) return@withContext null
             if (code !in 200..299) throw UpdateException("GitHub returned HTTP $code")
             val releases = JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
-            var best: UpdateInfo? = null
-            for (i in 0 until releases.length()) {
-                val release = releases.optJSONObject(i) ?: continue
-                if (release.optBoolean("draft", false)) continue
-                val tag = release.optString("tag_name")
-                if (!matchesChannel(release, tag)) continue
+
+            // Always inspect the newest matching release first. This jumps straight to
+            // the latest build instead of stopping at the next numbered release, and it
+            // picks up builds published while the app is already open.
+            val candidates = (0 until releases.length())
+                .mapNotNull { releases.optJSONObject(it) }
+                .filter { release ->
+                    !release.optBoolean("draft", false) &&
+                        matchesChannel(release, release.optString("tag_name"))
+                }
+                .sortedByDescending { release ->
+                    release.optString("published_at").ifBlank { release.optString("created_at") }
+                }
+
+            for (release in candidates) {
                 val assets = release.optJSONArray("assets") ?: continue
                 val manifestAsset = findAsset(assets, MANIFEST_NAME) ?: continue
-                val manifest = fetchObject(manifestAsset.optString("browser_download_url"))
+                val manifest = runCatching {
+                    fetchObject(manifestAsset.optString("browser_download_url"))
+                }.getOrNull() ?: continue
                 val info = parseManifest(manifest) ?: continue
-                if (info.versionCode <= BuildConfig.VERSION_CODE) continue
-                if (best == null || info.versionCode > best!!.versionCode) best = info
+                if (info.versionCode <= BuildConfig.VERSION_CODE) return@withContext null
+                return@withContext info
             }
-            best
+            null
         } finally {
             connection.disconnect()
         }
