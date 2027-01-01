@@ -652,8 +652,9 @@ async fn handle_connection(
                 } else {
                     format!("/{}", ctx.token)
                 };
+                let filtered = filter_hls_variants(manifest_head, max_height);
                 let (rewritten, foreign_authorities) = rewrite_hls_playlist(
-                    manifest_head,
+                    &filtered,
                     &target_url,
                     proxy_port,
                     &token_prefix,
@@ -1501,6 +1502,104 @@ fn rewrite_dash_manifest(
 
 fn looks_like_dash_manifest(text: &str) -> bool {
     text.contains("<MPD") || text.contains(":MPD")
+}
+
+fn parse_hls_resolution_height(line: &str) -> Option<u64> {
+    let start = line.find("RESOLUTION=")? + "RESOLUTION=".len();
+    let value = &line[start..];
+    let x = value.find(['x', 'X'])?;
+    let height_part = &value[x + 1..];
+    let digits: String = height_part
+        .chars()
+        .take_while(|ch| ch.is_ascii_digit())
+        .collect();
+    digits.parse().ok().filter(|height| *height > 0)
+}
+
+fn filter_hls_variants(playlist: &str, max_height: Option<u64>) -> String {
+    let Some(limit) = max_height.filter(|height| *height > 0) else {
+        return playlist.to_string();
+    };
+    if !playlist.contains("#EXT-X-STREAM-INF:") {
+        return playlist.to_string();
+    }
+    #[derive(Clone)]
+    struct Variant {
+        start: usize,
+        end: usize,
+        height: Option<u64>,
+    }
+    let lines: Vec<&str> = playlist.split_inclusive('\n').collect();
+    let mut variants: Vec<Variant> = Vec::new();
+    let mut index = 0usize;
+    while index < lines.len() {
+        let line = lines[index];
+        if line.starts_with("#EXT-X-STREAM-INF:") {
+            let height = parse_hls_resolution_height(line);
+            let start = index;
+            let mut end = index;
+            let mut cursor = index + 1;
+            while cursor < lines.len() {
+                let candidate = lines[cursor].trim();
+                end = cursor;
+                if !candidate.is_empty() && !candidate.starts_with('#') {
+                    break;
+                }
+                cursor += 1;
+            }
+            variants.push(Variant { start, end, height });
+            index = end + 1;
+        } else {
+            index += 1;
+        }
+    }
+    if variants.is_empty() {
+        return playlist.to_string();
+    }
+    let too_tall: Vec<usize> = variants
+        .iter()
+        .enumerate()
+        .filter(|(_, variant)| variant.height.is_some_and(|height| height > limit))
+        .map(|(position, _)| position)
+        .collect();
+    if too_tall.len() < variants.len() {
+        let mut drop_lines = std::collections::HashSet::new();
+        for position in too_tall {
+            let variant = &variants[position];
+            for line_index in variant.start..=variant.end {
+                drop_lines.insert(line_index);
+            }
+        }
+        let mut out = String::with_capacity(playlist.len());
+        for (line_index, line) in lines.iter().enumerate() {
+            if !drop_lines.contains(&line_index) {
+                out.push_str(line);
+            }
+        }
+        return out;
+    }
+    // Every variant is above the requested limit: keep the smallest one.
+    let keep_position = variants
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, variant)| variant.height.unwrap_or(u64::MAX))
+        .map(|(position, _)| position)
+        .unwrap_or(0);
+    let mut drop_lines = std::collections::HashSet::new();
+    for (position, variant) in variants.iter().enumerate() {
+        if position != keep_position {
+            for line_index in variant.start..=variant.end {
+                drop_lines.insert(line_index);
+            }
+        }
+    }
+    let mut out = String::with_capacity(playlist.len());
+    for (line_index, line) in lines.iter().enumerate() {
+        if !drop_lines.contains(&line_index) {
+            out.push_str(line);
+        }
+    }
+    out
 }
 
 fn rewrite_hls_playlist(
@@ -2397,6 +2496,22 @@ mod tests {
         );
         assert_eq!(authorities, vec!["keys.example.com".to_string()]);
         assert!(rewritten.starts_with("#EXTM3U\n"));
+    }
+
+    #[test]
+    fn test_filter_hls_variants_respects_height_limit() {
+        let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=8000000,RESOLUTION=1920x1080\n1080p/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720\n720p/index.m3u8\n";
+        let filtered = filter_hls_variants(master, Some(720));
+        assert!(!filtered.contains("1080p/index.m3u8"));
+        assert!(filtered.contains("720p/index.m3u8"));
+        assert_eq!(filter_hls_variants(master, None), master);
+
+        let all_too_tall = filter_hls_variants(master, Some(480));
+        assert!(!all_too_tall.contains("1080p/index.m3u8"));
+        assert!(all_too_tall.contains("720p/index.m3u8"));
+
+        let media_playlist = "#EXTM3U\n#EXTINF:6.0,\nseg1.ts\n";
+        assert_eq!(filter_hls_variants(media_playlist, Some(720)), media_playlist);
     }
 
     #[test]

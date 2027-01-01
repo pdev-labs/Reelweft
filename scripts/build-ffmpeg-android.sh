@@ -88,16 +88,25 @@ build_abi() {
   local wrap="$BUILD_DIR/wrappers-$abi"
   rm -rf "$wrap"
   mkdir -p "$wrap"
-  ln -sf "$cc" "$wrap/$host-gcc"
-  ln -sf "$cc" "$wrap/$host-cc"
-  ln -sf "$cxx" "$wrap/$host-g++"
-  ln -sf "$cxx" "$wrap/$host-c++"
-  ln -sf "$cc" "$wrap/$host-as"
-  ln -sf "$TOOLCHAIN/bin/llvm-ar" "$wrap/$host-ar"
-  ln -sf "$TOOLCHAIN/bin/llvm-ranlib" "$wrap/$host-ranlib"
-  ln -sf "$TOOLCHAIN/bin/llvm-nm" "$wrap/$host-nm"
-  ln -sf "$TOOLCHAIN/bin/llvm-strip" "$wrap/$host-strip"
-  ln -sf "$TOOLCHAIN/bin/ld.lld" "$wrap/$host-ld"
+  make_wrapper() {
+    local name="$1"
+    local target="$2"
+    cat > "$wrap/$name" <<EOF
+#!/bin/sh
+exec "$target" "\$@"
+EOF
+    chmod +x "$wrap/$name"
+  }
+  make_wrapper "$host-gcc" "$cc"
+  make_wrapper "$host-cc" "$cc"
+  make_wrapper "$host-g++" "$cxx"
+  make_wrapper "$host-c++" "$cxx"
+  make_wrapper "$host-as" "$cc"
+  make_wrapper "$host-ar" "$TOOLCHAIN/bin/llvm-ar"
+  make_wrapper "$host-ranlib" "$TOOLCHAIN/bin/llvm-ranlib"
+  make_wrapper "$host-nm" "$TOOLCHAIN/bin/llvm-nm"
+  make_wrapper "$host-strip" "$TOOLCHAIN/bin/llvm-strip"
+  make_wrapper "$host-ld" "$TOOLCHAIN/bin/ld.lld"
 
   local prefix="$BUILD_DIR/prefix-$abi"
   rm -rf "$prefix"
