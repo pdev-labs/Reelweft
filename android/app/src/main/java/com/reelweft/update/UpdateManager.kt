@@ -313,7 +313,9 @@ class UpdateManager(private val context: Context) {
             PackageInstaller.SessionParams.MODE_FULL_INSTALL,
         ).apply {
             setSize(apk.length())
-            setInstallReason(PackageManager.INSTALL_REASON_UPDATE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                setInstallReason(PackageManager.INSTALL_REASON_USER)
+            }
         }
         val sessionId = installer.createSession(params)
         try {
