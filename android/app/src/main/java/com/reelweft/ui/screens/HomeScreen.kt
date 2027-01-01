@@ -28,10 +28,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items as lazyRowItems
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowForward
@@ -67,6 +69,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.reelweft.data.CatalogItem
+import com.reelweft.data.HomeRecommendationRow
 import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.HomeTab
 import com.reelweft.ui.LocalNavDockClearance
@@ -76,6 +79,7 @@ import com.reelweft.ui.WidthSize
 import com.reelweft.ui.components.ErrorState
 import com.reelweft.ui.components.HomeLoadingSkeleton
 import com.reelweft.ui.components.PosterCard
+import com.reelweft.ui.components.SkeletonPosterCard
 import com.reelweft.ui.rememberInteractionScale
 import com.reelweft.ui.rememberWidthSize
 
@@ -83,6 +87,7 @@ import com.reelweft.ui.rememberWidthSize
 @Composable
 fun HomeScreen(viewModel: AppViewModel) {
     val state by viewModel.home.collectAsStateWithLifecycle()
+    val recommendations by viewModel.homeRecommendations.collectAsStateWithLifecycle()
     val update by viewModel.updateUi.collectAsStateWithLifecycle()
     val colors = MaterialTheme.colorScheme
     val widthSize = rememberWidthSize()
@@ -126,7 +131,7 @@ fun HomeScreen(viewModel: AppViewModel) {
                         exit = fadeOut(tween(Motion.Fast)) + shrinkVertically(tween(Motion.Medium)),
                     ) {
                         update.info?.let { info ->
-                            UpdateBanner(info = info, onView = viewModel::openSettings)
+                            UpdateBanner(info = info, onView = { viewModel.selectTab(HomeTab.YOU) })
                         }
                     }
                 }
@@ -174,6 +179,62 @@ fun HomeScreen(viewModel: AppViewModel) {
                             modifier = Modifier.animateItem(),
                         )
                     }
+                    if (recommendations.loading && recommendations.data.isEmpty()) {
+                        item(
+                            key = "recommendations-loading",
+                            span = { GridItemSpan(maxLineSpan) },
+                            contentType = "recommendations",
+                        ) {
+                            Column {
+                                Text(
+                                    "Recommended for you",
+                                    color = colors.onSurface,
+                                    style = MaterialTheme.typography.titleLarge,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "Picked from what you watch and save",
+                                    color = colors.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    repeat(3) {
+                                        SkeletonPosterCard(modifier = Modifier.width(146.dp))
+                                    }
+                                }
+                            }
+                        }
+                    } else if (recommendations.data.isNotEmpty()) {
+                        item(
+                            key = "recommendations-header",
+                            span = { GridItemSpan(maxLineSpan) },
+                            contentType = "header",
+                        ) {
+                            Column {
+                                Text(
+                                    "Recommended for you",
+                                    color = colors.onSurface,
+                                    style = MaterialTheme.typography.titleLarge,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    "Picked from what you watch and save",
+                                    color = colors.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                        recommendations.data.forEach { row ->
+                            item(
+                                key = "recommendation:${row.key}",
+                                span = { GridItemSpan(maxLineSpan) },
+                                contentType = "recommendation-row",
+                            ) {
+                                RecommendationRow(row = row, viewModel = viewModel)
+                            }
+                        }
+                    }
                     item(
                         key = "top-picks-title",
                         span = { GridItemSpan(maxLineSpan) },
@@ -196,6 +257,37 @@ fun HomeScreen(viewModel: AppViewModel) {
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecommendationRow(row: HomeRecommendationRow, viewModel: AppViewModel) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+        Text(
+            row.title,
+            color = colors.onSurface,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(10.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            lazyRowItems(
+                items = row.items,
+                key = { it.id.provider + ":" + it.id.value },
+            ) { item ->
+                PosterCard(
+                    item = item,
+                    onClick = { viewModel.openDetails(item) },
+                    onLongClick = { viewModel.openTitleActions(item) },
+                    onMenuClick = { viewModel.openTitleActions(item) },
+                    cardWidth = 148,
+                    sourceLabel = if (item.id.provider == "moviebox") null else com.reelweft.data.providerLabel(item.id.provider),
+                )
             }
         }
     }

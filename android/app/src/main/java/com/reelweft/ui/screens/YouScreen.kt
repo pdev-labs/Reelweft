@@ -21,15 +21,20 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -52,6 +57,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.reelweft.BuildConfig
 import com.reelweft.data.Playlist
 import com.reelweft.data.continueWatchingEntries
 import com.reelweft.data.providerLabel
@@ -60,10 +66,14 @@ import com.reelweft.download.DownloadState
 import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.HomeTab
 import com.reelweft.ui.LocalNavDockClearance
+import com.reelweft.ui.UpdateUi
 import com.reelweft.ui.components.CreditsFooter
 import com.reelweft.ui.components.ProviderPickerDialog
+import com.reelweft.ui.components.WavyProgressIndicator
+import com.reelweft.ui.components.formatBytes
 import com.reelweft.ui.theme.AppearanceSettings
 import com.reelweft.ui.theme.ThemeMode
+import com.reelweft.update.UpdateChannel
 
 @Composable
 fun YouScreen(viewModel: AppViewModel) {
@@ -71,6 +81,8 @@ fun YouScreen(viewModel: AppViewModel) {
     val watchlist by viewModel.watchlist.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val appearance by viewModel.appearance.collectAsStateWithLifecycle()
+    val update by viewModel.updateUi.collectAsStateWithLifecycle()
+    val updateChannel by viewModel.updateChannel.collectAsStateWithLifecycle()
     val defaultProvider by viewModel.defaultSearchProvider.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val resumingKey by viewModel.resumingWatchKey.collectAsStateWithLifecycle()
@@ -130,6 +142,8 @@ fun YouScreen(viewModel: AppViewModel) {
             item(key = "quick-preferences", contentType = "card") {
                 QuickPreferencesCard(
                     appearance = appearance,
+                    update = update,
+                    updateChannel = updateChannel,
                     defaultProvider = defaultProvider,
                     viewModel = viewModel,
                     onChangeProvider = { showProviderPicker = true },
@@ -451,6 +465,8 @@ private fun PlaylistPreviewCard(
 @Composable
 private fun QuickPreferencesCard(
     appearance: AppearanceSettings,
+    update: UpdateUi,
+    updateChannel: UpdateChannel,
     defaultProvider: String,
     viewModel: AppViewModel,
     onChangeProvider: () -> Unit,
@@ -528,7 +544,165 @@ private fun QuickPreferencesCard(
                 enabled = dynamicSupported,
                 onCheckedChange = viewModel::setDynamicColor,
             )
+            Spacer(Modifier.height(18.dp))
+            QuickUpdatesSection(update = update, channel = updateChannel, viewModel = viewModel)
         }
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun QuickUpdatesSection(
+    update: UpdateUi,
+    channel: UpdateChannel,
+    viewModel: AppViewModel,
+) {
+    val colors = MaterialTheme.colorScheme
+    val busy = update.checking || update.downloading || update.installing
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Surface(shape = CircleShape, color = colors.secondaryContainer) {
+            Icon(
+                Icons.Rounded.SystemUpdate,
+                contentDescription = null,
+                tint = colors.onSecondaryContainer,
+                modifier = Modifier.padding(10.dp).size(22.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("App updates", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
+            Text(
+                "${channel.label} channel · signed by CI",
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+    Spacer(Modifier.height(14.dp))
+    Text(
+        "Installed ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+        color = colors.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Spacer(Modifier.height(12.dp))
+    Text("Update channel", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+    Spacer(Modifier.height(8.dp))
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        UpdateChannel.entries.forEachIndexed { index, option ->
+            SegmentedButton(
+                selected = channel == option,
+                onClick = { viewModel.setUpdateChannel(option) },
+                enabled = !busy,
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = UpdateChannel.entries.size),
+                icon = {},
+            ) { Text(option.label, maxLines = 1) }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    Text(
+        if (channel == UpdateChannel.STABLE) {
+            "Stable builds come from versioned releases on the stable branch. If this is a newer dev build, Reelweft waits for the next stable release because Android can't install an older version."
+        } else {
+            "Dev builds follow every push to the dev branch. They can be newer than stable, and you can switch channels here at any time."
+        },
+        color = colors.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
+    )
+
+    val info = update.info
+    if (info != null) {
+        Spacer(Modifier.height(12.dp))
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = colors.secondaryContainer,
+            contentColor = colors.onSecondaryContainer,
+        ) {
+            Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Update available", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(info.versionName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                val meta = listOfNotNull(
+                    info.tag.takeIf { it.isNotBlank() },
+                    formatBytes(info.sizeBytes).takeIf { it.isNotBlank() },
+                    info.commit.take(8).takeIf { it.isNotBlank() },
+                ).joinToString(" · ")
+                if (meta.isNotBlank()) {
+                    Text(meta, style = MaterialTheme.typography.labelSmall)
+                }
+                if (info.notes.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(info.notes, style = MaterialTheme.typography.bodySmall, maxLines = 6)
+                }
+            }
+        }
+    }
+
+    if (update.downloading) {
+        Spacer(Modifier.height(14.dp))
+        WavyProgressIndicator(
+            progress = update.progress,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Downloading update… ${(update.progress * 100).toInt()}%",
+            color = colors.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+
+    Spacer(Modifier.height(14.dp))
+    Button(
+        onClick = {
+            if (update.info == null) viewModel.checkForUpdates(manual = true) else viewModel.downloadOrInstallUpdate()
+        },
+        enabled = !busy,
+        modifier = Modifier.fillMaxWidth().height(50.dp),
+        shape = MaterialTheme.shapes.large,
+    ) {
+        if (update.checking || update.installing) {
+            CircularProgressIndicator(
+                color = colors.onPrimary,
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                if (update.checking) "Checking GitHub Releases…" else "Opening installer…",
+                fontWeight = FontWeight.Bold,
+            )
+        } else {
+            Text(
+                when {
+                    info == null -> "Check for updates"
+                    update.downloadedApk != null -> "Install update"
+                    else -> "Download update"
+                },
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    OutlinedButton(
+        onClick = { viewModel.checkForUpdates(manual = true) },
+        enabled = !busy,
+        modifier = Modifier.fillMaxWidth().height(46.dp),
+        shape = MaterialTheme.shapes.large,
+    ) {
+        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            if (update.checking) "Checking again…" else "Recheck for updates",
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+    update.message?.let { message ->
+        Spacer(Modifier.height(8.dp))
+        Text(message, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     }
 }
 

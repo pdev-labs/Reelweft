@@ -131,7 +131,7 @@ class PlaybackService : Service() {
 
         private fun createChannel(context: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val manager = context.getSystemService(NotificationChannel::class.java)
+                val manager = context.getSystemService(NotificationManager::class.java)
                 val channel = NotificationChannel(
                     CHANNEL_ID,
                     "Playback",

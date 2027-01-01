@@ -14,6 +14,7 @@ import com.reelweft.data.CatalogItem
 import com.reelweft.data.Episode
 import com.reelweft.data.EpisodeNavigator
 import com.reelweft.data.EpisodeQueue
+import com.reelweft.data.HomeRecommendationRow
 import com.reelweft.data.MAX_PLAYLISTS
 import com.reelweft.data.MediaDetails
 import com.reelweft.data.MediaId
@@ -21,6 +22,7 @@ import com.reelweft.data.NetMirrorUrlStore
 import com.reelweft.data.Playlist
 import com.reelweft.data.PlaylistItem
 import com.reelweft.data.PlaylistStore
+import com.reelweft.data.RecommendationSeed
 import com.reelweft.data.ReelweftRepository
 import com.reelweft.data.NativeReelweftRepository
 import com.reelweft.data.PlaybackSource
@@ -33,12 +35,15 @@ import com.reelweft.data.WatchHistoryEntry
 import com.reelweft.data.WatchHistoryStore
 import com.reelweft.data.WatchlistItem
 import com.reelweft.data.WatchlistStore
+import com.reelweft.data.consumedMediaKeys
 import com.reelweft.data.isWatchCompleted
 import com.reelweft.data.normalizePlaylistName
 import com.reelweft.data.normalizeProviderId
 import com.reelweft.data.parseRelease
 import com.reelweft.data.releaseToJson
 import com.reelweft.data.resumePositionMs
+import com.reelweft.data.selectHomeRecommendationSeeds
+import com.reelweft.data.selectHomeRecommendations
 import com.reelweft.data.selectPlayerRecommendations
 import com.reelweft.download.DownloadExporter
 import com.reelweft.download.DownloadItem
@@ -62,6 +67,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -205,6 +212,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val screen = MutableStateFlow<Screen>(Screen.Home)
     val activeTab = MutableStateFlow(HomeTab.HOME)
     val home = MutableStateFlow(LoadState<List<CatalogItem>>(emptyList()))
+    val homeRecommendations = MutableStateFlow<LoadState<List<HomeRecommendationRow>>>(LoadState(emptyList()))
     val search = MutableStateFlow(LoadState<List<CatalogItem>>(emptyList()))
     val searchQuery = MutableStateFlow("")
     val searchSuggestions = MutableStateFlow<List<String>>(emptyList())
@@ -220,7 +228,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val playlists = PlaylistStore.playlists
     val resumingWatchKey = MutableStateFlow<String?>(null)
     val playlistOpeningKey = MutableStateFlow<String?>(null)
-    val playerRecommendations = MutableStateFlow<LoadState<List<CatalogItem>>>(emptyList())
+    val playerRecommendations = MutableStateFlow<LoadState<List<CatalogItem>>>(LoadState(emptyList()))
     val titleActionsItem = MutableStateFlow<CatalogItem?>(null)
     val addToPlaylistItem = MutableStateFlow<CatalogItem?>(null)
     val activePlayerRequest = MutableStateFlow<PlayerRequest?>(null)
@@ -244,6 +252,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var lastWatchPersistAt = 0L
     private var autoAdvanceHandled = false
     private var recommendationJob: kotlinx.coroutines.Job? = null
+    private var homeRecommendationJob: kotlinx.coroutines.Job? = null
     private var searchJob: kotlinx.coroutines.Job? = null
     private var suggestJob: kotlinx.coroutines.Job? = null
     private var detailJob: kotlinx.coroutines.Job? = null
@@ -279,6 +288,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     netMirrorUrlStore.save(normalized)
                 }
             }
+        }
+        viewModelScope.launch {
+            combine(watchHistory, watchlist, playlists) { history, saved, lists ->
+                selectHomeRecommendationSeeds(history, saved, lists)
+            }
+                .distinctUntilChanged()
+                .collect { seeds -> loadHomeRecommendations(seeds) }
         }
         loadHome()
         checkForUpdates(manual = false)
@@ -384,6 +400,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun loadHome() {
         if (home.value.loading) return
         home.value = home.value.copy(loading = true, error = null)
+        refreshHomeRecommendations()
         viewModelScope.launch {
             try {
                 val items = repository.home(tabId = "2", page = 1)
@@ -566,6 +583,53 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun selectProvider(provider: String) {
         searchProvider.value = normalizeProviderId(provider)
         if (searchQuery.value.isNotBlank()) submitSearch()
+    }
+
+    private fun refreshHomeRecommendations() {
+        loadHomeRecommendations(
+            selectHomeRecommendationSeeds(watchHistory.value, watchlist.value, playlists.value),
+        )
+    }
+
+    private fun loadHomeRecommendations(seeds: List<RecommendationSeed>) {
+        homeRecommendationJob?.cancel()
+        if (seeds.isEmpty()) {
+            homeRecommendations.value = LoadState(emptyList())
+            return
+        }
+        homeRecommendations.value = homeRecommendations.value.copy(loading = true, error = null)
+        homeRecommendationJob = viewModelScope.launch {
+            try {
+                val excluded = consumedMediaKeys(watchHistory.value, watchlist.value, playlists.value)
+                val rows = seeds.mapNotNull { seed ->
+                    val results = try {
+                        repository.search("all", seed.query, 1)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    val items = selectHomeRecommendations(results, seed, excluded)
+                    if (items.isEmpty()) {
+                        null
+                    } else {
+                        HomeRecommendationRow(
+                            key = "${seed.provider ?: "all"}:${seed.mediaId ?: seed.query}",
+                            title = "${seed.reason} ${seed.query}",
+                            items = items,
+                        )
+                    }
+                }
+                homeRecommendations.value = LoadState(rows)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                homeRecommendations.value = homeRecommendations.value.copy(
+                    loading = false,
+                    error = friendly(e),
+                )
+            }
+        }
     }
 
     fun loadPlayerRecommendations(title: String, provider: String?, mediaId: String?) {

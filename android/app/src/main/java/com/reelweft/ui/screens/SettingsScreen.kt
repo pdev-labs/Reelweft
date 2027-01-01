@@ -74,8 +74,6 @@ import com.reelweft.update.UpdateChannel
 
 @Composable
 fun SettingsScreen(viewModel: AppViewModel) {
-    val update by viewModel.updateUi.collectAsStateWithLifecycle()
-    val updateChannel by viewModel.updateChannel.collectAsStateWithLifecycle()
     val appearance by viewModel.appearance.collectAsStateWithLifecycle()
     val history by viewModel.searchHistory.collectAsStateWithLifecycle()
     val defaultProvider by viewModel.defaultSearchProvider.collectAsStateWithLifecycle()
@@ -117,7 +115,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
                     Column {
                         Text("Settings", color = colors.onBackground, style = MaterialTheme.typography.displaySmall)
                         Spacer(Modifier.height(2.dp))
-                        Text("Theme, playback, search and app updates.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                        Text("Theme, playback, search and providers.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }
@@ -146,7 +144,6 @@ fun SettingsScreen(viewModel: AppViewModel) {
                     onClear = { confirmClearHistory = true },
                 )
             }
-            item(key = "updates", contentType = "card") { UpdatesCard(update, updateChannel, viewModel) }
 
             item(key = "about", contentType = "card") {
                 Card(
@@ -586,156 +583,6 @@ private fun AppearanceCard(appearance: AppearanceSettings, viewModel: AppViewMod
                     onCheckedChange = viewModel::setDynamicColor,
                     enabled = dynamicSupported,
                 )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun UpdatesCard(update: UpdateUi, channel: UpdateChannel, viewModel: AppViewModel) {
-    val colors = MaterialTheme.colorScheme
-    val busy = update.checking || update.downloading || update.installing
-    Card(
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-    ) {
-        Column(Modifier.fillMaxWidth().padding(20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(shape = CircleShape, color = colors.secondaryContainer) {
-                    Icon(
-                        Icons.Rounded.SystemUpdate,
-                        contentDescription = null,
-                        tint = colors.onSecondaryContainer,
-                        modifier = Modifier.padding(10.dp).size(22.dp),
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text("App updates", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
-                    Text("${channel.label} channel · signed by CI", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            InfoRow("Installed", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-
-            Spacer(Modifier.height(14.dp))
-            Text("Update channel", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-            Spacer(Modifier.height(8.dp))
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                UpdateChannel.entries.forEachIndexed { index, option ->
-                    SegmentedButton(
-                        selected = channel == option,
-                        onClick = { viewModel.setUpdateChannel(option) },
-                        enabled = !busy,
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = UpdateChannel.entries.size),
-                        icon = {},
-                    ) { Text(option.label, maxLines = 1) }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                if (channel == UpdateChannel.STABLE) {
-                    "Stable builds come from versioned releases on the stable branch. If this is a newer dev build, Reelweft waits for the next stable release because Android can't install an older version."
-                } else {
-                    "Dev builds follow every push to the dev branch. They can be newer than stable, and you can switch channels here at any time."
-                },
-                color = colors.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-            )
-
-            val info = update.info
-            if (info != null) {
-                Spacer(Modifier.height(14.dp))
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = colors.secondaryContainer,
-                    contentColor = colors.onSecondaryContainer,
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Update available", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Text(info.versionName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        val meta = listOfNotNull(
-                            info.tag.takeIf { it.isNotBlank() },
-                            formatBytes(info.sizeBytes).takeIf { it.isNotBlank() },
-                            info.commit.take(8).takeIf { it.isNotBlank() },
-                        ).joinToString(" · ")
-                        if (meta.isNotBlank()) {
-                            Text(meta, style = MaterialTheme.typography.labelSmall)
-                        }
-                        if (info.notes.isNotBlank()) {
-                            Spacer(Modifier.height(8.dp))
-                            Text(info.notes, style = MaterialTheme.typography.bodySmall, maxLines = 8)
-                        }
-                    }
-                }
-            }
-
-            if (update.downloading) {
-                Spacer(Modifier.height(16.dp))
-                WavyProgressIndicator(
-                    progress = update.progress,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
-                Text("Downloading update… ${(update.progress * 100).toInt()}%", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            }
-
-            Spacer(Modifier.height(16.dp))
-            Button(
-                onClick = {
-                    if (update.info == null) viewModel.checkForUpdates(manual = true) else viewModel.downloadOrInstallUpdate()
-                },
-                enabled = !update.checking && !update.downloading && !update.installing,
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-                shape = MaterialTheme.shapes.large,
-            ) {
-                if (update.checking || update.installing) {
-                    CircularProgressIndicator(color = colors.onPrimary, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        if (update.checking) "Checking GitHub Releases…" else "Opening installer…",
-                        fontWeight = FontWeight.Bold,
-                    )
-                } else {
-                    Text(
-                        when {
-                            info == null -> "Check for updates"
-                            update.downloadedApk != null -> "Install update"
-                            else -> "Download update"
-                        },
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = { viewModel.checkForUpdates(manual = true) },
-                enabled = !update.checking && !update.downloading && !update.installing,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                shape = MaterialTheme.shapes.large,
-            ) {
-                Icon(
-                    Icons.Rounded.Refresh,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    if (update.checking) "Checking again…" else "Recheck for updates",
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-            update.message?.let { message ->
-                Spacer(Modifier.height(8.dp))
-                Text(message, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
         }
     }

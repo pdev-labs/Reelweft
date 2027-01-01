@@ -110,6 +110,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.reelweft.data.CatalogItem
@@ -564,7 +565,7 @@ fun PlayerScreen(
         }
         Box(Modifier.fillMaxSize().then(gestureModifier))
 
-        AnimatedVisibility(
+        androidx.compose.animation.AnimatedVisibility(
             visible = buffering && errorMessage == null && !navigation.switching,
             enter = fadeIn(tween(Motion.Fast)),
             exit = fadeOut(tween(Motion.Fast)),
@@ -577,7 +578,7 @@ fun PlayerScreen(
             )
         }
 
-        AnimatedVisibility(
+        androidx.compose.animation.AnimatedVisibility(
             visible = navigation.switching,
             enter = fadeIn(tween(Motion.Fast)),
             exit = fadeOut(tween(Motion.Fast)),
@@ -607,7 +608,7 @@ fun PlayerScreen(
             }
         }
 
-        AnimatedVisibility(
+        androidx.compose.animation.AnimatedVisibility(
             visible = hudVisible,
             enter = fadeIn(tween(Motion.Fast)),
             exit = fadeOut(tween(260)),
@@ -678,7 +679,7 @@ fun PlayerScreen(
             }
         }
 
-        AnimatedVisibility(
+        androidx.compose.animation.AnimatedVisibility(
             visible = controlsVisible && !locked && !inPictureInPicture,
             enter = fadeIn(tween(Motion.Medium)),
             exit = fadeOut(tween(Motion.Medium)),
@@ -938,7 +939,7 @@ fun PlayerScreen(
 
         errorMessage?.let { message ->
             Dialog(
-                onDismissRequest = onBack,
+                onDismissRequest = onClose,
                 properties = DialogProperties(usePlatformDefaultWidth = false),
             ) {
                 Surface(
