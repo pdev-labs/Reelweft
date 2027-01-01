@@ -95,3 +95,7 @@ In portrait, the player sits below the system status bar at a 16:9 YouTube-style
 ### Player gestures
 
 In the half-screen player, double-tap the left or right side of the video to seek 10 seconds, drag down to minimize playback into the in-app mini-player, and drag up to enter fullscreen. The mini-player shows live video and plays an animated scale/slide entrance when formed and a scale/fade exit when removed; tapping the video picture or title expands back to the half-screen player. Settings → Player lets you pick **Video only** (a small floating YouTube-style video with play/pause and close overlays) or **Video with title** (video thumbnail plus title, episode and source). Playback speed opens a dropdown from 0.25× to 4× with a custom option accepting 0.05×–32×.
+
+### Voice search
+
+The Search bar has a microphone button instead of a submit arrow. It opens the device's speech recognition UI, fills the spoken query into the search field and starts the search. Pressing Search on the keyboard still submits typed queries.

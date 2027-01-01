@@ -1,5 +1,12 @@
 package com.reelweft.ui.screens
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.speech.RecognizerIntent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -38,6 +45,7 @@ import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -62,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -93,12 +102,40 @@ fun SearchScreen(viewModel: AppViewModel) {
     val state by viewModel.search.collectAsStateWithLifecycle()
     val provider by viewModel.searchProvider.collectAsStateWithLifecycle()
     val keyboard = LocalSoftwareKeyboardController.current
+    val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val dockClearance = LocalNavDockClearance.current
     var showClearHistory by remember { mutableStateOf(false) }
     val submit = {
         keyboard?.hide()
         viewModel.submitSearch()
+    }
+    val voiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+                .orEmpty()
+            if (spoken.isNotBlank()) {
+                keyboard?.hide()
+                viewModel.onSearchQueryChange(spoken)
+                viewModel.submitSearch()
+            }
+        }
+    }
+    val startVoiceSearch = {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Search Reelweft")
+        }
+        try {
+            voiceLauncher.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "No speech recognition app is available", Toast.LENGTH_SHORT).show()
+        }
     }
     val pane = when {
         suggestions.isNotEmpty() -> SearchPane.Suggestions
@@ -135,8 +172,8 @@ fun SearchScreen(viewModel: AppViewModel) {
                                     Icon(Icons.Rounded.Close, contentDescription = "Clear search", tint = colors.onSurfaceVariant)
                                 }
                             }
-                            IconButton(onClick = submit) {
-                                Icon(Icons.Rounded.ArrowForward, contentDescription = "Search", tint = colors.primary)
+                            IconButton(onClick = { startVoiceSearch() }) {
+                                Icon(Icons.Rounded.Mic, contentDescription = "Voice search", tint = colors.primary)
                             }
                         }
                     },
@@ -211,7 +248,7 @@ fun SearchScreen(viewModel: AppViewModel) {
                             }
                             item(key = "suggestions-hint", contentType = "footer") {
                                 Text(
-                                    "MovieBox suggestions. Pick one, or press the arrow to search exactly what you typed.",
+                                    "MovieBox suggestions. Pick one, or press Search on your keyboard to search exactly what you typed.",
                                     color = colors.onSurfaceVariant,
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.padding(start = 4.dp, top = 6.dp),
