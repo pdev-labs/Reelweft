@@ -27,14 +27,18 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -53,6 +57,7 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -114,6 +119,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.reelweft.data.CatalogItem
+import com.reelweft.data.MediaId
 import com.reelweft.data.providerLabel
 import com.reelweft.player.PlaybackController
 import com.reelweft.ui.Motion
@@ -193,6 +199,21 @@ fun PlayerScreen(
 
     var controlsVisible by remember(playbackKey) { mutableStateOf(true) }
     var interactionTick by remember(playbackKey) { mutableStateOf(0) }
+    val overlayInsets = if (fullscreen) {
+        Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+    } else {
+        Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+    }
+
+    fun setFullscreen(next: Boolean) {
+        fullscreen = next
+        activity?.requestedOrientation = if (next) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+        interactionTick++
+    }
     var positionMs by remember(playbackKey) { mutableStateOf(0L) }
     var durationMs by remember(playbackKey) { mutableStateOf(0L) }
     var scrubbing by remember(playbackKey) { mutableStateOf(false) }
@@ -306,7 +327,8 @@ fun PlayerScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(MaterialTheme.colorScheme.background)
+            .then(if (fullscreen) Modifier else Modifier.statusBarsPadding()),
     ) {
     Box(
         Modifier
@@ -622,8 +644,8 @@ fun PlayerScreen(
                 onClick = onDismissNavigationError,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(top = 68.dp, start = 16.dp, end = 16.dp)
+                    .then(overlayInsets)
+                    .padding(top = if (fullscreen) 68.dp else 12.dp, start = 16.dp, end = 16.dp)
                     .widthIn(max = 520.dp),
                 shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.96f),
@@ -661,7 +683,7 @@ fun PlayerScreen(
             Surface(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .then(overlayInsets)
                     .padding(16.dp),
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.9f),
@@ -688,7 +710,7 @@ fun PlayerScreen(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.safeDrawing),
+                    .then(overlayInsets),
             ) {
                 Row(
                     modifier = Modifier
@@ -707,77 +729,82 @@ fun PlayerScreen(
                         contentDescription = "Back",
                         onClick = onBack,
                     )
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            request.title,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .clip(MaterialTheme.shapes.large)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f))
-                                .padding(horizontal = 14.dp, vertical = 7.dp),
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            listOfNotNull(request.episodeLabel, request.sourceLabel).joinToString(" · "),
-                            color = Color.White.copy(alpha = 0.78f),
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(start = 6.dp),
-                        )
-                    }
-                    if (zoom > 1.01f) {
+                    if (fullscreen) {
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                request.title,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .clip(MaterialTheme.shapes.large)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f))
+                                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                listOfNotNull(request.episodeLabel, request.sourceLabel).joinToString(" · "),
+                                color = Color.White.copy(alpha = 0.78f),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(start = 6.dp),
+                            )
+                        }
+                        if (zoom > 1.01f) {
+                            Spacer(Modifier.width(4.dp))
+                            PlayerIconButton(
+                                icon = Icons.Rounded.ZoomOutMap,
+                                contentDescription = "Reset zoom",
+                                onClick = {
+                                    zoom = 1f
+                                    pan = Offset.Zero
+                                    interactionTick++
+                                },
+                            )
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            Spacer(Modifier.width(4.dp))
+                            PlayerIconButton(
+                                icon = Icons.Rounded.PictureInPictureAlt,
+                                contentDescription = "Play in picture-in-picture",
+                                onClick = {
+                                    interactionTick++
+                                    onEnterPip()
+                                },
+                            )
+                        }
                         Spacer(Modifier.width(4.dp))
                         PlayerIconButton(
-                            icon = Icons.Rounded.ZoomOutMap,
-                            contentDescription = "Reset zoom",
-                            onClick = {
-                                zoom = 1f
-                                pan = Offset.Zero
-                                interactionTick++
-                            },
+                            icon = Icons.Rounded.FullscreenExit,
+                            contentDescription = "Exit fullscreen",
+                            onClick = { setFullscreen(false) },
                         )
-                    }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         Spacer(Modifier.width(4.dp))
                         PlayerIconButton(
-                            icon = Icons.Rounded.PictureInPictureAlt,
-                            contentDescription = "Play in picture-in-picture",
+                            icon = Icons.Rounded.Lock,
+                            contentDescription = "Lock controls",
                             onClick = {
-                                interactionTick++
-                                onEnterPip()
+                                locked = true
+                                controlsVisible = false
                             },
                         )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            PlayerIconButton(
+                                icon = Icons.Rounded.PictureInPictureAlt,
+                                contentDescription = "Play in picture-in-picture",
+                                onClick = {
+                                    interactionTick++
+                                    onEnterPip()
+                                },
+                            )
+                        }
                     }
-                    Spacer(Modifier.width(4.dp))
-                    PlayerIconButton(
-                        icon = if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                        contentDescription = if (fullscreen) "Exit fullscreen" else "Fullscreen",
-                        onClick = {
-                            val next = !fullscreen
-                            fullscreen = next
-                            activity?.requestedOrientation = if (next) {
-                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                            } else {
-                                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                            }
-                            interactionTick++
-                        },
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    PlayerIconButton(
-                        icon = Icons.Rounded.Lock,
-                        contentDescription = "Lock controls",
-                        onClick = {
-                            locked = true
-                            controlsVisible = false
-                        },
-                    )
                 }
 
                 Column(
@@ -790,13 +817,19 @@ fun PlayerScreen(
                                 1f to Color.Black.copy(alpha = 0.84f),
                             ),
                         )
-                        .padding(start = 16.dp, end = 16.dp, top = 42.dp, bottom = 14.dp),
+                        .padding(
+                            start = if (fullscreen) 16.dp else 8.dp,
+                            end = if (fullscreen) 16.dp else 8.dp,
+                            top = if (fullscreen) 42.dp else 18.dp,
+                            bottom = if (fullscreen) 14.dp else 4.dp,
+                        ),
                 ) {
                     val fraction = if (durationMs > 0) {
                         if (scrubbing) scrubFraction else (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
                     } else {
                         0f
                     }
+                    if (fullscreen) {
                     Slider(
                         value = fraction,
                         onValueChange = { value ->
@@ -933,8 +966,129 @@ fun PlayerScreen(
                             Icon(Icons.Rounded.SkipNext, contentDescription = "Next episode")
                         }
                     }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "${formatTime(if (scrubbing) (scrubFraction * durationMs).toLong() else positionMs)} / ${formatTime(durationMs)}",
+                                color = Color.White.copy(alpha = 0.92f),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            Surface(
+                                onClick = {
+                                    val index = speedOptions.indexOfFirst { abs(it - playbackSpeed) < 0.001f }
+                                    val next = speedOptions[(index + 1).mod(speedOptions.size)]
+                                    playbackSpeed = next
+                                    playback.setSpeed(next)
+                                    interactionTick++
+                                    showHud(Icons.Rounded.Speed, "${formatSpeed(next)} speed", null)
+                                },
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.16f),
+                                contentColor = Color.White,
+                            ) {
+                                Text(
+                                    formatSpeed(playbackSpeed),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                        Slider(
+                            value = fraction,
+                            onValueChange = { value ->
+                                if (durationMs > 0) {
+                                    scrubbing = true
+                                    scrubFraction = value
+                                }
+                            },
+                            onValueChangeFinished = {
+                                if (durationMs > 0) {
+                                    player.seekTo((scrubFraction * durationMs).toLong())
+                                    positionMs = (scrubFraction * durationMs).toLong()
+                                    scrubbing = false
+                                    interactionTick++
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color.White,
+                                activeTrackColor = MaterialTheme.colorScheme.primary,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.32f),
+                            ),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    if (playbackEnded) {
+                                        playback.replay()
+                                    } else {
+                                        playback.togglePlayPause()
+                                    }
+                                    interactionTick++
+                                },
+                            ) {
+                                Icon(
+                                    if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (playing) "Pause" else "Play",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(32.dp),
+                                )
+                            }
+                            if (request.hasPrevious) {
+                                IconButton(
+                                    onClick = onPrevious,
+                                    enabled = !navigation.switching,
+                                    colors = IconButtonDefaults.iconButtonColors(
+                                        contentColor = Color.White,
+                                        disabledContentColor = Color.White.copy(alpha = 0.28f),
+                                    ),
+                                ) {
+                                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous episode")
+                                }
+                            }
+                            if (request.hasNext) {
+                                IconButton(
+                                    onClick = onNext,
+                                    enabled = !navigation.switching,
+                                    colors = IconButtonDefaults.iconButtonColors(
+                                        contentColor = Color.White,
+                                        disabledContentColor = Color.White.copy(alpha = 0.28f),
+                                    ),
+                                ) {
+                                    Icon(Icons.Rounded.SkipNext, contentDescription = "Next episode")
+                                }
+                            }
+                            Spacer(Modifier.weight(1f))
+                            IconButton(onClick = { setFullscreen(true) }) {
+                                Icon(
+                                    Icons.Rounded.Fullscreen,
+                                    contentDescription = "Fullscreen",
+                                    tint = Color.White,
+                                )
+                            }
+                        }
+                    }
                 }
             }
+        }
+
+        if (!fullscreen && !inPictureInPicture && !controlsVisible && durationMs > 0L) {
+            LinearProgressIndicator(
+                progress = { (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) },
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = Color.White.copy(alpha = 0.22f),
+            )
         }
 
         errorMessage?.let { message ->
@@ -981,14 +1135,81 @@ fun PlayerScreen(
         }
     }
         if (!fullscreen && !inPictureInPicture) {
+            PlayerTitleBlock(request = request, onTitleActions = onTitleActions)
             PlayerRecommendationsSection(
-                modifier = Modifier.fillMaxWidth().weight(1f),
+                modifier = Modifier.fillMaxWidth().weight(1f).navigationBarsPadding(),
                 recommendations = recommendations,
                 loading = recommendationsLoading,
                 error = recommendationsError,
                 onOpen = onOpenRecommendation,
                 onActions = onTitleActions,
             )
+        }
+    }
+}
+
+@Composable
+private fun PlayerTitleBlock(
+    request: PlayerRequest,
+    onTitleActions: (CatalogItem) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val actionItem = remember(request.mediaProvider, request.mediaId, request.title, request.episodeLabel) {
+        val provider = request.mediaProvider
+        val mediaId = request.mediaId
+        if (!provider.isNullOrBlank() && provider != "offline" && !mediaId.isNullOrBlank()) {
+            CatalogItem(
+                id = MediaId(provider, mediaId),
+                title = request.title,
+                mediaType = if (request.episodeLabel != null) "series" else "movie",
+                year = null,
+                posterUrl = null,
+                seasonCount = null,
+            )
+        } else {
+            null
+        }
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    request.title,
+                    color = colors.onSurface,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val meta = listOfNotNull(request.episodeLabel, request.sourceLabel)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · ")
+                if (meta.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        meta,
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (actionItem != null) {
+                IconButton(onClick = { onTitleActions(actionItem) }) {
+                    Icon(
+                        Icons.Rounded.MoreVert,
+                        contentDescription = "Title actions",
+                        tint = colors.onSurfaceVariant,
+                    )
+                }
+            } else {
+                Spacer(Modifier.height(48.dp))
+            }
         }
     }
 }

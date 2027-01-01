@@ -87,3 +87,7 @@ Reelweft hosts and stores no media. It only resolves and plays streams provided 
 ### Recommendations on Home
 
 After you watch, save or add titles to playlists, Reelweft searches available providers for similar titles and shows them in **Recommended for you** rows on Home. Lists refresh from on-device history, watchlist and playlists, skip titles you already have, and stay hidden until there is enough activity.
+
+### Player layout and controls
+
+In portrait, the player sits below the system status bar at a 16:9 YouTube-style size with the title and source details underneath, followed by recommendations. Half-screen controls use a compact YouTube-style overlay (back and picture-in-picture above, timestamps, progress bar, play/pause, episode skip, speed and fullscreen below). Fullscreen keeps the expanded controls and locks the orientation to landscape.
