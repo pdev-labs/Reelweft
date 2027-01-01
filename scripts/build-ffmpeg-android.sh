@@ -215,7 +215,7 @@ EOF
       --enable-bsfs \
       --extra-cflags="-O2 -fPIC -fPIE $extra_cflags" \
       --extra-ldflags="-pie -Wl,-z,max-page-size=16384" \
-      --extra-libs="-lm -ldl -lpthread -llog" \
+      --extra-libs="-lm -ldl -llog" \
       $extra_configure; then
       echo "FFmpeg configure failed for $abi" >&2
       tail -120 ffbuild/config.log >&2 || true
