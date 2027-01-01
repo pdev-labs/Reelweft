@@ -17,10 +17,24 @@ dump_ui() {
   adb pull /sdcard/window.xml "$OUT/$1.xml" >/dev/null 2>&1 || true
 }
 
+dismiss_anr() {
+  local xml="$1"
+  if python3 "$UI" "$xml" --text "isn't responding" >/dev/null 2>&1; then
+    tap_ui "$xml" --text "Wait" --exact-text --pick first || true
+    sleep 2
+    return 0
+  fi
+  return 1
+}
+
 capture() {
   local name="$1"
   adb exec-out screencap -p > "$OUT/$name.png" || true
   dump_ui "$name"
+  if dismiss_anr "$OUT/$name.xml"; then
+    adb exec-out screencap -p > "$OUT/$name.png" || true
+    dump_ui "$name"
+  fi
 }
 
 tap_ui() {
