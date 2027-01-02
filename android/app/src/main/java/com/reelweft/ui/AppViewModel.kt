@@ -601,7 +601,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val combined = ArrayList<CatalogItem>(moviebox.size + addons.size)
         combined.addAll(moviebox)
         combined.addAll(addons)
-        return combined.shuffledWith(seed xor (page.toLong() * 0x9E3779B97F4A7C15L))
+        return combined.shuffledWith(seed xor (page.toLong() * -0x61C8864680B583EBL))
     }
 
     private fun selectFeatured(pool: List<CatalogItem>, seed: Long): List<CatalogItem> {
