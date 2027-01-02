@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -18,13 +19,13 @@ import androidx.compose.ui.unit.dp
 
 /** Shared, lightweight motion timings so the whole app moves at one pace. */
 object Motion {
-    const val Fast = 120
-    const val Medium = 200
-    const val Slow = 300
+    const val Fast = 150
+    const val Medium = 260
+    const val Slow = 380
 }
 
 data class InteractionMotion(
-    val scale: Float,
+    val scale: State<Float>,
     val focused: Boolean,
     val pressed: Boolean,
 )
@@ -42,7 +43,7 @@ fun rememberInteractionMotion(
 ): InteractionMotion {
     val pressed by interactionSource.collectIsPressedAsState()
     val focused by interactionSource.collectIsFocusedAsState()
-    val scale by animateFloatAsState(
+    val scale = animateFloatAsState(
         targetValue = when {
             !enabled -> 1f
             focused -> focusedScale
@@ -68,7 +69,7 @@ fun rememberInteractionScale(
     enabled: Boolean = true,
     pressedScale: Float = 0.975f,
     focusedScale: Float = 1.035f,
-): Float = rememberInteractionMotion(
+): State<Float> = rememberInteractionMotion(
     interactionSource = interactionSource,
     enabled = enabled,
     pressedScale = pressedScale,

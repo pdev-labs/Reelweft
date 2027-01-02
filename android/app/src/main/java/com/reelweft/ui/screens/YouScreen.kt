@@ -152,8 +152,8 @@ fun YouScreen(viewModel: AppViewModel) {
                     Surface(
                         onClick = viewModel::openSettings,
                         modifier = Modifier.graphicsLayer {
-                            scaleX = settingsMotion.scale
-                            scaleY = settingsMotion.scale
+                            scaleX = settingsMotion.scale.value
+                            scaleY = settingsMotion.scale.value
                         },
                         shape = CircleShape,
                         color = colors.surfaceContainerHigh,
@@ -302,8 +302,8 @@ fun YouScreen(viewModel: AppViewModel) {
                 Surface(
                     onClick = { viewModel.selectTab(HomeTab.DOWNLOADS) },
                     modifier = Modifier.graphicsLayer {
-                        scaleX = downloadsMotion.scale
-                        scaleY = downloadsMotion.scale
+                        scaleX = downloadsMotion.scale.value
+                        scaleY = downloadsMotion.scale.value
                     },
                     shape = MaterialTheme.shapes.extraLarge,
                     color = colors.surfaceContainerLow,

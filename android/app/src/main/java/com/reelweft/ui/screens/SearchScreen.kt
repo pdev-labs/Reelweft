@@ -620,8 +620,8 @@ private fun SearchActionRow(
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                scaleX = scale.value
+                scaleY = scale.value
             },
         shape = MaterialTheme.shapes.large,
         color = colors.surfaceContainerLow,

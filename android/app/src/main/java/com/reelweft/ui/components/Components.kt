@@ -134,8 +134,8 @@ fun PosterCard(
         modifier = modifier
             .then(widthModifier)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                scaleX = scale.value
+                scaleY = scale.value
             }
             .combinedClickable(
                 interactionSource = interactionSource,

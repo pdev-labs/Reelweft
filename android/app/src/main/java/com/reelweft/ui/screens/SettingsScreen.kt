@@ -157,8 +157,8 @@ fun SettingsScreen(viewModel: AppViewModel) {
                         onClick = { viewModel.selectTab(HomeTab.YOU) },
                         modifier = Modifier
                             .graphicsLayer {
-                                scaleX = backMotion.scale
-                                scaleY = backMotion.scale
+                                scaleX = backMotion.scale.value
+                                scaleY = backMotion.scale.value
                             }
                             .then(if (isTv) Modifier.focusRequester(initialFocus) else Modifier),
                         shape = CircleShape,

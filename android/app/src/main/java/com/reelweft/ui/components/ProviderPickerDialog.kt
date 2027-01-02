@@ -64,8 +64,8 @@ fun ProviderPickerDialog(
                             .fillMaxWidth()
                             .padding(vertical = 2.dp)
                             .graphicsLayer {
-                                scaleX = motion.scale
-                                scaleY = motion.scale
+                                scaleX = motion.scale.value
+                                scaleY = motion.scale.value
                             }
                             .background(
                                 if (motion.focused) colors.secondaryContainer else Color.Transparent,

@@ -76,8 +76,8 @@ internal fun WatchHistoryRow(
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
-                scaleX = motion.scale
-                scaleY = motion.scale
+                scaleX = motion.scale.value
+                scaleY = motion.scale.value
             }
             .combinedClickable(
                 interactionSource = interaction,
@@ -212,8 +212,8 @@ internal fun ContinueWatchingCard(
         modifier = modifier
             .width(if (narrow) 248.dp else 280.dp)
             .graphicsLayer {
-                scaleX = motion.scale
-                scaleY = motion.scale
+                scaleX = motion.scale.value
+                scaleY = motion.scale.value
             }
             .combinedClickable(
                 interactionSource = interaction,

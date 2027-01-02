@@ -336,8 +336,8 @@ private fun SearchPrompt(onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                scaleX = scale.value
+                scaleY = scale.value
             },
         shape = MaterialTheme.shapes.extraLarge,
         color = colors.surfaceContainerHigh,
@@ -424,8 +424,8 @@ private fun FeaturedHero(
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                scaleX = scale.value
+                scaleY = scale.value
             }
             .combinedClickable(
                 interactionSource = interactionSource,

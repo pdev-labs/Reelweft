@@ -125,6 +125,7 @@ import com.reelweft.ui.components.FocusIconButton
 import com.reelweft.ui.components.FocusSurface
 import com.reelweft.ui.theme.MiniPlayerStyle
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlin.math.abs
 
 private val destinations = listOf(
     NavDestination(HomeTab.HOME, "Home", Icons.Rounded.Home),
@@ -507,8 +508,8 @@ private fun TvNavigationRail(
                     .fillMaxWidth()
                     .heightIn(min = itemHeight)
                     .graphicsLayer {
-                        scaleX = motion.scale
-                        scaleY = motion.scale
+                        scaleX = motion.scale.value
+                        scaleY = motion.scale.value
                     }
                     .then(if (selected) Modifier.focusRequester(selectedRequester) else Modifier),
                 shape = itemShape,
@@ -603,13 +604,26 @@ private fun TabPager(
     HorizontalPager(
         state = pagerState,
         modifier = modifier,
+        beyondViewportPageCount = tabs.lastIndex,
         key = { pages -> tabs[pages].name },
     ) { page ->
-        when (tabs[page]) {
-            HomeTab.HOME -> HomeScreen(viewModel)
-            HomeTab.SEARCH -> SearchScreen(viewModel)
-            HomeTab.DOWNLOADS -> DownloadsScreen(viewModel)
-            HomeTab.YOU -> YouScreen(viewModel)
+        Box(
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                val offset = abs(
+                    (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction,
+                ).coerceIn(0f, 1f)
+                alpha = 1f - offset * 0.12f
+                val scale = 1f - offset * 0.025f
+                scaleX = scale
+                scaleY = scale
+            },
+        ) {
+            when (tabs[page]) {
+                HomeTab.HOME -> HomeScreen(viewModel)
+                HomeTab.SEARCH -> SearchScreen(viewModel)
+                HomeTab.DOWNLOADS -> DownloadsScreen(viewModel)
+                HomeTab.YOU -> YouScreen(viewModel)
+            }
         }
     }
 }

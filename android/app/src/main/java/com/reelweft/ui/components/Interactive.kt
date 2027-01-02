@@ -79,8 +79,8 @@ fun FocusSurface(
     Surface(
         onClick = onClick,
         modifier = modifier.graphicsLayer {
-            scaleX = motion.scale
-            scaleY = motion.scale
+            scaleX = motion.scale.value
+            scaleY = motion.scale.value
         },
         enabled = enabled,
         shape = shape,
@@ -127,8 +127,8 @@ fun SingleChoiceSegmentedButtonRowScope.FocusSegmentedButton(
         onClick = onClick,
         shape = shape,
         modifier = modifier.graphicsLayer {
-            scaleX = motion.scale
-            scaleY = motion.scale
+            scaleX = motion.scale.value
+            scaleY = motion.scale.value
         },
         enabled = enabled,
         border = border,
@@ -166,8 +166,8 @@ fun FocusFilterChip(
         onClick = onClick,
         label = { Text(label) },
         modifier = modifier.graphicsLayer {
-            scaleX = motion.scale
-            scaleY = motion.scale
+            scaleX = motion.scale.value
+            scaleY = motion.scale.value
         },
         enabled = enabled,
         shape = shape,
@@ -201,8 +201,8 @@ fun FocusSwitch(
     Box(
         modifier = modifier
             .graphicsLayer {
-                scaleX = motion.scale
-                scaleY = motion.scale
+                scaleX = motion.scale.value
+                scaleY = motion.scale.value
             }
             .then(if (motion.focused) Modifier.border(3.dp, colors.primary, CircleShape) else Modifier)
             .padding(4.dp),
@@ -243,8 +243,8 @@ fun PreferenceSwitchRow(
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
-                scaleX = motion.scale
-                scaleY = motion.scale
+                scaleX = motion.scale.value
+                scaleY = motion.scale.value
             }
             .clip(shape)
             .focusOutline(motion.focused, shape)
@@ -300,8 +300,8 @@ fun FocusButton(
         onClick = onClick,
         modifier = modifier
             .graphicsLayer {
-                scaleX = motion.scale
-                scaleY = motion.scale
+                scaleX = motion.scale.value
+                scaleY = motion.scale.value
             }
             .focusOutline(motion.focused, shape),
         enabled = enabled,
@@ -330,8 +330,8 @@ fun FocusOutlinedButton(
         onClick = onClick,
         modifier = modifier
             .graphicsLayer {
-                scaleX = motion.scale
-                scaleY = motion.scale
+                scaleX = motion.scale.value
+                scaleY = motion.scale.value
             }
             .focusOutline(motion.focused, shape),
         enabled = enabled,
@@ -360,8 +360,8 @@ fun FocusFilledTonalButton(
         onClick = onClick,
         modifier = modifier
             .graphicsLayer {
-                scaleX = motion.scale
-                scaleY = motion.scale
+                scaleX = motion.scale.value
+                scaleY = motion.scale.value
             }
             .focusOutline(motion.focused, shape),
         enabled = enabled,
@@ -390,8 +390,8 @@ fun FocusTextButton(
         onClick = onClick,
         modifier = modifier
             .graphicsLayer {
-                scaleX = motion.scale
-                scaleY = motion.scale
+                scaleX = motion.scale.value
+                scaleY = motion.scale.value
             }
             .focusOutline(motion.focused, shape),
         enabled = enabled,
@@ -421,8 +421,8 @@ fun FocusIconButton(
         onClick = onClick,
         modifier = modifier
             .graphicsLayer {
-                scaleX = motion.scale
-                scaleY = motion.scale
+                scaleX = motion.scale.value
+                scaleY = motion.scale.value
             }
             .focusOutline(motion.focused, CircleShape, color = focusRingColor),
         enabled = enabled,
@@ -453,8 +453,8 @@ fun FocusFilledIconButton(
         onClick = onClick,
         modifier = modifier
             .graphicsLayer {
-                scaleX = motion.scale
-                scaleY = motion.scale
+                scaleX = motion.scale.value
+                scaleY = motion.scale.value
             }
             .focusOutline(motion.focused, shape, color = focusRingColor),
         enabled = enabled,
@@ -486,8 +486,8 @@ fun FocusFilledTonalIconButton(
         onClick = onClick,
         modifier = modifier
             .graphicsLayer {
-                scaleX = motion.scale
-                scaleY = motion.scale
+                scaleX = motion.scale.value
+                scaleY = motion.scale.value
             }
             .focusOutline(motion.focused, shape, color = focusRingColor),
         enabled = enabled,
