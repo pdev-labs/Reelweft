@@ -242,7 +242,19 @@ fun SettingsScreen(viewModel: AppViewModel) {
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 ) {
                     Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                        Text("About Reelweft", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "About Reelweft",
+                                color = colors.onSurface,
+                                style = MaterialTheme.typography.titleLarge,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            OptionInfoButton(
+                                label = "About Reelweft",
+                                onClick = { infoGuide = SettingsGuide.About },
+                            )
+                        }
                         Spacer(Modifier.height(12.dp))
                         InfoRow("Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                         InfoRow("Commit", BuildConfig.GIT_SHA.take(12))
@@ -290,7 +302,19 @@ fun SettingsScreen(viewModel: AppViewModel) {
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 ) {
                     Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                        Text("Channels and signing", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Channels and signing",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            OptionInfoButton(
+                                label = "About update channels and signing",
+                                onClick = { infoGuide = SettingsGuide.Development },
+                            )
+                        }
                         Spacer(Modifier.height(6.dp))
                         Text(
                             "Dev builds follow every push to dev. Stable builds come from versioned releases on stable. Both use the same signing key, so they install over each other when the version is newer. Reelweft verifies each package before Android's installer opens, and Android asks before installing.",
@@ -893,7 +917,7 @@ private fun CustomProvidersCard(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "Paste a Stremio add-on address. Reelweft checks the manifest and reads the name, types and resources from it. A base URL is enough; /manifest.json is added for you.",
+                "Paste a Stremio add-on base URL, manifest URL or stremio:// install link. Reelweft checks the manifest and reads the name, types and resources. If /manifest.json is missing, it is added for you. Keep any configured path you were given.",
                 color = colors.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -1023,7 +1047,7 @@ private fun CustomProvidersCard(
                     color = colors.surfaceContainerHigh,
                 ) {
                     Text(
-                        "No custom providers yet. Cinemeta metadata is built in and stays enabled. Added providers appear under Custom providers in Search after you turn one on.",
+                        "No custom providers yet. Tap the info button for steps to find an add-on address. Cinemeta metadata is built in and stays enabled. Added providers appear under Custom providers in Search after you turn one on.",
                         color = colors.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -1042,7 +1066,14 @@ private enum class SettingsGuide {
     Advanced,
     NetMirror,
     CustomProviders,
+    About,
+    Development,
 }
+
+private data class GuideSection(
+    val heading: String? = null,
+    val body: String,
+)
 
 @Composable
 private fun SettingsGuideDialog(
@@ -1051,64 +1082,187 @@ private fun SettingsGuideDialog(
 ) {
     val colors = MaterialTheme.colorScheme
     val title: String
-    val paragraphs: List<String>
+    val sections: List<GuideSection>
     when (guide) {
         SettingsGuide.Appearance -> {
             title = "Appearance and colours"
-            paragraphs = listOf(
-                "Theme controls the whole app. System follows your phone's light or dark setting, Light keeps a bright background, and Dark keeps a dim one.",
-                "Wallpaper colours takes colours from your Android 12 or newer wallpaper. When it is off or your Android version is older, Reelweft uses its own blue palette.",
-                "These choices only change how Reelweft looks. They do not change your searches, downloads or saved titles.",
+            sections = listOf(
+                GuideSection(
+                    "Theme",
+                    "System follows your phone's light or dark setting, Light keeps a bright background, and Dark keeps a dim one.",
+                ),
+                GuideSection(
+                    "Wallpaper colours",
+                    "On Android 12 and newer, this takes colours from your wallpaper and uses them across buttons, cards and the dock. Turn it off, or use an older Android version, and Reelweft uses its own blue palette.",
+                ),
+                GuideSection(
+                    "What changes",
+                    "These choices only change how Reelweft looks. They do not affect your searches, downloads, watch history or saved titles.",
+                ),
             )
         }
         SettingsGuide.Player -> {
             title = "Player"
-            paragraphs = listOf(
-                "Player gestures add VLC-style touch shortcuts on the video. Double-tap the left or right side to skip 10 seconds, double-tap the middle to pause, drag sideways to scrub, drag on the left for brightness or on the right for volume, and pinch to zoom. Hold to play at 2× speed.",
-                "Turn gestures off if you only want the on-screen buttons. TV remotes and keyboards always use the buttons.",
-                "Mini-player style sets what stays on screen when you minimize a playing video. Video only shows a small video window. Video with title also shows the title, episode and source.",
+            sections = listOf(
+                GuideSection(
+                    "Touch gestures",
+                    "Double-tap the left or right side of the video to skip 10 seconds. Double-tap the middle to pause or play. Drag sideways to scrub, drag on the left for brightness, or drag on the right for volume. Pinch to zoom. Hold to play at 2× speed.",
+                ),
+                GuideSection(
+                    "When gestures are off",
+                    "Turn gestures off if you only want the on-screen buttons. TV remotes and keyboards always use the buttons, even when gestures are on.",
+                ),
+                GuideSection(
+                    "Mini-player",
+                    "Mini-player style sets what stays on screen when you minimize a playing video. Video only shows a small video window. Video with title also shows the title, episode and source.",
+                ),
             )
         }
         SettingsGuide.DefaultProvider -> {
             title = "Default search provider"
-            paragraphs = listOf(
-                "This picks the provider chip Search starts with each time you open it.",
-                "All searches every built-in provider together, takes the first results from each, and still shows the rest if one provider is down. Picking one provider searches only that source.",
-                "Changing a chip on the Search screen affects that visit only. Use this setting to change the starting choice. Custom providers appear in the list after you add one in Advanced settings.",
+            sections = listOf(
+                GuideSection(
+                    "Starting provider",
+                    "This picks the provider chip Search starts with each time you open it. Changing a chip on the Search screen affects that visit only.",
+                ),
+                GuideSection(
+                    "All and single providers",
+                    "All searches the built-in providers together, takes the first results from each, and still shows the rest if one provider is down. Picking one provider searches only that source.",
+                ),
+                GuideSection(
+                    "Custom providers",
+                    "After you add and enable a custom provider in Advanced settings, Custom providers appears in this list and in the Search chips. The All chip covers the built-in providers only.",
+                ),
             )
         }
         SettingsGuide.SearchHistory -> {
             title = "Search and watch history"
-            paragraphs = listOf(
-                "Reelweft stores up to 20 recent searches on this device and shows them when the Search field is empty. Watch history and resume points are saved separately for titles you play.",
-                "You can delete one search from the Search screen or clear the whole search list here. Incognito mode hides recent searches and stops new searches, watch progress and resume points from being saved.",
-                "Downloads, watchlist items and playlists you add on purpose are still saved while incognito is on. Clearing search history does not remove downloads or saved lists.",
+            sections = listOf(
+                GuideSection(
+                    "What is saved",
+                    "Reelweft stores up to 20 recent searches on this device and shows them when the Search field is empty. Watch history and resume points are saved separately for titles you play.",
+                ),
+                GuideSection(
+                    "Incognito mode",
+                    "Incognito hides recent searches and stops new searches, watch progress and resume points from being saved. Titles you play in incognito start without a saved resume point and do not update old entries. Searches saved before you turned it on come back when you turn it off.",
+                ),
+                GuideSection(
+                    "Clearing and permanent saves",
+                    "Delete one recent search from the Search screen, or clear the whole search list here. Downloads, watchlist items and playlists you add on purpose are still saved while incognito is on. Clearing search history does not remove them.",
+                ),
             )
         }
         SettingsGuide.Advanced -> {
             title = "Advanced settings"
-            paragraphs = listOf(
-                "Advanced settings are for custom servers and custom providers. They are kept in one place because a bad address can break search, details, playback or downloads.",
-                "A custom server or provider is run by another person or service. It can see your IP address, search terms and playback requests. Only add an address you trust.",
-                "Reelweft cannot check whether a custom source is legal, safe or still online. If things stop working, remove the custom entry or switch back to the built-in choice.",
+            sections = listOf(
+                GuideSection(
+                    "What is here",
+                    "Advanced holds two optional controls: NetMirror server and Custom providers. Built-in providers work without changing either one.",
+                ),
+                GuideSection(
+                    "Why the warning matters",
+                    "A bad address can break search, title details, playback and downloads. A custom server or provider can see your IP address, search terms and playback requests. Only add an address you trust.",
+                ),
+                GuideSection(
+                    "Getting back to normal",
+                    "Set NetMirror server to Use automatic, or turn off or remove a custom provider. Reelweft does not check whether a custom source is legal, safe or still online. Each card has its own info button with steps for finding an address.",
+                ),
             )
         }
         SettingsGuide.NetMirror -> {
-            title = "Custom NetMirror server"
-            paragraphs = listOf(
-                "Reelweft normally discovers a working NetMirror/NewTV server automatically. If that fails, you can point it at a server you trust.",
-                "How to find a usable base URL: open a working NetMirror/NewTV site in your browser, then copy the site address only, such as https://tv.imgcdn.kim. Do not include a page path, query string or fragment. Paste that address here and tap Save. Reelweft adds the /newtv/ API paths itself.",
-                "Only use an https:// address you trust. Third-party mirrors can change or disappear, and Reelweft cannot guarantee their content or availability. Use automatic at any time to go back to discovery.",
+            title = "NetMirror server"
+            sections = listOf(
+                GuideSection(
+                    null,
+                    "Reelweft looks for a working NetMirror/NewTV server on its own. Set a base URL only when automatic discovery fails, or when you already use a mirror you trust.",
+                ),
+                GuideSection(
+                    "How to get the URL",
+                    "1. Open the NetMirror or NewTV site you normally use in your phone's browser. Reelweft does not provide mirrors, so the address has to come from a site that loads for you.\n\n" +
+                        "2. Go to its home page and copy the address from the browser bar. Keep https:// and the domain name, then remove everything after the domain. A base URL looks like https://tv.imgcdn.kim. Do not include /newtv/, a page path, a query string or a #fragment.\n\n" +
+                        "3. Come back to Reelweft, paste it into NetMirror server and tap Save server. Reelweft checks that it is a plain http or https address and stores only the server address. It adds the /newtv/ API paths on its own.",
+                ),
+                GuideSection(
+                    "If it stops working",
+                    "A mirror can move, go offline or change how it answers. Tap Use automatic first. If that does not help, open the site in your browser again and update the base URL, or leave it on automatic and use the built-in providers.",
+                ),
+                GuideSection(
+                    "Safety",
+                    "Only enter an address you trust. A custom server can see your IP address, search terms and playback requests. Reelweft cannot check who runs it or whether its content is legal or safe.",
+                ),
             )
         }
         SettingsGuide.CustomProviders -> {
             title = "Custom providers"
-            paragraphs = listOf(
-                "Reelweft supports the Stremio add-on format for custom providers. Enter the add-on's base URL or manifest URL. A base URL is the site address without a path, such as https://addon.example.com. Reelweft looks for /manifest.json and adds it when it is missing. If you already copied a full manifest URL, paste that instead.",
-                "When you tap Add provider, Reelweft fetches the manifest, reads its name, types and supported resources, and saves it on this device. The optional name field replaces the manifest name inside Reelweft.",
-                "An add-on can supply search catalogs, title details, stream links, or any combination of them. Stream links must point to direct HTTP or HTTPS video files. Torrents, magnets and local file links are ignored.",
-                "Cinemeta metadata is built in and stays enabled so titles from IMDb-style IDs can load details. Enabled custom providers appear under Custom providers in Search.",
-                "Use the switch to turn a provider off without deleting it. Remove deletes the saved manifest from Reelweft. Reelweft checks the manifest address before saving, but it does not vouch for the provider or its content.",
+            sections = listOf(
+                GuideSection(
+                    null,
+                    "Custom providers use the Stremio add-on format. An add-on is a web service that publishes a manifest at /manifest.json. The manifest tells Reelweft its name, version, supported types (movie, series) and which resources it provides: catalogs for search, metadata for title details, streams for playback links.",
+                ),
+                GuideSection(
+                    "How to get an add-on address",
+                    "1. Open the add-on's own website, or a Stremio add-on directory, in your browser and choose an add-on you trust. If it has settings such as catalogs, languages or quality, configure them before copying the link.\n\n" +
+                        "2. Look for an Install button, a Copy link option, or a manifest address. Many pages use a stremio://.../manifest.json install link. Reelweft accepts that format and changes stremio:// to https:// before checking the manifest. If the page shows a configured address, copy that full address, including any path or token.\n\n" +
+                        "3. To test the link yourself, open it in the browser. A valid manifest shows JSON text with fields such as id, name, version, resources and types. A 404 page, an empty page or a download of another file type usually means the address is not a manifest.",
+                ),
+                GuideSection(
+                    "Base URL or manifest URL",
+                    "You can paste the full manifest URL, such as https://addon.example.com/manifest.json, or only the server base URL, such as https://addon.example.com. When the address does not end in /manifest.json, Reelweft adds it for you.\n\n" +
+                        "If the add-on gives you a configured path, keep the whole path. For example, paste https://addon.example.com/abc123/manifest.json instead of shortening it to the domain.\n\n" +
+                        "Use an https:// address your phone can reach. Android blocks plain http:// for remote addresses in Reelweft, so http:// only works for localhost add-ons running on the same device.",
+                ),
+                GuideSection(
+                    "Add it in Reelweft",
+                    "1. Under Advanced, open Custom providers. Type a name if you want a shorter label. This field is optional; the manifest name is used when it is empty.\n\n" +
+                        "2. Paste the URL and tap Add provider. Reelweft downloads the manifest and reads what the add-on can do. If the address is unreachable, not valid JSON, or missing a manifest name, Reelweft shows an error and saves nothing.\n\n" +
+                        "3. After it is added, the provider appears under Added providers with its capabilities and a switch. Turn the switch on to use it. Turn it off to keep it installed but skip it.",
+                ),
+                GuideSection(
+                    "Use it in Search",
+                    "In Search, enabled custom providers are searched from the Custom providers chip. The All chip covers the built-in providers only, so choose Custom providers when you want add-on results. You can also pick Custom providers as the default search provider.",
+                ),
+                GuideSection(
+                    "What it can supply",
+                    "Catalog resources supply search results, metadata resources supply details and episodes, and stream resources supply playback links. Reelweft only plays direct HTTP or HTTPS video links. Torrents, magnet links and local file links are skipped. Cinemeta metadata is built in and stays enabled so IMDb-style titles can load details.",
+                ),
+                GuideSection(
+                    "Remove, privacy and safety",
+                    "Remove deletes the saved address from Reelweft. Use it if an add-on stops working or you no longer trust it. Configured manifest links can contain personal settings or tokens, so treat them like a password and do not post them publicly. A custom provider can see your IP address, search terms and playback requests, and Reelweft cannot check its content or availability.",
+                ),
+            )
+        }
+        SettingsGuide.About -> {
+            title = "About Reelweft"
+            sections = listOf(
+                GuideSection(
+                    "Version and build",
+                    "Version is the release number from version.properties, and Commit is the exact source revision this build was made from. Include both when you report a problem.",
+                ),
+                GuideSection(
+                    "Licence and engine",
+                    "Reelweft is GPL-3.0-only and keeps the upstream MIT and Apache notices for the libraries it uses. The engine is reelweft-core, written in Rust. FFmpeg handles downloads and stream conversion.",
+                ),
+                GuideSection(
+                    "Privacy",
+                    "Reelweft hosts no media and sends no analytics. Searches and playback requests go to the providers and add-ons you select. This source code button opens the public repository.",
+                ),
+            )
+        }
+        SettingsGuide.Development -> {
+            title = "Channels and signing"
+            sections = listOf(
+                GuideSection(
+                    "Dev and stable",
+                    "Dev builds follow every push to the dev branch. Stable builds come from versioned releases on the stable branch. Pick a channel in You, under Quick preferences.",
+                ),
+                GuideSection(
+                    "Updates and signing",
+                    "Both channels use the same signing key, so a newer build installs over an older one. Reelweft verifies the package before Android's installer opens, and Android still asks you before installing.",
+                ),
+                GuideSection(
+                    "What the app checks",
+                    "An update is offered only when the channel manifest, size and checksum pass. If an update fails to download or verify, the installed app stays as it is.",
+                ),
             )
         }
     }
@@ -1118,12 +1272,21 @@ private fun SettingsGuideDialog(
         title = { Text(title) },
         text = {
             Column(
-                modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
             ) {
-                paragraphs.forEachIndexed { index, paragraph ->
-                    if (index > 0) Spacer(Modifier.height(10.dp))
+                sections.forEachIndexed { index, section ->
+                    if (index > 0) Spacer(Modifier.height(16.dp))
+                    if (section.heading != null) {
+                        Text(
+                            section.heading,
+                            color = colors.primary,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                    }
                     Text(
-                        paragraph,
+                        section.body,
                         color = colors.onSurface,
                         style = MaterialTheme.typography.bodyMedium,
                     )
