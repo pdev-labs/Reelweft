@@ -358,8 +358,7 @@ fun PlayerScreen(
         tracks.groups.forEachIndexed { groupIndex, group ->
             when (group.type) {
                 C.TRACK_TYPE_AUDIO -> {
-                    for (index in 0 until group.length()) {
-                        if (!group.isSupported(index)) continue
+                    for (index in 0 until group.length) {
                         val format = group.getTrackFormat(index)
                         val label = format.label?.trim()?.takeIf { it.isNotEmpty() }
                             ?: format.language?.trim()?.takeIf { it.isNotEmpty() && !it.equals("und", true) }
@@ -372,12 +371,11 @@ fun PlayerScreen(
                             trackIndex = index,
                         )
                         audio += option
-                        if (group.isSelected(index)) selectedAudioKey = option.key
+                        if (selectedAudioKey == null) selectedAudioKey = option.key
                     }
                 }
                 C.TRACK_TYPE_TEXT -> {
-                    for (index in 0 until group.length()) {
-                        if (!group.isSupported(index)) continue
+                    for (index in 0 until group.length) {
                         val format = group.getTrackFormat(index)
                         val label = format.label?.trim()?.takeIf { it.isNotEmpty() }
                             ?: format.language?.trim()?.takeIf { it.isNotEmpty() && !it.equals("und", true) }
@@ -392,8 +390,7 @@ fun PlayerScreen(
                     }
                 }
                 C.TRACK_TYPE_VIDEO -> {
-                    for (index in 0 until group.length()) {
-                        if (!group.isSupported(index)) continue
+                    for (index in 0 until group.length) {
                         val format = group.getTrackFormat(index)
                         if (format.height > 0) detectedQuality = "${format.height}p"
                     }
@@ -570,9 +567,10 @@ fun PlayerScreen(
                         CaptionStyleCompat(
                             foreground,
                             background,
-                            Color.TRANSPARENT,
+                            0,
                             CaptionStyleCompat.EDGE_TYPE_OUTLINE,
                             foreground,
+                            null,
                         ),
                     )
                     captionView.setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)

@@ -3,6 +3,8 @@ package com.reelweft.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -36,6 +38,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
@@ -43,6 +46,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
@@ -261,6 +265,12 @@ fun SettingsScreen(viewModel: AppViewModel) {
                 }
             }
 
+            item(key = "tools", span = { GridItemSpan(maxLineSpan) }, contentType = "card") {
+                SettingsReveal(7) {
+                    ToolsCard(viewModel)
+                }
+            }
+
             item(key = "about", contentType = "card") {
                 SettingsReveal(7) {
                 Card(
@@ -295,6 +305,13 @@ fun SettingsScreen(viewModel: AppViewModel) {
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         Spacer(Modifier.height(12.dp))
+                        FocusOutlinedButton(
+                            onClick = viewModel::openTutorial,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                        ) {
+                            Text("Replay app tour", fontWeight = FontWeight.SemiBold)
+                        }
+                        Spacer(Modifier.height(10.dp))
                         FocusSurface(
                             onClick = {
                                 context.startActivity(
@@ -572,6 +589,137 @@ private fun DefaultProviderCard(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
                 Text("Change provider · ${providerLabel(provider, customProviders)}", fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolsCard(viewModel: AppViewModel) {
+    val colors = MaterialTheme.colorScheme
+    val health by viewModel.providerHealth.collectAsStateWithLifecycle()
+    val checking by viewModel.providerHealthChecking.collectAsStateWithLifecycle()
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) viewModel.saveBackupToUri(uri)
+    }
+    val restoreLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) viewModel.restoreBackupFromUri(uri)
+    }
+    Card(
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+            Text("Backup and tools", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Your library and preferences stay local. Export a JSON backup whenever you want, or restore one on another install.",
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                FocusButton(
+                    onClick = {
+                        exportLauncher.launch("reelweft-backup-${BuildConfig.VERSION_NAME}.json")
+                    },
+                    modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+                ) {
+                    Text("Export backup", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+                FocusOutlinedButton(
+                    onClick = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                    modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+                ) {
+                    Text("Restore backup", maxLines = 1)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                FocusOutlinedButton(
+                    onClick = viewModel::openStorage,
+                    modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+                ) {
+                    Icon(Icons.Rounded.Storage, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Storage", maxLines = 1)
+                }
+                FocusOutlinedButton(
+                    onClick = viewModel::openWhatsNew,
+                    modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+                ) {
+                    Text("What's new", maxLines = 1)
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            Text("Provider health", color = colors.onSurface, style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Test every built-in and enabled custom provider with a quick search. Results appear as each source answers.",
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Spacer(Modifier.height(10.dp))
+            FocusOutlinedButton(
+                onClick = viewModel::runProviderHealthCheck,
+                enabled = !checking,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+            ) {
+                if (checking) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(if (checking) "Testing providers…" else "Test providers", fontWeight = FontWeight.SemiBold)
+            }
+            if (health.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    health.forEach { result ->
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = if (result.ok) colors.secondaryContainer else colors.errorContainer,
+                            contentColor = if (result.ok) colors.onSecondaryContainer else colors.onErrorContainer,
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    if (result.ok) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                                    contentDescription = if (result.ok) "Healthy" else "Failed",
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    result.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    result.detail,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 2,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

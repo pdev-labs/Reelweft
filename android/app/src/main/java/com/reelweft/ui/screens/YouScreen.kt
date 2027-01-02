@@ -615,6 +615,13 @@ private fun QuickPreferencesCard(
                 enabled = true,
                 onCheckedChange = viewModel::setIncognito,
             )
+            Spacer(Modifier.height(14.dp))
+            FocusOutlinedButton(
+                onClick = viewModel::openTutorial,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+            ) {
+                Text("Replay app tour", fontWeight = FontWeight.SemiBold)
+            }
             Spacer(Modifier.height(18.dp))
             QuickUpdatesSection(update = update, channel = updateChannel, viewModel = viewModel)
         }

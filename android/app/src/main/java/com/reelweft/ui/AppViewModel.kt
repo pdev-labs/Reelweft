@@ -11,6 +11,8 @@ import androidx.media3.common.Player
 import androidx.lifecycle.viewModelScope
 import com.reelweft.BuildConfig
 import com.reelweft.data.ALL_PROVIDER
+import com.reelweft.data.BackupCodec
+import com.reelweft.data.BackupData
 import com.reelweft.data.CatalogItem
 import com.reelweft.data.CustomProvider
 import com.reelweft.data.Episode
@@ -28,8 +30,10 @@ import com.reelweft.data.PlaylistStore
 import com.reelweft.data.RecommendationSeed
 import com.reelweft.data.ReelweftRepository
 import com.reelweft.data.NativeReelweftRepository
+import com.reelweft.data.providerOptions
 import com.reelweft.data.PlaybackSource
 import com.reelweft.data.RelayInfo
+import com.reelweft.data.TutorialStore
 import com.reelweft.data.Release
 import com.reelweft.data.Season
 import com.reelweft.data.SearchHistoryStore
@@ -51,6 +55,7 @@ import com.reelweft.data.selectHomeRecommendations
 import com.reelweft.data.selectPlayerRecommendations
 import com.reelweft.download.DownloadExporter
 import com.reelweft.download.DownloadItem
+import com.reelweft.download.groupDownloadsByTitle
 import com.reelweft.download.DownloadPaths
 import com.reelweft.download.DownloadPreferences
 import com.reelweft.download.DownloadPreferencesStore
@@ -112,6 +117,7 @@ sealed interface Screen {
     data object Watchlist : Screen
     data object Playlists : Screen
     data class PlaylistDetail(val playlistId: String) : Screen
+    data object Storage : Screen
 }
 
 data class LoadState<T>(
@@ -282,6 +288,13 @@ data class UpdateUi(
     val message: String? = null,
 )
 
+data class ProviderHealthResult(
+    val id: String,
+    val label: String,
+    val ok: Boolean,
+    val detail: String,
+)
+
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val repository: ReelweftRepository = NativeReelweftRepository(application)
     private val updates = UpdateManager(application)
@@ -289,6 +302,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val appearanceStore = AppearanceStore(application)
     private val downloadPreferencesStore = DownloadPreferencesStore(application)
     private val playerPreferencesStore = PlayerPreferencesStore(application)
+    private val tutorialStore = TutorialStore(application)
     private val historyStore = SearchHistoryStore(application)
     private val providerStore = SearchProviderStore(application)
     private val initialSearchProvider = providerStore.load()
@@ -298,6 +312,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val appearance = MutableStateFlow(appearanceStore.load())
     val downloadPreferences = MutableStateFlow(downloadPreferencesStore.load())
     val playerPreferences = MutableStateFlow(playerPreferencesStore.load())
+    val tutorialVisible = MutableStateFlow(!tutorialStore.isCompleted())
+    val whatsNewVisible = MutableStateFlow(false)
+    val providerHealth = MutableStateFlow<List<ProviderHealthResult>>(emptyList())
+    val providerHealthChecking = MutableStateFlow(false)
     val updateChannel = MutableStateFlow(updateChannelStore.load())
     val searchHistory = MutableStateFlow(historyStore.load())
     val incognito = MutableStateFlow(false)
@@ -388,6 +406,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         WatchHistoryStore.ensureLoaded(application)
         WatchlistStore.ensureLoaded(application)
         PlaylistStore.ensureLoaded(application)
+        val prefs = application.getSharedPreferences("whats_new", android.content.Context.MODE_PRIVATE)
+        val seenVersion = prefs.getString("last_seen_version", null)
+        val hasExistingData = watchHistory.value.isNotEmpty() ||
+            watchlist.value.isNotEmpty() ||
+            playlists.value.isNotEmpty() ||
+            DownloadStore.items.value.isNotEmpty()
+        if ((seenVersion != null && seenVersion != BuildConfig.VERSION_NAME) ||
+            (seenVersion == null && hasExistingData)
+        ) {
+            whatsNewVisible.value = true
+        }
+        prefs.edit().putString("last_seen_version", BuildConfig.VERSION_NAME).apply()
         PlaybackRuntime.controller = controller
         PlaybackRuntime.onStopRequested = {
             viewModelScope.launch { closePlayer() }
@@ -728,6 +758,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun openTutorial() {
+        tutorialVisible.value = true
+    }
+
+    fun completeTutorial() {
+        tutorialStore.markCompleted()
+        tutorialVisible.value = false
+    }
+
+    fun skipTutorial() {
+        tutorialStore.markCompleted()
+        tutorialVisible.value = false
+    }
+
     fun openSettings() {
         activeTab.value = HomeTab.YOU
         screen.value = Screen.Settings
@@ -756,6 +800,153 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun backToPlaylists() {
         activeTab.value = HomeTab.YOU
         screen.value = Screen.Playlists
+    }
+
+    fun openStorage() {
+        activeTab.value = HomeTab.YOU
+        screen.value = Screen.Storage
+    }
+
+    fun openWhatsNew() {
+        whatsNewVisible.value = true
+    }
+
+    fun dismissWhatsNew() {
+        whatsNewVisible.value = false
+    }
+
+    fun runProviderHealthCheck() {
+        if (providerHealthChecking.value) return
+        providerHealthChecking.value = true
+        viewModelScope.launch {
+            val options = providerOptions(customProviders.value).filter { it.id != ALL_PROVIDER }
+            val results = ArrayList<ProviderHealthResult>()
+            providerHealth.value = emptyList()
+            options.forEach { option ->
+                val outcome = runCatching { repository.search(option.id, "a", 1) }
+                val result = outcome.fold(
+                    onSuccess = { items ->
+                        ProviderHealthResult(
+                            id = option.id,
+                            label = option.label,
+                            ok = true,
+                            detail = if (items.isEmpty()) "Connected" else "${items.size} results",
+                        )
+                    },
+                    onFailure = { error ->
+                        ProviderHealthResult(
+                            id = option.id,
+                            label = option.label,
+                            ok = false,
+                            detail = friendly(error),
+                        )
+                    },
+                )
+                results += result
+                providerHealth.value = results.toList()
+            }
+            providerHealthChecking.value = false
+        }
+    }
+
+    fun exportBackupJson(): String {
+        val settings = linkedMapOf<String, Any?>(
+            "themeMode" to appearance.value.themeMode.name,
+            "dynamicColor" to appearance.value.useDynamicColor,
+            "playerGestures" to appearance.value.playerGestures,
+            "miniPlayerStyle" to appearance.value.miniPlayerStyle.name,
+            "autoplayNext" to playerPreferences.value.autoplayNext,
+            "playerSpeed" to playerPreferences.value.speed,
+            "subtitleSize" to playerPreferences.value.subtitleSize,
+            "subtitleBackground" to playerPreferences.value.subtitleBackground,
+            "subtitlePosition" to playerPreferences.value.subtitlePosition,
+            "preferredQuality" to playerPreferences.value.preferredQuality,
+            "wifiOnly" to downloadPreferences.value.wifiOnly,
+            "maxConcurrent" to downloadPreferences.value.maxConcurrent,
+            "defaultDownloadQuality" to downloadPreferences.value.defaultQuality,
+            "defaultSearchProvider" to defaultSearchProvider.value,
+            "netMirrorUrl" to netMirrorUrl.value,
+        )
+        return BackupCodec.encode(
+            BackupData(
+                watchHistory = watchHistory.value,
+                watchlist = watchlist.value,
+                playlists = playlists.value,
+                searchHistory = searchHistory.value,
+                settings = settings,
+            ),
+        )
+    }
+
+    fun saveBackupToUri(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val json = exportBackupJson()
+                withContext(Dispatchers.IO) {
+                    val stream = getApplication<Application>().contentResolver.openOutputStream(uri)
+                        ?: error("Could not open that file for writing.")
+                    stream.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+                }
+                emit("Backup saved")
+            } catch (e: Exception) {
+                emit("Could not save backup: ${e.message ?: "unknown error"}")
+            }
+        }
+    }
+
+    fun restoreBackupFromUri(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) {
+                    getApplication<Application>().contentResolver.openInputStream(uri)
+                        ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        ?: error("Could not open that backup file.")
+                }
+                val backup = BackupCodec.decode(text)
+                askConfirmation(
+                    title = "Restore this backup?",
+                    message = "This adds ${backup.watchHistory.size} history entries, ${backup.watchlist.size} saved titles and ${backup.playlists.size} playlists, and applies the saved preferences. Existing data is kept, with backup items merged in.",
+                    confirmLabel = "Restore",
+                    dismissLabel = "Cancel",
+                ) {
+                    applyBackup(backup)
+                }
+            } catch (e: Exception) {
+                emit("Could not restore backup: ${e.message ?: "invalid file"}")
+            }
+        }
+    }
+
+    private fun applyBackup(backup: BackupData) {
+        WatchHistoryStore.restoreAll(backup.watchHistory)
+        backup.watchlist.forEach(WatchlistStore::restore)
+        backup.playlists.forEach { playlist -> PlaylistStore.restore(playlist) }
+        searchHistory.value = historyStore.restore(backup.searchHistory)
+        val settings = backup.settings
+        (settings["themeMode"] as? String)?.let { value ->
+            runCatching { ThemeMode.valueOf(value) }.getOrNull()?.let(::setThemeMode)
+        }
+        (settings["dynamicColor"] as? Boolean)?.let(::setDynamicColor)
+        (settings["playerGestures"] as? Boolean)?.let(::setPlayerGestures)
+        (settings["miniPlayerStyle"] as? String)?.let { value ->
+            runCatching { MiniPlayerStyle.valueOf(value) }.getOrNull()?.let(::setMiniPlayerStyle)
+        }
+        (settings["autoplayNext"] as? Boolean)?.let(::setAutoplayNext)
+        (settings["playerSpeed"] as? Number)?.let { setPlayerSpeed(it.toFloat()) }
+        (settings["subtitleSize"] as? String)?.let(::setSubtitleSize)
+        (settings["subtitleBackground"] as? String)?.let(::setSubtitleBackground)
+        (settings["subtitlePosition"] as? String)?.let(::setSubtitlePosition)
+        (settings["preferredQuality"] as? String)?.let { rememberQuality(it) }
+        (settings["wifiOnly"] as? Boolean)?.let(::setDownloadWifiOnly)
+        (settings["maxConcurrent"] as? Number)?.let { setDownloadMaxConcurrent(it.toInt()) }
+        (settings["defaultDownloadQuality"] as? String)?.let(::setDownloadDefaultQuality)
+        (settings["defaultSearchProvider"] as? String)?.let { provider ->
+            runCatching { setDefaultSearchProvider(provider) }
+        }
+        (settings["netMirrorUrl"] as? String)?.let { url ->
+            runCatching { setNetMirrorBaseUrl(url) }
+        }
+        emit("Backup restored")
     }
 
     fun setNetMirrorBaseUrl(raw: String) {

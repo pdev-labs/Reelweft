@@ -2,8 +2,12 @@ package com.reelweft.ui
 
 import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -83,6 +87,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -107,12 +112,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.reelweft.BuildConfig
 import com.reelweft.ui.screens.DetailsScreen
 import com.reelweft.ui.screens.DownloadsScreen
 import com.reelweft.ui.screens.HomeScreen
@@ -121,7 +128,9 @@ import com.reelweft.ui.screens.PlaylistDetailScreen
 import com.reelweft.ui.screens.PlaylistsScreen
 import com.reelweft.ui.screens.SearchScreen
 import com.reelweft.ui.screens.SettingsScreen
+import com.reelweft.ui.screens.StorageScreen
 import com.reelweft.ui.screens.TitleActionsHost
+import com.reelweft.ui.screens.TutorialOverlay
 import com.reelweft.ui.screens.WatchHistoryScreen
 import com.reelweft.ui.screens.WatchlistScreen
 import com.reelweft.ui.screens.YouScreen
@@ -156,6 +165,9 @@ fun ReelweftApp(
     val playing by viewModel.playback.playing.collectAsStateWithLifecycle()
     val pendingConfirmation by viewModel.pendingConfirmation.collectAsStateWithLifecycle()
     val snackbar by viewModel.snackbar.collectAsStateWithLifecycle()
+    val tutorialVisible by viewModel.tutorialVisible.collectAsStateWithLifecycle()
+    val whatsNewVisible by viewModel.whatsNewVisible.collectAsStateWithLifecycle()
+    val updateUi by viewModel.updateUi.collectAsStateWithLifecycle()
     val snackbarHost = remember { SnackbarHostState() }
     var askedNotificationPermission by rememberSaveable { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -177,8 +189,11 @@ fun ReelweftApp(
             it.state == com.reelweft.download.DownloadState.PAUSING ||
             it.state == com.reelweft.download.DownloadState.PAUSED
     }
-    val navBadges = remember(activeDownloadCount) {
-        if (activeDownloadCount > 0) mapOf(HomeTab.DOWNLOADS to activeDownloadCount) else emptyMap()
+    val navBadges = remember(activeDownloadCount, updateUi.info) {
+        buildMap {
+            if (activeDownloadCount > 0) put(HomeTab.DOWNLOADS, activeDownloadCount)
+            if (updateUi.info != null) put(HomeTab.YOU, 1)
+        }
     }
     val dockClearance = if (showFloatingDock) {
         DockTotalHeight + DockBottomMargin + navigationBarInset + 20.dp +
@@ -197,6 +212,30 @@ fun ReelweftApp(
     }
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
+    var isOnline by remember { mutableStateOf(true) }
+    DisposableEffect(context) {
+        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        fun refresh() {
+            val caps = connectivity?.activeNetwork?.let { connectivity.getNetworkCapabilities(it) }
+            isOnline = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        }
+        refresh()
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                isOnline = true
+            }
+            override fun onLost(network: Network) {
+                refresh()
+            }
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                refresh()
+            }
+        }
+        runCatching { connectivity?.registerDefaultNetworkCallback(callback) }
+        onDispose {
+            runCatching { connectivity?.unregisterNetworkCallback(callback) }
+        }
+    }
 
     LaunchedEffect(snackbar?.id) {
         val current = snackbar ?: return@LaunchedEffect
@@ -242,12 +281,12 @@ fun ReelweftApp(
         enabled = screen is Screen.Details || screen is Screen.Player ||
             screen is Screen.Settings || screen is Screen.WatchHistory ||
             screen is Screen.Watchlist || screen is Screen.Playlists ||
-            screen is Screen.PlaylistDetail || (tabScreen && activeTab != HomeTab.HOME),
+            screen is Screen.PlaylistDetail || screen is Screen.Storage || (tabScreen && activeTab != HomeTab.HOME),
     ) {
         when (screen) {
             is Screen.Player -> if (activeRequest != null) viewModel.minimizePlayer() else viewModel.closePlayer()
             is Screen.Details -> viewModel.selectTab(activeTab)
-            is Screen.Settings, is Screen.WatchHistory, is Screen.Watchlist, is Screen.Playlists ->
+            is Screen.Settings, is Screen.WatchHistory, is Screen.Watchlist, is Screen.Playlists, is Screen.Storage ->
                 viewModel.selectTab(HomeTab.YOU)
             is Screen.PlaylistDetail -> viewModel.backToPlaylists()
             else -> viewModel.selectTab(HomeTab.HOME)
@@ -303,7 +342,12 @@ fun ReelweftApp(
                             SnackbarHost(
                                 hostState = snackbarHost,
                                 modifier = Modifier.padding(
-                                    bottom = if (showFloatingDock) dockClearance else 0.dp,
+                                    bottom = when {
+                                        showFloatingDock -> dockClearance
+                                        miniPlayerVisible && miniPlayerVideoOnly -> 148.dp
+                                        miniPlayerVisible -> 106.dp
+                                        else -> 0.dp
+                                    },
                                 ),
                             )
                         },
@@ -382,6 +426,7 @@ fun ReelweftApp(
                                             is Screen.Watchlist -> WatchlistScreen(viewModel)
                                             is Screen.Playlists -> PlaylistsScreen(viewModel)
                                             is Screen.PlaylistDetail -> PlaylistDetailScreen(viewModel, current.playlistId)
+                                            is Screen.Storage -> StorageScreen(viewModel)
                                             else -> Unit
                                         }
                                     }
@@ -483,6 +528,63 @@ fun ReelweftApp(
             }
         }
         TitleActionsHost(viewModel)
+        if (!isOnline && screen !is Screen.Player) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 36.dp, start = 16.dp, end = 16.dp)
+                    .zIndex(10f),
+                shape = CircleShape,
+                color = colors.errorContainer,
+                contentColor = colors.onErrorContainer,
+                tonalElevation = 4.dp,
+            ) {
+                Text(
+                    "You're offline · Downloads and saved titles still work",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                )
+            }
+        }
+        if (whatsNewVisible && !tutorialVisible) {
+            AlertDialog(
+                onDismissRequest = viewModel::dismissWhatsNew,
+                title = { Text("What's new in ${BuildConfig.VERSION_NAME}") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        listOf(
+                            "Continue watching on Home with progress, remaining time and the next episode.",
+                            "Downloads now play offline in order, with Play all, Resume next, pause/resume all and Retry failed.",
+                            "Download all seasons or only remaining episodes, with storage warnings and file checks.",
+                            "Player countdown with Play now/Cancel, audio and subtitle pickers, subtitle styling and remembered speed and quality.",
+                            "Search type filters, sorting, result counts, pinned provider chips and recent-search chips.",
+                            "Local JSON backup and restore, Storage cleanup, provider health checks and What's new.",
+                            "Interactive first-launch tour you can replay any time from Settings or You.",
+                        ).forEach { line ->
+                            Text(
+                                "• $line",
+                                color = colors.onSurface,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(bottom = 8.dp),
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    FocusTextButton(onClick = viewModel::dismissWhatsNew) {
+                        Text("Got it")
+                    }
+                },
+            )
+        }
+        if (tutorialVisible) {
+            TutorialOverlay(
+                viewModel = viewModel,
+                onSkip = viewModel::skipTutorial,
+                onFinish = viewModel::completeTutorial,
+            )
+        }
         pendingConfirmation?.let { prompt ->
             AlertDialog(
                 onDismissRequest = viewModel::dismissConfirmation,
