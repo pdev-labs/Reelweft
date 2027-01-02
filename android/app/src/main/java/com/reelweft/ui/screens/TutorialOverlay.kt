@@ -164,6 +164,7 @@ fun TutorialOverlay(
         onDismissRequest = { onSkip() },
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
             dismissOnBackPress = false,
             dismissOnClickOutside = false,
         ),
