@@ -28,7 +28,8 @@ import androidx.compose.ui.unit.dp
 /**
  * Pull-to-refresh container with a Material You/expressive refresh capsule:
  * it grows while pulled, turns as the threshold is crossed, and shows a wavy
- * primary-tinted circular spinner while reloading.
+ * primary-tinted circular spinner while reloading. The pull arrow morphs into
+ * that spinner as the threshold is reached.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,6 +76,19 @@ private fun MaterialYouRefreshIndicator(
         ),
         label = "reload-capsule-scale",
     )
+    val targetMorph = if (isRefreshing) {
+        1f
+    } else {
+        ((pullProgress - 0.45f) / 0.55f).coerceIn(0f, 1f)
+    }
+    val loadingMorph by animateFloatAsState(
+        targetValue = targetMorph,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "reload-arrow-morph",
+    )
     Box(
         modifier = modifier
             .graphicsLayer {
@@ -92,21 +106,37 @@ private fun MaterialYouRefreshIndicator(
             .border(1.5.dp, colors.primary.copy(alpha = 0.35f), shape),
         contentAlignment = Alignment.Center,
     ) {
-        if (isRefreshing) {
-            WavyCircularProgressIndicator(
-                modifier = Modifier.size(26.dp),
-                color = colors.primary,
-                trackColor = colors.primary.copy(alpha = 0.16f),
-                strokeWidth = 3.dp,
-            )
-        } else {
+        // As the pull approaches the refresh threshold the downward arrow
+        // rotates, shrinks and cross-morphs into the moving wavy spinner
+        // instead of snapping from one icon to the other.
+        if (loadingMorph < 0.99f) {
             Icon(
                 Icons.Rounded.ArrowDownward,
-                contentDescription = "Pull to reload",
+                contentDescription = if (loadingMorph < 0.5f) "Pull to reload" else null,
                 tint = colors.primary,
                 modifier = Modifier
                     .size(22.dp)
-                    .graphicsLayer { rotationZ = 180f * pullProgress },
+                    .graphicsLayer {
+                        alpha = (1f - loadingMorph).coerceIn(0f, 1f)
+                        scaleX = 1f - 0.5f * loadingMorph
+                        scaleY = 1f - 0.5f * loadingMorph
+                        rotationZ = 180f * pullProgress
+                    },
+            )
+        }
+        if (loadingMorph > 0.01f) {
+            WavyCircularProgressIndicator(
+                modifier = Modifier
+                    .size(26.dp)
+                    .graphicsLayer {
+                        alpha = loadingMorph.coerceIn(0f, 1f)
+                        val spinnerScale = 0.5f + 0.5f * loadingMorph
+                        scaleX = spinnerScale
+                        scaleY = spinnerScale
+                    },
+                color = colors.primary,
+                trackColor = colors.primary.copy(alpha = 0.16f),
+                strokeWidth = 3.dp,
             )
         }
     }

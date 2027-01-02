@@ -1,12 +1,11 @@
 package com.reelweft.ui.screens
 
-import android.app.Activity
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.speech.RecognizerIntent
+import android.Manifest
+import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -96,6 +95,7 @@ import com.reelweft.ui.components.FocusIconButton
 import com.reelweft.ui.components.FocusTextButton
 import com.reelweft.ui.components.MaterialYouPullToRefreshBox
 import com.reelweft.ui.components.MaterialYouVoiceSearchButton
+import com.reelweft.ui.components.VoiceSearchDialog
 import com.reelweft.ui.components.PosterCard
 import com.reelweft.ui.components.PosterGridSkeleton
 import com.reelweft.ui.rememberInteractionScale
@@ -122,35 +122,27 @@ fun SearchScreen(viewModel: AppViewModel) {
     val suggestionFocus = remember { FocusRequester() }
     var lastPane by remember { mutableStateOf<SearchPane?>(null) }
     var showClearHistory by remember { mutableStateOf(false) }
+    var showVoiceDialog by remember { mutableStateOf(false) }
     val submit = {
         keyboard?.hide()
         viewModel.submitSearch()
     }
-    val voiceLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val spoken = result.data
-                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-                ?.firstOrNull()
-                ?.trim()
-                .orEmpty()
-            if (spoken.isNotBlank()) {
-                keyboard?.hide()
-                viewModel.onSearchQueryChange(spoken)
-                viewModel.submitSearch()
-            }
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            showVoiceDialog = true
+        } else {
+            Toast.makeText(context, "Microphone permission is needed for voice search", Toast.LENGTH_SHORT).show()
         }
     }
     val startVoiceSearch = {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Search Reelweft")
-        }
-        try {
-            voiceLauncher.launch(intent)
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(context, "No speech recognition app is available", Toast.LENGTH_SHORT).show()
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            showVoiceDialog = true
+        } else {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
     val pane = when {
@@ -456,6 +448,18 @@ fun SearchScreen(viewModel: AppViewModel) {
                 FocusTextButton(onClick = { showClearHistory = false }) {
                     Text("Cancel")
                 }
+            },
+        )
+    }
+
+    if (showVoiceDialog) {
+        VoiceSearchDialog(
+            onDismiss = { showVoiceDialog = false },
+            onResult = { spoken ->
+                showVoiceDialog = false
+                keyboard?.hide()
+                viewModel.onSearchQueryChange(spoken)
+                viewModel.submitSearch()
             },
         )
     }

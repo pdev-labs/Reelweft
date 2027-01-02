@@ -30,6 +30,46 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
+ * Material You vertical waveform made of rounded bars that pulse like a sound
+ * wave. Reused by the search-button mic and the custom voice-search dialog.
+ */
+@Composable
+fun MaterialYouWaveform(
+    modifier: Modifier = Modifier,
+    color: Color = LocalContentColor.current,
+    barCount: Int = 5,
+) {
+    val transition = rememberInfiniteTransition(label = "voice-waves")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (PI * 2.0).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1500, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "voice-wave-phase",
+    )
+    Canvas(modifier) {
+        if (size.width <= 0f || size.height <= 0f || barCount <= 0) return@Canvas
+        val gap = size.width / (barCount * 2f)
+        val barWidth = ((size.width - gap * (barCount + 1)) / barCount).coerceAtLeast(1f)
+        val maxHeight = size.height
+        for (index in 0 until barCount) {
+            val angle = phase.toDouble() + index * 1.05 - 1.25
+            val wave = (0.5 + 0.5 * sin(angle)).toFloat()
+            val height = maxHeight * (0.24f + 0.76f * wave)
+            val x = gap + index * (barWidth + gap)
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(x, (maxHeight - height) / 2f),
+                size = Size(barWidth, height),
+                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
+            )
+        }
+    }
+}
+
+/**
  * Material You voice-search action: a tonal circular container holding a set
  * of vertically pulsing, rounded wave bars. It is a real focus target so TV
  * remotes can reach it with the D-pad.
@@ -42,16 +82,6 @@ fun MaterialYouVoiceSearchButton(
     focusRingColor: Color? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    val transition = rememberInfiniteTransition(label = "voice-waves")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (PI * 2.0).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "voice-wave-phase",
-    )
     FocusSurface(
         onClick = onClick,
         modifier = modifier
@@ -68,26 +98,12 @@ fun MaterialYouVoiceSearchButton(
         focusedScale = 1.06f,
         focusRingColor = focusRingColor,
     ) {
-        val barColor = LocalContentColor.current
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Canvas(modifier = Modifier.size(width = 27.dp, height = 24.dp)) {
-                val barCount = 5
-                val gap = size.width / (barCount * 2f)
-                val barWidth = (size.width - gap * (barCount + 1)) / barCount
-                val maxHeight = size.height
-                for (index in 0 until barCount) {
-                    val angle = phase.toDouble() + index * 1.12 - 1.25
-                    val wave = (0.5 + 0.5 * sin(angle)).toFloat()
-                    val height = maxHeight * (0.28f + 0.72f * wave)
-                    val x = gap + index * (barWidth + gap)
-                    drawRoundRect(
-                        color = barColor,
-                        topLeft = Offset(x, (maxHeight - height) / 2f),
-                        size = Size(barWidth, height),
-                        cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
-                    )
-                }
-            }
+            MaterialYouWaveform(
+                modifier = Modifier.size(width = 27.dp, height = 24.dp),
+                color = LocalContentColor.current,
+                barCount = 5,
+            )
         }
     }
 }
