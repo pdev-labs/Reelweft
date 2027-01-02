@@ -38,6 +38,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as lazyGridItems
 import androidx.compose.foundation.lazy.items as lazyListItems
+import androidx.compose.foundation.lazy.itemsIndexed as lazyListItemsIndexed
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -45,29 +46,36 @@ import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -80,12 +88,14 @@ import com.reelweft.data.providerLabel
 import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.LocalNavDockClearance
 import com.reelweft.ui.Motion
+import com.reelweft.ui.rememberIsTelevision
 import com.reelweft.ui.components.EmptyState
 import com.reelweft.ui.components.ErrorState
 import com.reelweft.ui.components.FocusFilterChip
 import com.reelweft.ui.components.FocusIconButton
 import com.reelweft.ui.components.FocusTextButton
 import com.reelweft.ui.components.MaterialYouPullToRefreshBox
+import com.reelweft.ui.components.MaterialYouVoiceSearchButton
 import com.reelweft.ui.components.PosterCard
 import com.reelweft.ui.components.PosterGridSkeleton
 import com.reelweft.ui.rememberInteractionScale
@@ -106,6 +116,11 @@ fun SearchScreen(viewModel: AppViewModel) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val dockClearance = LocalNavDockClearance.current
+    val isTv = rememberIsTelevision()
+    val focusManager = LocalFocusManager.current
+    val providerFocus = remember { FocusRequester() }
+    val suggestionFocus = remember { FocusRequester() }
+    var lastPane by remember { mutableStateOf<SearchPane?>(null) }
     var showClearHistory by remember { mutableStateOf(false) }
     val submit = {
         keyboard?.hide()
@@ -148,6 +163,18 @@ fun SearchScreen(viewModel: AppViewModel) {
         else -> SearchPane.Empty
     }
 
+    LaunchedEffect(pane, isTv) {
+        val previous = lastPane
+        if (isTv && previous != null && previous != pane &&
+            (previous == SearchPane.Suggestions || previous == SearchPane.History) &&
+            (pane == SearchPane.Results || pane == SearchPane.Loading || pane == SearchPane.Error)
+        ) {
+            runCatching { providerFocus.requestFocus() }
+                .onFailure { focusManager.moveFocus(FocusDirection.Down) }
+        }
+        lastPane = pane
+    }
+
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
@@ -157,43 +184,90 @@ fun SearchScreen(viewModel: AppViewModel) {
             Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp)) {
                 Text("Search", color = colors.onBackground, style = MaterialTheme.typography.displaySmall)
                 Spacer(Modifier.height(14.dp))
-                TextField(
-                    value = query,
-                    onValueChange = viewModel::onSearchQueryChange,
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("Search movies and series") },
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.extraLarge,
-                    textStyle = MaterialTheme.typography.bodyLarge,
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.onSurfaceVariant) },
-                    trailingIcon = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (query.isNotEmpty()) {
-                                FocusIconButton(onClick = viewModel::clearSearch) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Clear search", tint = colors.onSurfaceVariant)
-                                }
-                            }
-                            FocusIconButton(onClick = { startVoiceSearch() }) {
-                                Icon(Icons.Rounded.Mic, contentDescription = "Voice search", tint = colors.primary)
-                            }
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TextField(
+                        value = query,
+                        onValueChange = viewModel::onSearchQueryChange,
+                        modifier = Modifier
+                            .weight(1f)
+                            .then(
+                                if (isTv) {
+                                    Modifier.onPreviewKeyEvent { event ->
+                                        if (event.type != KeyEventType.KeyDown) {
+                                            return@onPreviewKeyEvent false
+                                        }
+                                        when (event.key) {
+                                            Key.DirectionRight -> {
+                                                focusManager.moveFocus(FocusDirection.Right)
+                                                true
+                                            }
+                                            Key.DirectionLeft -> {
+                                                focusManager.moveFocus(FocusDirection.Left)
+                                                true
+                                            }
+                                            Key.DirectionDown -> {
+                                                val target = if (pane == SearchPane.Suggestions) {
+                                                    suggestionFocus
+                                                } else {
+                                                    providerFocus
+                                                }
+                                                runCatching { target.requestFocus() }
+                                                    .onFailure { focusManager.moveFocus(FocusDirection.Down) }
+                                                true
+                                            }
+                                            Key.DirectionUp -> {
+                                                focusManager.moveFocus(FocusDirection.Up)
+                                                true
+                                            }
+                                            else -> false
+                                        }
+                                    }
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        placeholder = { Text("Search movies and series") },
+                        singleLine = true,
+                        shape = MaterialTheme.shapes.extraLarge,
+                        textStyle = MaterialTheme.typography.bodyLarge,
+                        leadingIcon = {
+                            Icon(
+                                Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = colors.onSurfaceVariant,
+                            )
+                        },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { submit() }),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = colors.surfaceContainerHighest,
+                            unfocusedContainerColor = colors.surfaceContainerHigh,
+                            disabledContainerColor = colors.surfaceContainerLow,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            disabledIndicatorColor = Color.Transparent,
+                            cursorColor = colors.primary,
+                            focusedTextColor = colors.onSurface,
+                            unfocusedTextColor = colors.onSurface,
+                            focusedPlaceholderColor = colors.onSurfaceVariant,
+                            unfocusedPlaceholderColor = colors.onSurfaceVariant,
+                        ),
+                    )
+                    if (query.isNotEmpty()) {
+                        FocusIconButton(onClick = viewModel::clearSearch) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = "Clear search",
+                                tint = colors.onSurfaceVariant,
+                            )
                         }
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { submit() }),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = colors.surfaceContainerHighest,
-                        unfocusedContainerColor = colors.surfaceContainerHigh,
-                        disabledContainerColor = colors.surfaceContainerLow,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        disabledIndicatorColor = Color.Transparent,
-                        cursorColor = colors.primary,
-                        focusedTextColor = colors.onSurface,
-                        unfocusedTextColor = colors.onSurface,
-                        focusedPlaceholderColor = colors.onSurfaceVariant,
-                        unfocusedPlaceholderColor = colors.onSurfaceVariant,
-                    ),
-                )
+                    }
+                    MaterialYouVoiceSearchButton(onClick = { startVoiceSearch() })
+                }
             }
 
             MaterialYouPullToRefreshBox(
@@ -229,13 +303,22 @@ fun SearchScreen(viewModel: AppViewModel) {
                                     modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
                                 )
                             }
-                            lazyListItems(suggestions, key = { it }, contentType = { "suggestion" }) { suggestion ->
+                            lazyListItemsIndexed(
+                                suggestions,
+                                key = { _, suggestion -> suggestion },
+                                contentType = { _, _ -> "suggestion" },
+                            ) { index, suggestion ->
                                 SearchActionRow(
                                     icon = Icons.Rounded.Search,
                                     label = suggestion,
                                     onClick = {
                                         keyboard?.hide()
                                         viewModel.selectSuggestion(suggestion)
+                                    },
+                                    modifier = if (index == 0 && current == pane) {
+                                        Modifier.focusRequester(suggestionFocus)
+                                    } else {
+                                        Modifier
                                     },
                                     trailing = {
                                         Icon(
@@ -270,6 +353,11 @@ fun SearchScreen(viewModel: AppViewModel) {
                                             selected = selected,
                                             onClick = { viewModel.selectProvider(id) },
                                             label = label,
+                                            modifier = if (index == 0 && current == pane) {
+                                                Modifier.focusRequester(providerFocus)
+                                            } else {
+                                                Modifier
+                                            },
                                         )
                                     }
                                 }
@@ -432,6 +520,7 @@ private fun SearchActionRow(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -453,6 +542,7 @@ private fun SearchActionRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = LocalIndication.current,

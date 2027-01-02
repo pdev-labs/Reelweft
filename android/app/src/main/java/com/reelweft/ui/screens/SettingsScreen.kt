@@ -84,7 +84,6 @@ import com.reelweft.ui.components.FocusSurface
 import com.reelweft.ui.components.FocusTextButton
 import com.reelweft.ui.components.PreferenceSwitchRow
 import com.reelweft.ui.components.ProviderPickerDialog
-import com.reelweft.ui.components.WavyProgressIndicator
 import com.reelweft.ui.components.formatBytes
 import com.reelweft.ui.theme.AppearanceSettings
 import com.reelweft.ui.theme.MiniPlayerStyle

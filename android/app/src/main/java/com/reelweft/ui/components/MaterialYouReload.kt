@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -28,8 +27,8 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Pull-to-refresh container with a Material You/expressive refresh capsule:
- * it grows while pulled, turns as the threshold is crossed, and shows a
- * primary-tinted progress ring while reloading.
+ * it grows while pulled, turns as the threshold is crossed, and shows a wavy
+ * primary-tinted circular spinner while reloading.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,8 +93,8 @@ private fun MaterialYouRefreshIndicator(
         contentAlignment = Alignment.Center,
     ) {
         if (isRefreshing) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(24.dp),
+            WavyCircularProgressIndicator(
+                modifier = Modifier.size(26.dp),
                 color = colors.primary,
                 trackColor = colors.primary.copy(alpha = 0.16f),
                 strokeWidth = 3.dp,
