@@ -152,10 +152,13 @@ if tap_ui "$OUT/02-search.xml" --class-name EditText --pick first; then
         dump_ui 07b-fullscreen
         tap_ui "$OUT/07b-fullscreen.xml" --text "Got it" --pick first || true
         sleep 1
-        adb shell input tap 540 1200 || true
+        # Keep these gestures inside the 16:9 video surface at the top of the
+        # half-screen player; below it sit clickable recommendation cards, and
+        # a swipe that loses move events there can register as a poster tap.
+        adb shell input tap 540 450 || true
         sleep 1
         capture 08-player-controls
-        adb shell input swipe 260 1150 820 1150 450 || true
+        adb shell input swipe 260 450 820 450 450 || true
         sleep 0.3
         capture 08b-player-scrub
       fi
