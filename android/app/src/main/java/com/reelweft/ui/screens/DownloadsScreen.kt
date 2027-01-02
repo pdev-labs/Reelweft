@@ -78,6 +78,7 @@ import com.reelweft.download.DownloadSeasonGroup
 import com.reelweft.download.DownloadState
 import com.reelweft.download.DownloadTitleGroup
 import com.reelweft.download.groupDownloadsByTitle
+import com.reelweft.data.shouldResumeWatch
 import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.HomeTab
 import com.reelweft.ui.LocalNavDockClearance
@@ -467,6 +468,14 @@ private fun DownloadTitleDetailScreen(
     val scope = rememberCoroutineScope()
     var selecting by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val watchHistory by viewModel.watchHistory.collectAsStateWithLifecycle()
+    val hasResume = remember(watchHistory, group) {
+        group.items.any { item ->
+            if (item.state != DownloadState.COMPLETED) return@any false
+            val entry = watchHistory.firstOrNull { it.offlineDownloadId == item.id } ?: return@any false
+            shouldResumeWatch(entry.positionMs, entry.durationMs, entry.completed)
+        }
+    }
     val allIds = remember(group) { group.items.map { it.id }.toSet() }
     LaunchedEffect(group.title, allIds) {
         selectedIds = selectedIds.intersect(allIds)
@@ -512,6 +521,7 @@ private fun DownloadTitleDetailScreen(
                         onBack = onBack,
                         selecting = selecting,
                         selectedCount = selectedIds.size,
+                        playAllLabel = if (hasResume) "Resume next" else "Play all",
                         onPlayAll = { viewModel.playDownloadedGroup(group.title) },
                         onStartSelect = {
                             selecting = true
@@ -581,6 +591,7 @@ private fun DownloadTitleDetailHeader(
     onBack: () -> Unit,
     selecting: Boolean,
     selectedCount: Int,
+    playAllLabel: String,
     onPlayAll: () -> Unit,
     onStartSelect: () -> Unit,
     onCancelSelect: () -> Unit,
@@ -723,7 +734,7 @@ private fun DownloadTitleDetailHeader(
                 ) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(19.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Play all", fontWeight = FontWeight.SemiBold)
+                    Text(playAllLabel, fontWeight = FontWeight.SemiBold)
                 }
                 FocusOutlinedButton(
                     onClick = onStartSelect,

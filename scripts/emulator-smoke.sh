@@ -91,6 +91,16 @@ if [[ "$launch_ok" != "1" ]]; then
   exit 1
 fi
 
+# Dismiss the first-launch interactive tour if it is covering Home.
+for ((i = 1; i <= 5; i++)); do
+  dump_ui 00-launch
+  if tap_ui "$OUT/00-launch.xml" --text "Skip" --exact-text --pick first; then
+    sleep 2
+    break
+  fi
+  sleep 1
+done
+
 # 1. Home feed should load from the live MovieBox provider.
 sleep 20
 capture 01-home
@@ -207,15 +217,20 @@ if ! tap_ui "$OUT/09-main.xml" --text "Downloads" --pick bottom; then
 fi
 sleep 2
 capture 10-downloads
+if ! tap_ui "$OUT/10-downloads.xml" --desc "Open " --pick first; then
+  echo "Download title card was not found" >&2
+  exit 1
+fi
+sleep 2
 download_ready=0
 for ((i = 1; i <= 200; i++)); do
   sleep 3
-  dump_ui 10-downloads
-  if python3 "$UI" "$OUT/10-downloads.xml" --text "Saved offline" >/dev/null 2>&1; then
+  dump_ui 10-download-title
+  if python3 "$UI" "$OUT/10-download-title.xml" --text "Saved offline" >/dev/null 2>&1; then
     download_ready=1
     break
   fi
-  if python3 "$UI" "$OUT/10-downloads.xml" --text "Download failed" >/dev/null 2>&1; then
+  if python3 "$UI" "$OUT/10-download-title.xml" --text "Download failed" >/dev/null 2>&1; then
     break
   fi
 done
