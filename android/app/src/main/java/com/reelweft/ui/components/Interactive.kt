@@ -113,23 +113,25 @@ fun SingleChoiceSegmentedButtonRowScope.FocusSegmentedButton(
         pressedScale = 0.97f,
         focusedScale = 1.035f,
     )
-    val selectedBorder = if (selected) {
-        Modifier.border(1.5.dp, colors.primary.copy(alpha = 0.7f), shape)
+    // Draw the focus ring and default outline through Surface's border so it
+    // follows the segmented item's visible 40dp shape instead of the 48dp
+    // minimum touch target box, which looked like a misplaced rectangle on
+    // phones (and TV when focused).
+    val border = if (motion.focused) {
+        BorderStroke(3.dp, colors.primary)
     } else {
-        Modifier
+        SegmentedButtonDefaults.borderStroke(colors.outline)
     }
     SegmentedButton(
         selected = selected,
         onClick = onClick,
         shape = shape,
-        modifier = modifier
-            .graphicsLayer {
-                scaleX = motion.scale
-                scaleY = motion.scale
-            }
-            .then(selectedBorder)
-            .focusOutline(motion.focused, shape),
+        modifier = modifier.graphicsLayer {
+            scaleX = motion.scale
+            scaleY = motion.scale
+        },
         enabled = enabled,
+        border = border,
         interactionSource = interaction,
         label = { Text(label, maxLines = 1) },
     )

@@ -62,7 +62,7 @@ Download the latest APK from [GitHub Releases](https://github.com/pdev-labs/Reel
 - `stable` is the default branch and holds stable releases. Bump `versionName` in `android/version.properties`, move the change to `stable`, and CI creates a `v<versionName>` release containing `reelweft.apk` and `update.json`. If that tag already exists, CI still builds and tests the branch but skips publishing.
 - `dev` is the development branch. Every successful push publishes a `dev-<run>` prerelease containing `reelweft-dev.apk` and `update-dev.json`, with a version like `1.0.0-dev.42`.
 
-The base version lives in [`android/version.properties`](android/version.properties) and is currently `1.2.5`. Bump it before pushing to `stable` to publish the next stable release.
+The base version lives in [`android/version.properties`](android/version.properties) and is currently `1.2.6`. Bump it before pushing to `stable` to publish the next stable release.
 
 Settings has a Stable/Dev channel switch. A stable build starts on Stable and a dev build starts on Dev; your choice is saved on the device. The app:
 
