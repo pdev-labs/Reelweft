@@ -85,22 +85,6 @@ fun providerOptions(customProviders: List<CustomProvider>): List<ProviderOption>
             )
         }
 
-/** Provider chips that can actually contribute titles to the Home feed. */
-fun homeProviderOptions(customProviders: List<CustomProvider>): List<ProviderOption> {
-    val base = listOf(
-        ProviderOption(ALL_PROVIDER, "All"),
-        ProviderOption("moviebox", "MovieBox"),
-    )
-    return base + customProviders
-        .filter { !it.isCore && it.enabled && it.providesCatalog }
-        .map { provider ->
-            ProviderOption(
-                id = customProviderOptionId(provider),
-                label = provider.displayLabel.ifBlank { "Custom providers" },
-            )
-        }
-}
-
 /** Whether a catalog item belongs to the selected Home provider chip. */
 fun catalogItemMatchesProvider(
     item: CatalogItem,

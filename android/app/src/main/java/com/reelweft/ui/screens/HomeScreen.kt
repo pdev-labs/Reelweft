@@ -87,7 +87,7 @@ import com.reelweft.data.CatalogItem
 import com.reelweft.data.CustomProvider
 import com.reelweft.data.HomeRecommendationRow
 import com.reelweft.data.catalogItemMatchesProvider
-import com.reelweft.data.homeProviderOptions
+import com.reelweft.data.providerOptions
 import com.reelweft.data.providerLabel
 import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.HeightSize
@@ -126,7 +126,7 @@ fun HomeScreen(viewModel: AppViewModel) {
     val update by viewModel.updateUi.collectAsStateWithLifecycle()
     val customProviders by viewModel.customProviders.collectAsStateWithLifecycle()
     val homeProvider by viewModel.homeProvider.collectAsStateWithLifecycle()
-    val providers = remember(customProviders) { homeProviderOptions(customProviders) }
+    val providers = remember(customProviders) { providerOptions(customProviders) }
     val colors = MaterialTheme.colorScheme
     val windowLayout = rememberWindowLayout()
     val spacing = rememberAdaptiveSpacing()

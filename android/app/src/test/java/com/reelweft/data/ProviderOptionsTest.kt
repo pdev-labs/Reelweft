@@ -72,21 +72,41 @@ class ProviderOptionsTest {
     }
 
     @Test
-    fun homeProviderOptionsIncludeOnlyHomeCatalogSources() {
+    fun homeUsesEverySearchProviderChipIncludingNonCatalogProviders() {
         val catalog = provider("addon-1", "Catalog Add-on")
         val metaOnly = provider("addon-2", "Meta Only").copy(
             displayLabel = "Meta Only",
             providesCatalog = false,
         )
         val disabled = provider("addon-3", "Off Add-on", enabled = false)
-        val options = homeProviderOptions(listOf(catalog, metaOnly, disabled))
+        val options = providerOptions(listOf(catalog, metaOnly, disabled))
 
         assertEquals(
-            listOf(ALL_PROVIDER, "moviebox", "addon:addon-1"),
+            listOf(
+                "all",
+                "moviebox",
+                "netmirror",
+                "fourkhdhub",
+                "dramachi",
+                "bdix_circleftp",
+                "bdix_dhakaflix",
+                "addon:addon-1",
+                "addon:addon-2",
+            ),
             options.map { it.id },
         )
         assertEquals(
-            listOf("All", "MovieBox", "Catalog Add-on"),
+            listOf(
+                "All",
+                "MovieBox",
+                "NetMirror",
+                "4KHDHub",
+                "Dramachi",
+                "CircleFTP",
+                "DhakaFlix",
+                "Catalog Add-on",
+                "Meta Only",
+            ),
             options.map { it.label },
         )
     }
