@@ -91,7 +91,19 @@ if [[ "$launch_ok" != "1" ]]; then
   exit 1
 fi
 
-# Dismiss the first-launch interactive tour if it is covering Home.
+# Capture every page of the first-launch interactive tour for layout review,
+# stepping through with Next, then dismiss it with Skip.
+for step in 1 2 3 4 5 6 7; do
+  dump_ui 00-tour
+  if ! python3 "$UI" "$OUT/00-tour.xml" --text "Reelweft tour" >/dev/null 2>&1; then
+    break
+  fi
+  capture "00-tour-$step"
+  if ! tap_ui "$OUT/00-tour-$step.xml" --text "Next" --exact-text --pick first; then
+    break
+  fi
+done
+# Dismiss the first-launch interactive tour if it is still covering Home.
 for ((i = 1; i <= 5; i++)); do
   dump_ui 00-launch
   if tap_ui "$OUT/00-launch.xml" --text "Skip" --exact-text --pick first; then
