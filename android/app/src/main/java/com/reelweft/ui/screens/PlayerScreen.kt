@@ -154,7 +154,7 @@ import com.reelweft.ui.components.FocusSurface
 import com.reelweft.ui.components.FocusTextButton
 import com.reelweft.ui.components.PosterCard
 import com.reelweft.ui.components.SkeletonPosterCard
-import com.reelweft.ui.components.rememberSkeletonBrush
+import com.reelweft.ui.components.rememberSkeletonPhase
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1589,7 +1589,7 @@ private fun PlayerRecommendationsSection(
     onActions: (CatalogItem) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val skeletonBrush = rememberSkeletonBrush()
+    val skeletonPhase = rememberSkeletonPhase()
     BoxWithConstraints(modifier) {
     val columnCount = adaptiveColumnCount(
         availableWidthDp = (maxWidth - 32.dp).value.toInt(),
@@ -1639,7 +1639,7 @@ private fun PlayerRecommendationsSection(
                 items(6) {
                     SkeletonPosterCard(
                         modifier = Modifier.fillMaxWidth(),
-                        brush = skeletonBrush,
+                        phase = skeletonPhase,
                     )
                 }
             }

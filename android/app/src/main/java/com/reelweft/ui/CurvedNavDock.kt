@@ -78,8 +78,8 @@ fun CurvedNavDock(
     val curvePosition by animateFloatAsState(
         targetValue = selectedIndex.toFloat(),
         animationSpec = spring(
-            dampingRatio = 0.78f,
-            stiffness = 340f,
+            dampingRatio = 0.85f,
+            stiffness = 900f,
         ),
         label = "dock-curve",
     )
@@ -141,8 +141,8 @@ private fun CurvedNavItem(
     val selection by animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
         animationSpec = spring(
-            dampingRatio = 0.62f,
-            stiffness = 420f,
+            dampingRatio = 0.8f,
+            stiffness = 900f,
         ),
         label = "nav-item-selection",
     )
@@ -282,7 +282,7 @@ private class CurvedDockShape(
             )
 
             // Top edge, right to left, with a smooth bump around the active tab.
-            val steps = 72
+            val steps = 56
             for (step in 1..steps) {
                 val t = step.toFloat() / steps.toFloat()
                 val x = (width - radius) + (radius - (width - radius)) * t

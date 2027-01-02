@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -44,7 +43,7 @@ fun WavyProgressIndicator(
     height: Dp = 18.dp,
 ) {
     val transition = rememberInfiniteTransition(label = "wavy-progress")
-    val phase by transition.animateFloat(
+    val phase = transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -55,6 +54,7 @@ fun WavyProgressIndicator(
     )
     val fraction = progress?.coerceIn(0f, 1f)
     Canvas(modifier.fillMaxWidth().height(height)) {
+        val phaseValue = phase.value
         val stroke = 4.dp.toPx().coerceAtMost(size.height * 0.30f)
         val dotRadius = stroke * 0.62f
         val centerY = size.height / 2f
@@ -63,7 +63,7 @@ fun WavyProgressIndicator(
         val lineEnd = size.width - dotRadius * 2f
         val amplitude = ((size.height - stroke) / 2f) * 0.82f
         val wavelength = (size.width / 10f).coerceAtLeast(18.dp.toPx())
-        val phaseRad = phase * TWO_PI_F
+        val phaseRad = phaseValue * TWO_PI_F
 
         fun drawWave(segStart: Float, segEnd: Float) {
             if (segEnd <= segStart) return
@@ -101,7 +101,7 @@ fun WavyProgressIndicator(
             val trackWidth = (lineEnd - startX).coerceAtLeast(1f)
             val segmentWidth = max(trackWidth * 0.34f, stroke * 3f)
             val span = trackWidth + segmentWidth
-            val segmentStart = startX - segmentWidth + phase * span
+            val segmentStart = startX - segmentWidth + phaseValue * span
             val segmentEnd = segmentStart + segmentWidth
             drawWave(
                 segStart = segmentStart.coerceAtLeast(startX),
@@ -138,7 +138,7 @@ fun WavyCircularProgressIndicator(
     strokeWidth: Dp = 3.dp,
 ) {
     val transition = rememberInfiniteTransition(label = "wavy-spinner")
-    val rotation by transition.animateFloat(
+    val rotation = transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
@@ -147,16 +147,18 @@ fun WavyCircularProgressIndicator(
         ),
         label = "wavy-spinner-rotation",
     )
-    val phase by transition.animateFloat(
+    val phase = transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1350, easing = LinearEasing),
+            animation = tween(durationMillis = 1500, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "wavy-spinner-phase",
     )
     Canvas(modifier) {
+        val rotationValue = rotation.value
+        val phaseValue = phase.value
         val stroke = strokeWidth.toPx()
         val amplitude = stroke * 0.72f
         val radius = size.minDimension / 2f - stroke / 2f - amplitude
@@ -168,8 +170,8 @@ fun WavyCircularProgressIndicator(
             style = Stroke(width = stroke, cap = StrokeCap.Round),
         )
         val sweep = 250f
-        val startAngle = rotation - 90f
-        val phaseRad = phase * TWO_PI_F
+        val startAngle = rotationValue - 90f
+        val phaseRad = phaseValue * TWO_PI_F
         val cycles = 4.2f
         val steps = 72
         val path = Path()

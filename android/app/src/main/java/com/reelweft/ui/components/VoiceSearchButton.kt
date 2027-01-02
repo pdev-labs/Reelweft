@@ -14,7 +14,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -40,7 +39,7 @@ fun MaterialYouWaveform(
     barCount: Int = 5,
 ) {
     val transition = rememberInfiniteTransition(label = "voice-waves")
-    val phase by transition.animateFloat(
+    val phase = transition.animateFloat(
         initialValue = 0f,
         targetValue = (PI * 2.0).toFloat(),
         animationSpec = infiniteRepeatable(
@@ -51,11 +50,12 @@ fun MaterialYouWaveform(
     )
     Canvas(modifier) {
         if (size.width <= 0f || size.height <= 0f || barCount <= 0) return@Canvas
+        val phaseValue = phase.value
         val gap = size.width / (barCount * 2f)
         val barWidth = ((size.width - gap * (barCount + 1)) / barCount).coerceAtLeast(1f)
         val maxHeight = size.height
         for (index in 0 until barCount) {
-            val angle = phase.toDouble() + index * 1.05 - 1.25
+            val angle = phaseValue.toDouble() + index * 1.05 - 1.25
             val wave = (0.5 + 0.5 * sin(angle)).toFloat()
             val height = maxHeight * (0.24f + 0.76f * wave)
             val x = gap + index * (barWidth + gap)

@@ -351,26 +351,26 @@ fun ReelweftApp(
                     visible = miniPlayerVisible && activeRequest != null,
                     enter = fadeIn(tween(Motion.Medium)) +
                         scaleIn(
-                            initialScale = 0.78f,
+                            initialScale = 0.9f,
                             transformOrigin = TransformOrigin(if (miniPlayerVideoOnly) 1f else 0.5f, 1f),
                             animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioLowBouncy,
-                                stiffness = Spring.StiffnessMediumLow,
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMedium,
                             ),
                         ) +
                         slideInVertically(
                             animationSpec = spring(
                                 dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow,
+                                stiffness = Spring.StiffnessMedium,
                             ),
-                        ) { it / 2 },
+                        ) { it / 3 },
                     exit = fadeOut(tween(Motion.Fast)) +
                         scaleOut(
-                            targetScale = 0.82f,
+                            targetScale = 0.9f,
                             transformOrigin = TransformOrigin(if (miniPlayerVideoOnly) 1f else 0.5f, 1f),
                             animationSpec = tween(Motion.Fast),
                         ) +
-                        slideOutVertically(tween(Motion.Fast)) { it / 2 },
+                        slideOutVertically(tween(Motion.Fast)) { it / 3 },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
@@ -586,7 +586,10 @@ private fun TabPager(
     LaunchedEffect(activeTab) {
         val target = activeTab.ordinal.coerceIn(tabs.indices)
         if (pagerState.targetPage != target) {
-            pagerState.animateScrollToPage(target)
+            pagerState.animateScrollToPage(
+                page = target,
+                animationSpec = tween(Motion.Slow),
+            )
         }
     }
     LaunchedEffect(pagerState) {

@@ -18,9 +18,9 @@ import androidx.compose.ui.unit.dp
 
 /** Shared, lightweight motion timings so the whole app moves at one pace. */
 object Motion {
-    const val Fast = 140
-    const val Medium = 220
-    const val Slow = 320
+    const val Fast = 120
+    const val Medium = 200
+    const val Slow = 300
 }
 
 data class InteractionMotion(
@@ -50,8 +50,8 @@ fun rememberInteractionMotion(
             else -> 1f
         },
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow,
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium,
         ),
         label = "interaction-scale",
     )

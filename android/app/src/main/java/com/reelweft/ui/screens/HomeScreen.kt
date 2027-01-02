@@ -85,6 +85,7 @@ import com.reelweft.ui.components.HomeLoadingSkeleton
 import com.reelweft.ui.components.MaterialYouPullToRefreshBox
 import com.reelweft.ui.components.PosterCard
 import com.reelweft.ui.components.SkeletonPosterCard
+import com.reelweft.ui.components.rememberSkeletonPhase
 import com.reelweft.ui.adaptiveColumnCount
 import com.reelweft.ui.posterMinWidthDp
 import com.reelweft.ui.rememberAdaptiveSpacing
@@ -211,6 +212,7 @@ fun HomeScreen(viewModel: AppViewModel) {
                             contentType = "recommendations",
                         ) {
                             Column {
+                                val skeletonPhase = rememberSkeletonPhase()
                                 Text(
                                     "Recommended for you",
                                     color = colors.onSurface,
@@ -225,7 +227,10 @@ fun HomeScreen(viewModel: AppViewModel) {
                                 Spacer(Modifier.height(12.dp))
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                     lazyRowItems(items = List(3) { it }) {
-                                        SkeletonPosterCard(modifier = Modifier.width(138.dp))
+                                        SkeletonPosterCard(
+                                            modifier = Modifier.width(138.dp),
+                                            phase = skeletonPhase,
+                                        )
                                     }
                                 }
                             }
