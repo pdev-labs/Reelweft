@@ -17,7 +17,7 @@ use reelweft_core::config;
 use reelweft_core::download::{DownloadError, DownloadOutcome, DownloadProgress};
 use reelweft_core::providers::addons::InstalledAddon;
 use reelweft_core::providers::models::{
-    MediaDetails, PlaybackSource, ProviderError, ProviderKind, Release, ResolutionIntent,
+    PlaybackSource, ProviderError, ProviderKind, Release, ResolutionIntent,
 };
 use reelweft_core::proxy::RelaySession;
 use reelweft_core::service::{MovieBoxService, fetch_subtitle_bytes};
@@ -525,19 +525,15 @@ async fn add_addon_value(a: AddAddonArgs) -> Result<Value, String> {
     }
     let list = tokio::task::spawn_blocking(move || {
         let mut list = reelweft_core::config::load_addons();
-        let mut replaced = false;
-        for existing in &mut list {
-            let same = reelweft_core::providers::addons::AddonClient::normalize_manifest_url(
+        let existing_index = list.iter().position(|existing| {
+            reelweft_core::providers::addons::AddonClient::normalize_manifest_url(
                 &existing.manifest_url,
-            ) == normalized;
-            if same {
-                *existing = installed;
-                existing.enabled = true;
-                replaced = true;
-                break;
-            }
-        }
-        if !replaced {
+            ) == normalized
+        });
+        if let Some(index) = existing_index {
+            list[index] = installed;
+            list[index].enabled = true;
+        } else {
             list.push(installed);
         }
         reelweft_core::config::save_addons(&list);

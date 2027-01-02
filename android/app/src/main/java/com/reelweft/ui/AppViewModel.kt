@@ -346,6 +346,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (searchProvider.value == "addons") {
                 searchProvider.value = ALL_PROVIDER
+                if (searchQuery.value.isNotBlank()) {
+                    submitSearch()
+                }
             }
         }
     }
