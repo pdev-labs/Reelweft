@@ -20,7 +20,13 @@ dump_ui() {
 dismiss_anr() {
   local xml="$1"
   if python3 "$UI" "$xml" --text "isn't responding" >/dev/null 2>&1; then
-    tap_ui "$xml" --text "Wait" --exact-text --pick first || true
+    # A cold emulator often leaves Pixel Launcher in an ANR dialog behind the
+    # app under test. "Wait" lets it hang again immediately, so close the
+    # launcher (Reelweft stays foreground) and fall back to Wait only if the
+    # dialog has no Close app button.
+    tap_ui "$xml" --text "Close app" --exact-text --pick first \
+      || tap_ui "$xml" --text "Wait" --exact-text --pick first \
+      || true
     sleep 2
     return 0
   fi
@@ -29,12 +35,15 @@ dismiss_anr() {
 
 capture() {
   local name="$1"
-  adb exec-out screencap -p > "$OUT/$name.png" || true
-  dump_ui "$name"
-  if dismiss_anr "$OUT/$name.xml"; then
+  local attempt
+  for attempt in 1 2 3; do
     adb exec-out screencap -p > "$OUT/$name.png" || true
     dump_ui "$name"
-  fi
+    if dismiss_anr "$OUT/$name.xml"; then
+      continue
+    fi
+    break
+  done
 }
 
 tap_ui() {
@@ -68,9 +77,7 @@ wait_for_file_text() {
 launch_ok=0
 for ((i = 1; i <= 30; i++)); do
   dump_ui 00-launch
-  if python3 "$UI" "$OUT/00-launch.xml" --text "isn't responding" >/dev/null 2>&1; then
-    tap_ui "$OUT/00-launch.xml" --text "Wait" --exact-text --pick first || true
-    sleep 2
+  if dismiss_anr "$OUT/00-launch.xml"; then
     continue
   fi
   if python3 "$UI" "$OUT/00-launch.xml" --text "Reelweft" >/dev/null 2>&1; then
