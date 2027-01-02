@@ -84,7 +84,6 @@ fun PlaylistsScreen(viewModel: AppViewModel) {
     val spacing = rememberAdaptiveSpacing()
     var showCreate by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<Playlist?>(null) }
-    var deleteTarget by remember { mutableStateOf<Playlist?>(null) }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -144,7 +143,7 @@ fun PlaylistsScreen(viewModel: AppViewModel) {
                         onClick = { viewModel.openPlaylistScreen(playlist.id) },
                         onPlay = { viewModel.playPlaylist(playlist.id) },
                         onRename = { renameTarget = playlist },
-                        onDelete = { deleteTarget = playlist },
+                        onDelete = { viewModel.deletePlaylist(playlist) },
                         modifier = Modifier.animateItem(),
                     )
                 }
@@ -180,24 +179,6 @@ fun PlaylistsScreen(viewModel: AppViewModel) {
         )
     }
 
-    deleteTarget?.let { playlist ->
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            title = { Text("Delete \"${playlist.name}\"?") },
-            text = { Text("The playlist and its ${playlist.items.size} saved ${if (playlist.items.size == 1) "title" else "titles"} will be removed. Your watchlist and history stay.") },
-            confirmButton = {
-                FocusTextButton(
-                    onClick = {
-                        viewModel.deletePlaylist(playlist)
-                        deleteTarget = null
-                    },
-                ) { Text("Delete") }
-            },
-            dismissButton = {
-                FocusTextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
-            },
-        )
-    }
 }
 
 @Composable
@@ -294,7 +275,6 @@ fun PlaylistDetailScreen(viewModel: AppViewModel, playlistId: String) {
     val spacing = rememberAdaptiveSpacing()
     val narrow = layout.widthDp < 420
     var renameOpen by remember { mutableStateOf(false) }
-    var deleteOpen by remember { mutableStateOf(false) }
     var itemMenu by remember { mutableStateOf(false) }
 
     LaunchedEffect(playlist == null) {
@@ -374,7 +354,7 @@ fun PlaylistDetailScreen(viewModel: AppViewModel, playlistId: String) {
                                     leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null) },
                                     onClick = {
                                         itemMenu = false
-                                        deleteOpen = true
+                                        viewModel.deletePlaylist(playlist)
                                     },
                                 )
                             }
@@ -461,24 +441,6 @@ fun PlaylistDetailScreen(viewModel: AppViewModel, playlistId: String) {
                 val ok = viewModel.renamePlaylist(playlist.id, name)
                 if (ok) renameOpen = false
                 ok
-            },
-        )
-    }
-    if (deleteOpen) {
-        AlertDialog(
-            onDismissRequest = { deleteOpen = false },
-            title = { Text("Delete \"${playlist.name}\"?") },
-            text = { Text("The playlist and its saved titles will be removed. Your watchlist and history stay.") },
-            confirmButton = {
-                FocusTextButton(
-                    onClick = {
-                        viewModel.deletePlaylist(playlist)
-                        deleteOpen = false
-                    },
-                ) { Text("Delete") }
-            },
-            dismissButton = {
-                FocusTextButton(onClick = { deleteOpen = false }) { Text("Cancel") }
             },
         )
     }

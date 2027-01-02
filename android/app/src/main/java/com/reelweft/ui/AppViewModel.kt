@@ -70,15 +70,18 @@ import com.reelweft.ui.theme.ThemeMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -233,6 +236,19 @@ data class ExternalPlaybackRequest(
     val sourceLabel: String,
 )
 
+data class DestructivePrompt(
+    val title: String,
+    val message: String,
+    val confirmLabel: String,
+    val dismissLabel: String,
+    val action: () -> Unit,
+)
+
+data class UndoEvent(
+    val message: String,
+    val onUndo: () -> Unit,
+)
+
 data class UpdateUi(
     val info: UpdateInfo? = null,
     val checking: Boolean = false,
@@ -271,7 +287,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val updateUi = MutableStateFlow(UpdateUi())
     val defaultSearchProvider = MutableStateFlow(initialSearchProvider)
     val searchProvider = MutableStateFlow(initialSearchProvider)
-    val downloads = DownloadStore.items
+    private val pendingDownloadRemovals = MutableStateFlow<Set<String>>(emptySet())
+    private val pendingDownloadJobs = mutableMapOf<String, Job>()
+    val downloads = combine(DownloadStore.items, pendingDownloadRemovals) { items, hidden ->
+        if (hidden.isEmpty()) items else items.filterNot { it.id in hidden }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, DownloadStore.items.value)
     val watchHistory = WatchHistoryStore.entries
     val watchlist = WatchlistStore.items
     val playlists = PlaylistStore.playlists
@@ -285,9 +305,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val netMirrorUrl = MutableStateFlow(netMirrorUrlStore.load())
     val customProviders = MutableStateFlow<List<CustomProvider>>(emptyList())
     val customProviderBusy = MutableStateFlow(false)
+    val homeProvider = MutableStateFlow(ALL_PROVIDER)
+    val pendingConfirmation = MutableStateFlow<DestructivePrompt?>(null)
 
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val events = _events.asSharedFlow()
+
+    private val _undoEvents = MutableSharedFlow<UndoEvent>(extraBufferCapacity = 8)
+    val undoEvents = _undoEvents.asSharedFlow()
 
     private val _externalPlayback = MutableSharedFlow<ExternalPlaybackRequest>(extraBufferCapacity = 2)
     val externalPlayback = _externalPlayback.asSharedFlow()
@@ -399,6 +424,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (active != searchProvider.value) {
             searchProvider.value = active
         }
+        val activeHome = normalizeProviderId(homeProvider.value, enabled)
+        if (activeHome != homeProvider.value) {
+            homeProvider.value = activeHome
+        }
     }
 
     fun saveCustomProvider(
@@ -450,16 +479,45 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun removeCustomProvider(id: String, manifestUrl: String) {
-        viewModelScope.launch {
-            try {
-                refreshCustomProviders(repository.removeAddon(id, manifestUrl))
-                emit("Provider removed")
-                if (searchQuery.value.isNotBlank()) submitSearch()
-                loadHome()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                emit(friendly(e))
+        val provider = customProviders.value.firstOrNull { it.id == id }
+        if (provider?.isCore == true) return
+        val label = provider?.displayLabel ?: "custom provider"
+        askConfirmation(
+            title = "Remove \"$label\"?",
+            message = "This custom provider will be removed from Search and Home. You can undo for 3 seconds.",
+            confirmLabel = "Remove",
+            dismissLabel = "Keep",
+        ) {
+            viewModelScope.launch {
+                try {
+                    refreshCustomProviders(repository.removeAddon(id, manifestUrl))
+                    emitUndo("Provider removed") {
+                        viewModelScope.launch {
+                            try {
+                                val restored = repository.addAddon(manifestUrl, provider?.displayName)
+                                val restoredProvider = restored.firstOrNull { it.id == id }
+                                val finalList = if (provider != null && !provider.enabled && restoredProvider != null) {
+                                    repository.setAddonEnabled(restoredProvider.id, manifestUrl, false)
+                                } else {
+                                    restored
+                                }
+                                refreshCustomProviders(finalList)
+                                if (searchQuery.value.isNotBlank()) submitSearch()
+                                loadHome()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                emit(friendly(e))
+                            }
+                        }
+                    }
+                    if (searchQuery.value.isNotBlank()) submitSearch()
+                    loadHome()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    emit(friendly(e))
+                }
             }
         }
     }
@@ -496,6 +554,36 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun emit(message: String) {
         _events.tryEmit(message)
+    }
+
+    fun dismissConfirmation() {
+        pendingConfirmation.value = null
+    }
+
+    fun confirmPendingConfirmation() {
+        val prompt = pendingConfirmation.value ?: return
+        pendingConfirmation.value = null
+        prompt.action()
+    }
+
+    private fun askConfirmation(
+        title: String,
+        message: String,
+        confirmLabel: String,
+        dismissLabel: String,
+        action: () -> Unit,
+    ) {
+        pendingConfirmation.value = DestructivePrompt(
+            title = title,
+            message = message,
+            confirmLabel = confirmLabel,
+            dismissLabel = dismissLabel,
+            action = action,
+        )
+    }
+
+    private fun emitUndo(message: String, onUndo: () -> Unit) {
+        _undoEvents.tryEmit(UndoEvent(message = message, onUndo = onUndo))
     }
 
     fun selectTab(tab: HomeTab) {
@@ -557,6 +645,42 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun resetNetMirrorBaseUrl() {
+        val before = netMirrorUrl.value
+        if (before.isBlank()) return
+        askConfirmation(
+            title = "Use automatic NetMirror server?",
+            message = "The saved server address will be cleared. You can undo for 3 seconds.",
+            confirmLabel = "Use automatic",
+            dismissLabel = "Keep",
+        ) {
+            viewModelScope.launch {
+                try {
+                    val normalized = repository.setNetMirrorBase("")
+                    netMirrorUrlStore.save(normalized)
+                    netMirrorUrl.value = normalized
+                    emitUndo("NetMirror reset to automatic") {
+                        viewModelScope.launch {
+                            try {
+                                val restored = repository.setNetMirrorBase(before)
+                                netMirrorUrlStore.save(restored)
+                                netMirrorUrl.value = restored
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                emit(friendly(e))
+                            }
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    emit("Could not save that NetMirror URL: ${friendly(e)}")
+                }
+            }
+        }
+    }
+
     fun setDefaultSearchProvider(providerId: String) {
         val normalized = normalizeProviderId(providerId, customProviders.value)
         val changed = defaultSearchProvider.value != normalized
@@ -564,6 +688,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         defaultSearchProvider.value = normalized
         searchProvider.value = normalized
         if (changed && searchQuery.value.isNotBlank()) submitSearch()
+    }
+
+    fun setHomeProvider(providerId: String) {
+        val normalized = normalizeProviderId(providerId, customProviders.value)
+        if (homeProvider.value != normalized) {
+            homeProvider.value = normalized
+        }
     }
 
     private fun newHomeSeed(): Long =
@@ -960,11 +1091,36 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun removeSearchHistory(query: String) {
-        searchHistory.value = historyStore.remove(query)
+        val clean = query.trim()
+        val before = searchHistory.value
+        if (clean.isEmpty() || before.none { it.equals(clean, ignoreCase = true) }) return
+        askConfirmation(
+            title = "Remove search?",
+            message = "\"$clean\" will be removed from your recent searches.",
+            confirmLabel = "Remove",
+            dismissLabel = "Keep",
+        ) {
+            searchHistory.value = historyStore.remove(clean)
+            emitUndo("Search removed") {
+                searchHistory.value = historyStore.restore(searchHistory.value + before)
+            }
+        }
     }
 
     fun clearSearchHistory() {
-        searchHistory.value = historyStore.clear()
+        val before = searchHistory.value
+        if (before.isEmpty()) return
+        askConfirmation(
+            title = "Clear search history?",
+            message = "All recent searches on this device will be removed.",
+            confirmLabel = "Clear all",
+            dismissLabel = "Cancel",
+        ) {
+            searchHistory.value = historyStore.clear()
+            emitUndo("Search history cleared") {
+                searchHistory.value = historyStore.restore(searchHistory.value + before)
+            }
+        }
     }
 
     fun submitSearch(query: String = searchQuery.value) {
@@ -1518,8 +1674,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             it.provider == item.id.provider && it.mediaId == item.id.value
         }
         if (existing != null) {
-            WatchlistStore.remove(existing.key)
-            emit("Removed from Watchlist")
+            removeWatchlistItem(existing)
             return
         }
         val added = WatchlistStore.toggle(
@@ -1618,37 +1773,75 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deletePlaylist(playlist: Playlist) {
-        if (!PlaylistStore.delete(playlist.id)) return
-        if (screen.value == Screen.PlaylistDetail(playlist.id)) {
-            activeTab.value = HomeTab.YOU
-            screen.value = Screen.Playlists
+        val index = playlists.value.indexOfFirst { it.id == playlist.id }
+        if (index < 0) return
+        val count = playlist.items.size
+        askConfirmation(
+            title = "Delete \"${playlist.name}\"?",
+            message = "The playlist and its $count saved ${if (count == 1) "title" else "titles"} will be removed. Your watchlist and history stay.",
+            confirmLabel = "Delete",
+            dismissLabel = "Cancel",
+        ) {
+            if (PlaylistStore.delete(playlist.id)) {
+                if (screen.value == Screen.PlaylistDetail(playlist.id)) {
+                    activeTab.value = HomeTab.YOU
+                    screen.value = Screen.Playlists
+                }
+                emitUndo("Deleted \"${playlist.name}\"") {
+                    if (!PlaylistStore.restore(playlist, index)) {
+                        emit("Could not restore \"${playlist.name}\".")
+                    }
+                }
+            }
         }
-        emit("Deleted \"${playlist.name}\"")
     }
 
     fun setPlaylistMembership(playlistId: String, item: CatalogItem, included: Boolean) {
         val playlist = playlists.value.firstOrNull { it.id == playlistId } ?: return
-        val changed = PlaylistStore.setItem(playlistId, PlaylistItem.fromCatalogItem(item), included)
+        if (!included) {
+            val itemKey = "${item.id.provider}:${item.id.value}"
+            val existing = playlist.items.firstOrNull { it.key == itemKey }
+            if (existing != null) removePlaylistItem(playlistId, existing)
+            return
+        }
+        val changed = PlaylistStore.setItem(playlistId, PlaylistItem.fromCatalogItem(item), true)
         if (!changed) return
-        emit(
-            if (included) {
-                "Added \"${item.title}\" to \"${playlist.name}\""
-            } else {
-                "Removed \"${item.title}\" from \"${playlist.name}\""
-            },
-        )
+        emit("Added \"${item.title}\" to \"${playlist.name}\"")
     }
 
     fun removePlaylistItem(playlistId: String, item: PlaylistItem) {
-        if (PlaylistStore.setItem(playlistId, item, false)) {
-            val playlist = playlists.value.firstOrNull { it.id == playlistId }
-            emit("Removed \"${item.title}\"${playlist?.let { " from \"${it.name}\"" } ?: ""}")
+        val playlist = playlists.value.firstOrNull { it.id == playlistId } ?: return
+        val index = playlist.items.indexOfFirst { it.key == item.key }
+        if (index < 0) return
+        askConfirmation(
+            title = "Remove from playlist?",
+            message = "\"${item.title}\" will be removed from \"${playlist.name}\".",
+            confirmLabel = "Remove",
+            dismissLabel = "Keep",
+        ) {
+            if (PlaylistStore.setItem(playlistId, item, false)) {
+                emitUndo("Removed \"${item.title}\" from \"${playlist.name}\"") {
+                    if (!PlaylistStore.restoreItem(playlistId, item, index)) {
+                        emit("Could not restore \"${item.title}\".")
+                    }
+                }
+            }
         }
     }
 
     fun removeWatchlistItem(item: WatchlistItem) {
-        WatchlistStore.remove(item.key)
-        emit("Removed from Watchlist")
+        val existing = watchlist.value.firstOrNull { it.key == item.key } ?: item
+        askConfirmation(
+            title = "Remove from Watchlist?",
+            message = "\"${existing.title}\" will be removed from your Watchlist.",
+            confirmLabel = "Remove",
+            dismissLabel = "Keep",
+        ) {
+            WatchlistStore.remove(existing.key)
+            emitUndo("Removed from Watchlist") {
+                WatchlistStore.restore(existing)
+            }
+        }
     }
 
     fun openWatchlistItem(item: WatchlistItem) {
@@ -1656,13 +1849,40 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun removeWatchHistory(entry: WatchHistoryEntry) {
-        if (currentWatchEntry?.key == entry.key) currentWatchEntry = null
-        WatchHistoryStore.remove(entry.key)
+        val existing = WatchHistoryStore.find(entry.key) ?: entry
+        val wasCurrent = currentWatchEntry?.key == existing.key
+        askConfirmation(
+            title = "Remove from watch history?",
+            message = "\"${existing.title}\" and its saved progress will be removed from this device.",
+            confirmLabel = "Remove",
+            dismissLabel = "Keep",
+        ) {
+            if (wasCurrent) currentWatchEntry = null
+            WatchHistoryStore.remove(existing.key)
+            emitUndo("Removed from watch history") {
+                WatchHistoryStore.restore(existing)
+                if (wasCurrent && currentWatchEntry == null) currentWatchEntry = existing
+            }
+        }
     }
 
     fun clearWatchHistory() {
-        if (screen.value is Screen.Player) currentWatchEntry = null
-        WatchHistoryStore.clear()
+        val before = watchHistory.value
+        if (before.isEmpty()) return
+        val previousCurrent = currentWatchEntry
+        askConfirmation(
+            title = "Clear watch history?",
+            message = "All watch history and continue-watching progress on this device will be removed. Your watchlist and downloads stay.",
+            confirmLabel = "Clear all",
+            dismissLabel = "Cancel",
+        ) {
+            if (screen.value is Screen.Player) currentWatchEntry = null
+            WatchHistoryStore.clear()
+            emitUndo("Watch history cleared") {
+                WatchHistoryStore.restoreAll(before)
+                if (previousCurrent != null && currentWatchEntry == null) currentWatchEntry = previousCurrent
+            }
+        }
     }
 
     private fun onlineHistoryEntry(
@@ -2351,31 +2571,79 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         DownloadService.resume(getApplication(), item.id)
     }
 
-    fun cancelDownload(item: DownloadItem) {
-        if (item.state == DownloadState.DOWNLOADING || item.state == DownloadState.PAUSING ||
+    private fun isActiveDownload(item: DownloadItem): Boolean =
+        item.state == DownloadState.DOWNLOADING ||
+            item.state == DownloadState.PAUSING ||
             item.state == DownloadState.QUEUED
-        ) {
-            DownloadService.cancel(getApplication(), item.id)
-        } else {
+
+    fun cancelDownload(item: DownloadItem) {
+        if (!isActiveDownload(item)) {
             deleteDownload(item)
+            return
+        }
+        val current = DownloadStore.find(item.id) ?: item
+        askConfirmation(
+            title = "Cancel this download?",
+            message = "\"${current.title}\" will stop downloading and its partial file will be removed. You can undo for 3 seconds.",
+            confirmLabel = "Cancel download",
+            dismissLabel = "Keep",
+        ) {
+            stageDownloadRemoval(current, cancelled = true)
         }
     }
 
     fun deleteDownload(item: DownloadItem) {
-        if (item.state == DownloadState.DOWNLOADING || item.state == DownloadState.PAUSING ||
-            item.state == DownloadState.QUEUED
-        ) {
-            DownloadService.cancel(getApplication(), item.id)
+        if (isActiveDownload(item)) {
+            cancelDownload(item)
             return
         }
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                runCatching { repository.removeDownload(item.id) }
-                deleteDownloadFiles(item)
-            }
-            DownloadStore.remove(item.id)
-            WatchHistoryStore.removeOffline(item.id)
+        val current = DownloadStore.find(item.id) ?: return
+        askConfirmation(
+            title = "Delete this download?",
+            message = "\"${current.title}\" will be removed from this device. You can undo for 3 seconds.",
+            confirmLabel = "Delete",
+            dismissLabel = "Keep",
+        ) {
+            stageDownloadRemoval(current, cancelled = false)
         }
+    }
+
+    private fun stageDownloadRemoval(item: DownloadItem, cancelled: Boolean) {
+        val id = item.id
+        if (DownloadStore.find(id) == null) return
+        pendingDownloadJobs.remove(id)?.cancel()
+        pendingDownloadRemovals.value = pendingDownloadRemovals.value + id
+        emitUndo(if (cancelled) "Download cancelled" else "Download deleted") {
+            pendingDownloadJobs.remove(id)?.cancel()
+            pendingDownloadRemovals.value = pendingDownloadRemovals.value - id
+            val latest = DownloadStore.find(id)
+            if (latest != null && latest.state == DownloadState.QUEUED) {
+                DownloadService.start(getApplication(), id)
+            }
+        }
+        pendingDownloadJobs[id] = viewModelScope.launch {
+            delay(3_500L)
+            finalizeDownloadRemoval(id)
+        }
+    }
+
+    private suspend fun finalizeDownloadRemoval(id: String) {
+        pendingDownloadJobs.remove(id)
+        val item = DownloadStore.find(id)
+        if (item != null) {
+            if (isActiveDownload(item)) {
+                DownloadService.cancel(getApplication(), id)
+                withContext(Dispatchers.IO) { deleteDownloadFiles(item) }
+            } else {
+                withContext(Dispatchers.IO) {
+                    runCatching { repository.removeDownload(id) }
+                    deleteDownloadFiles(item)
+                }
+            }
+        }
+        DownloadStore.remove(id)
+        WatchHistoryStore.removeOffline(id)
+        pendingDownloadRemovals.value = pendingDownloadRemovals.value - id
     }
 
     fun playDownloaded(item: DownloadItem) {

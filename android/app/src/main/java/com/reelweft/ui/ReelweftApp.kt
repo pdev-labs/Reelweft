@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -66,6 +67,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -73,8 +75,10 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -123,8 +127,12 @@ import com.reelweft.ui.screens.WatchlistScreen
 import com.reelweft.ui.screens.YouScreen
 import com.reelweft.ui.components.FocusIconButton
 import com.reelweft.ui.components.FocusSurface
+import com.reelweft.ui.components.FocusTextButton
 import com.reelweft.ui.theme.MiniPlayerStyle
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 
 private val destinations = listOf(
@@ -148,6 +156,7 @@ fun ReelweftApp(
     val recommendations by viewModel.playerRecommendations.collectAsStateWithLifecycle()
     val inPip by viewModel.inPip.collectAsStateWithLifecycle()
     val playing by viewModel.playback.playing.collectAsStateWithLifecycle()
+    val pendingConfirmation by viewModel.pendingConfirmation.collectAsStateWithLifecycle()
     val snackbarHost = remember { SnackbarHostState() }
     var askedNotificationPermission by rememberSaveable { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -183,6 +192,29 @@ fun ReelweftApp(
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { snackbarHost.showSnackbar(it) }
+    }
+
+    LaunchedEffect(Unit) {
+        var undoJob: Job? = null
+        viewModel.undoEvents.collect { event ->
+            undoJob?.cancel()
+            snackbarHost.currentSnackbarData?.dismiss()
+            undoJob = launch {
+                val result = withTimeoutOrNull(3_000L) {
+                    snackbarHost.showSnackbar(
+                        message = event.message,
+                        actionLabel = "Undo",
+                        withDismissAction = false,
+                        duration = SnackbarDuration.Indefinite,
+                    )
+                }
+                if (result == null) {
+                    snackbarHost.currentSnackbarData?.dismiss()
+                } else if (result == SnackbarResult.ActionPerformed) {
+                    event.onUndo()
+                }
+            }
+        }
     }
 
     LaunchedEffect(downloads.isNotEmpty(), activeRequest != null) {
@@ -231,26 +263,35 @@ fun ReelweftApp(
     Box(Modifier.fillMaxSize()) {
         if (screen is Screen.Player) {
             val request = (screen as Screen.Player).request
-            PlayerScreen(
-                request = request,
-                playback = viewModel.playback,
-                navigation = playerNavigation,
-                onBack = viewModel::minimizePlayer,
-                onClose = viewModel::closePlayer,
-                onPrevious = viewModel::playPreviousEpisode,
-                onNext = viewModel::playNextEpisode,
-                onSelectEpisode = viewModel::playEpisode,
-                onDismissNavigationError = viewModel::dismissPlayerNavigationError,
-                gesturesEnabled = appearance.playerGestures,
-                recommendations = recommendations.data,
-                recommendationsLoading = recommendations.loading,
-                recommendationsError = recommendations.error,
-                onLoadRecommendations = viewModel::loadPlayerRecommendations,
-                onOpenRecommendation = viewModel::openPlayerRecommendation,
-                onTitleActions = viewModel::openTitleActions,
-                onEnterPip = { onEnterPip() },
-                inPictureInPicture = inPip,
-            )
+            Box(Modifier.fillMaxSize()) {
+                PlayerScreen(
+                    request = request,
+                    playback = viewModel.playback,
+                    navigation = playerNavigation,
+                    onBack = viewModel::minimizePlayer,
+                    onClose = viewModel::closePlayer,
+                    onPrevious = viewModel::playPreviousEpisode,
+                    onNext = viewModel::playNextEpisode,
+                    onSelectEpisode = viewModel::playEpisode,
+                    onDismissNavigationError = viewModel::dismissPlayerNavigationError,
+                    gesturesEnabled = appearance.playerGestures,
+                    recommendations = recommendations.data,
+                    recommendationsLoading = recommendations.loading,
+                    recommendationsError = recommendations.error,
+                    onLoadRecommendations = viewModel::loadPlayerRecommendations,
+                    onOpenRecommendation = viewModel::openPlayerRecommendation,
+                    onTitleActions = viewModel::openTitleActions,
+                    onEnterPip = { onEnterPip() },
+                    inPictureInPicture = inPip,
+                )
+                SnackbarHost(
+                    hostState = snackbarHost,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                )
+            }
         } else {
             Box(Modifier.fillMaxSize()) {
                 CompositionLocalProvider(LocalNavDockClearance provides dockClearance) {
@@ -439,6 +480,23 @@ fun ReelweftApp(
             }
         }
         TitleActionsHost(viewModel)
+        pendingConfirmation?.let { prompt ->
+            AlertDialog(
+                onDismissRequest = viewModel::dismissConfirmation,
+                title = { Text(prompt.title) },
+                text = { Text(prompt.message) },
+                confirmButton = {
+                    FocusTextButton(onClick = viewModel::confirmPendingConfirmation) {
+                        Text(prompt.confirmLabel)
+                    }
+                },
+                dismissButton = {
+                    FocusTextButton(onClick = viewModel::dismissConfirmation) {
+                        Text(prompt.dismissLabel)
+                    }
+                },
+            )
+        }
     }
 }
 

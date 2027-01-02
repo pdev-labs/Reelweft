@@ -85,6 +85,41 @@ fun providerOptions(customProviders: List<CustomProvider>): List<ProviderOption>
             )
         }
 
+/** Provider chips that can actually contribute titles to the Home feed. */
+fun homeProviderOptions(customProviders: List<CustomProvider>): List<ProviderOption> {
+    val base = listOf(
+        ProviderOption(ALL_PROVIDER, "All"),
+        ProviderOption("moviebox", "MovieBox"),
+    )
+    return base + customProviders
+        .filter { !it.isCore && it.enabled && it.providesCatalog }
+        .map { provider ->
+            ProviderOption(
+                id = customProviderOptionId(provider),
+                label = provider.displayLabel.ifBlank { "Custom providers" },
+            )
+        }
+}
+
+/** Whether a catalog item belongs to the selected Home provider chip. */
+fun catalogItemMatchesProvider(
+    item: CatalogItem,
+    providerId: String,
+    customProviders: List<CustomProvider>,
+): Boolean {
+    if (providerId == ALL_PROVIDER) return true
+    if (providerId == "moviebox") return item.id.provider == "moviebox"
+    if (isCustomProviderId(providerId)) {
+        val addonId = providerId.substring(ADDON_PROVIDER_PREFIX.length).trim()
+        val provider = customProviders.firstOrNull { it.id.equals(addonId, ignoreCase = true) }
+            ?: return false
+        val label = provider.displayLabel.trim()
+        return item.id.provider == "addons" &&
+            item.sourceLabel?.trim()?.equals(label, ignoreCase = true) == true
+    }
+    return item.id.provider == providerId
+}
+
 class SearchProviderStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("search", Context.MODE_PRIVATE)
 

@@ -123,7 +123,6 @@ fun SettingsScreen(viewModel: AppViewModel) {
     val layout = rememberWindowLayout()
     val twoPane = layout.widthSize == WidthSize.Expanded
     val dockClearance = LocalNavDockClearance.current
-    var confirmClearHistory by remember { mutableStateOf(false) }
     var showProviderPicker by remember { mutableStateOf(false) }
     var infoGuide by remember { mutableStateOf<SettingsGuide?>(null) }
     var netMirrorText by remember { mutableStateOf(netMirrorUrl) }
@@ -210,7 +209,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
                         historyCount = history.size,
                         incognito = incognito,
                         onToggleIncognito = viewModel::setIncognito,
-                        onClear = { confirmClearHistory = true },
+                        onClear = viewModel::clearSearchHistory,
                         onInfo = { infoGuide = SettingsGuide.SearchHistory },
                     )
                 }
@@ -223,8 +222,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
                         onNetMirrorTextChange = { netMirrorText = it },
                         onSaveNetMirror = { viewModel.setNetMirrorBaseUrl(netMirrorText.trim()) },
                         onResetNetMirror = {
-                            netMirrorText = ""
-                            viewModel.setNetMirrorBaseUrl("")
+                            viewModel.resetNetMirrorBaseUrl()
                         },
                         onNetMirrorInfo = { infoGuide = SettingsGuide.NetMirror },
                         providers = customProviders,
@@ -354,29 +352,6 @@ fun SettingsScreen(viewModel: AppViewModel) {
                 }
             }
         }
-    }
-
-    if (confirmClearHistory) {
-        AlertDialog(
-            onDismissRequest = { confirmClearHistory = false },
-            title = { Text("Clear search history?") },
-            text = { Text("All recent searches on this device will be removed.") },
-            confirmButton = {
-                FocusTextButton(
-                    onClick = {
-                        viewModel.clearSearchHistory()
-                        confirmClearHistory = false
-                    },
-                ) {
-                    Text("Clear all")
-                }
-            },
-            dismissButton = {
-                FocusTextButton(onClick = { confirmClearHistory = false }) {
-                    Text("Cancel")
-                }
-            },
-        )
     }
 
     if (showProviderPicker) {
@@ -1091,7 +1066,7 @@ private fun CustomProvidersCard(
                     color = colors.surfaceContainerHigh,
                 ) {
                     Text(
-                        "No custom providers yet. Tap Add provider to add one. Its name becomes a chip in Search, and the All search includes enabled add-ons too. Cinemeta metadata is built in and stays enabled.",
+                        "No custom providers yet. Tap Add provider to add one. Its name becomes a chip in Search, and catalog providers also appear as a Home chip. The All search includes enabled add-ons too. Cinemeta metadata is built in and stays enabled.",
                         color = colors.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -1374,7 +1349,7 @@ private fun SettingsGuideDialog(
                 ),
                 GuideSection(
                     "Custom providers",
-                    "Every enabled custom provider appears in this list and as its own chip in Search. The chip shows the name you gave it, or Custom providers when the name is empty. If you turn off or remove the selected provider, Search falls back to All.",
+                    "Every enabled custom provider appears in this list and as its own chip in Search. Catalog-capable providers also get a chip on Home. The chip shows the name you gave it, or Custom providers when the name is empty. If you turn off or remove the selected provider, Search and Home fall back to All.",
                 ),
             )
         }
@@ -1391,7 +1366,7 @@ private fun SettingsGuideDialog(
                 ),
                 GuideSection(
                     "Clearing and permanent saves",
-                    "Delete one recent search from the Search screen, or clear the whole search list here. Downloads, watchlist items and playlists you add on purpose are still saved while incognito is on. Clearing search history does not remove them.",
+                    "Delete one recent search from the Search screen, or clear the whole search list here. Each removal asks for confirmation first, then offers an Undo button for 3 seconds. Downloads, watchlist items and playlists you add on purpose are still saved while incognito is on. Clearing search history does not remove them.",
                 ),
             )
         }
@@ -1427,7 +1402,7 @@ private fun SettingsGuideDialog(
                 ),
                 GuideSection(
                     "If it stops working",
-                    "A mirror can move, go offline or change how it answers. Tap Use automatic first. If that does not help, open the site in your browser again and update the base URL, or leave it on automatic and use the built-in providers.",
+                    "A mirror can move, go offline or change how it answers. Tap Use automatic first; it asks for confirmation and offers an Undo button for 3 seconds. If that does not help, open the site in your browser again and update the base URL, or leave it on automatic and use the built-in providers.",
                 ),
                 GuideSection(
                     "Safety",
@@ -1466,7 +1441,7 @@ private fun SettingsGuideDialog(
                 ),
                 GuideSection(
                     "Use it in Search",
-                    "Each enabled custom provider gets its own chip in Search, labelled with the name you entered or Custom providers when the name is empty. The All chip now searches built-in providers and enabled custom providers together. You can also pick any enabled custom provider as your default search provider, and result cards show the provider's chosen name as the source.",
+                    "Each enabled custom provider gets its own chip in Search, labelled with the name you entered or Custom providers when the name is empty. Catalog-capable providers also get a Home chip so you can filter the mixed feed to that source. The All chip searches built-in providers and enabled custom providers together. You can also pick any enabled custom provider as your default search provider, and result cards show the provider's chosen name as the source.",
                 ),
                 GuideSection(
                     "What it can supply",
@@ -1474,7 +1449,7 @@ private fun SettingsGuideDialog(
                 ),
                 GuideSection(
                     "Remove, privacy and safety",
-                    "Remove deletes the saved address from Reelweft. Use it if an add-on stops working or you no longer trust it. Turning a provider off keeps it saved but skips it in Search and Home; if it was the selected provider, Search switches to All. Configured manifest links can contain personal settings or tokens, so treat them like a password and do not post them publicly. A custom provider can see your IP address, search terms and playback requests, and Reelweft cannot check its content or availability.",
+                    "Remove asks for confirmation, then deletes the saved address from Reelweft and offers an Undo button for 3 seconds. Use it if an add-on stops working or you no longer trust it. Turning a provider off keeps it saved but skips it in Search and Home; if it was the selected provider, Search and Home switch to All. Configured manifest links can contain personal settings or tokens, so treat them like a password and do not post them publicly. A custom provider can see your IP address, search terms and playback requests, and Reelweft cannot check its content or availability.",
                 ),
             )
         }

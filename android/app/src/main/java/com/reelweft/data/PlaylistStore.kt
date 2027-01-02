@@ -139,6 +139,20 @@ object PlaylistStore {
         }
     }
 
+    fun restore(playlist: Playlist, index: Int = 0): Boolean {
+        synchronized(lock) {
+            val current = _playlists.value
+            if (current.any { it.id == playlist.id }) return true
+            if (current.size >= MAX_PLAYLISTS) return false
+            if (current.any { it.name.equals(playlist.name, ignoreCase = true) }) return false
+            val mutable = current.toMutableList()
+            mutable.add(index.coerceIn(0, mutable.size), playlist)
+            _playlists.value = mutable
+            persistLocked()
+            return true
+        }
+    }
+
     fun rename(playlistId: String, rawName: String): Boolean {
         val name = normalizePlaylistName(rawName)
         if (name.isEmpty()) return false
@@ -163,6 +177,21 @@ object PlaylistStore {
             if (!included && !exists) return false
             if (included && playlist.items.size >= MAX_PLAYLIST_ITEMS) return false
             val items = playlistItemsWithIncluded(playlist.items, item, included)
+            val updatedPlaylist = playlist.copy(items = items, updatedAt = System.currentTimeMillis())
+            _playlists.value = current.map { if (it.id == playlistId) updatedPlaylist else it }
+            persistLocked()
+            return true
+        }
+    }
+
+    fun restoreItem(playlistId: String, item: PlaylistItem, index: Int): Boolean {
+        synchronized(lock) {
+            val current = _playlists.value
+            val playlist = current.firstOrNull { it.id == playlistId } ?: return false
+            if (playlist.items.any { it.key == item.key }) return true
+            if (playlist.items.size >= MAX_PLAYLIST_ITEMS) return false
+            val items = playlist.items.toMutableList()
+            items.add(index.coerceIn(0, items.size), item)
             val updatedPlaylist = playlist.copy(items = items, updatedAt = System.currentTimeMillis())
             _playlists.value = current.map { if (it.id == playlistId) updatedPlaylist else it }
             persistLocked()

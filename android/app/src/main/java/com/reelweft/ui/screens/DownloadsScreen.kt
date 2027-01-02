@@ -82,7 +82,6 @@ fun DownloadsScreen(viewModel: AppViewModel) {
     val spacing = rememberAdaptiveSpacing()
     val titleStyle = rememberScreenTitleStyle()
     val dockClearance = LocalNavDockClearance.current
-    var deleteTarget by remember { mutableStateOf<DownloadItem?>(null) }
     var exportTarget by remember { mutableStateOf<DownloadItem?>(null) }
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("video/mp4"),
@@ -179,7 +178,7 @@ fun DownloadsScreen(viewModel: AppViewModel) {
                         onPause = { viewModel.pauseDownload(item) },
                         onResume = { viewModel.resumeDownload(item) },
                         onCancel = { viewModel.cancelDownload(item) },
-                        onDelete = { deleteTarget = item },
+                        onDelete = { viewModel.deleteDownload(item) },
                         onPlay = { viewModel.playDownloaded(item) },
                         onVlc = { viewModel.openDownloadInExternalPlayer(item) },
                         onExport = {
@@ -205,7 +204,7 @@ fun DownloadsScreen(viewModel: AppViewModel) {
                         onPause = { viewModel.pauseDownload(item) },
                         onResume = { viewModel.resumeDownload(item) },
                         onCancel = { viewModel.cancelDownload(item) },
-                        onDelete = { deleteTarget = item },
+                        onDelete = { viewModel.deleteDownload(item) },
                         onPlay = { viewModel.playDownloaded(item) },
                         onVlc = { viewModel.openDownloadInExternalPlayer(item) },
                         onExport = {
@@ -223,28 +222,6 @@ fun DownloadsScreen(viewModel: AppViewModel) {
         }
     }
 
-    deleteTarget?.let { target ->
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            title = { Text("Delete this download?") },
-            text = {
-                Text("\"${target.title}\" will be removed from this device. This cannot be undone.")
-            },
-            confirmButton = {
-                FocusTextButton(onClick = {
-                    viewModel.deleteDownload(target)
-                    deleteTarget = null
-                }) {
-                    Text("Delete")
-                }
-            },
-            dismissButton = {
-                FocusTextButton(onClick = { deleteTarget = null }) {
-                    Text("Keep")
-                }
-            },
-        )
-    }
 }
 
 @Composable

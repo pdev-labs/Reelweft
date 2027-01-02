@@ -47,7 +47,6 @@ fun WatchHistoryScreen(viewModel: AppViewModel) {
     val layout = rememberWindowLayout()
     val spacing = rememberAdaptiveSpacing()
     val narrow = layout.widthDp < 420
-    var confirmClear by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -84,12 +83,12 @@ fun WatchHistoryScreen(viewModel: AppViewModel) {
                         )
                     }
                     if (history.isNotEmpty() && !narrow) {
-                        FocusTextButton(onClick = { confirmClear = true }) { Text("Clear all") }
+                        FocusTextButton(onClick = viewModel::clearWatchHistory) { Text("Clear all") }
                     }
                 }
                 if (history.isNotEmpty() && narrow) {
                     FocusTextButton(
-                        onClick = { confirmClear = true },
+                        onClick = viewModel::clearWatchHistory,
                         modifier = Modifier.align(Alignment.End),
                     ) { Text("Clear all") }
                 }
@@ -119,22 +118,4 @@ fun WatchHistoryScreen(viewModel: AppViewModel) {
         }
     }
 
-    if (confirmClear) {
-        AlertDialog(
-            onDismissRequest = { confirmClear = false },
-            title = { Text("Clear watch history?") },
-            text = { Text("All watch history and continue-watching progress on this device will be removed. Your watchlist and downloads stay.") },
-            confirmButton = {
-                FocusTextButton(
-                    onClick = {
-                        viewModel.clearWatchHistory()
-                        confirmClear = false
-                    },
-                ) { Text("Clear all") }
-            },
-            dismissButton = {
-                FocusTextButton(onClick = { confirmClear = false }) { Text("Cancel") }
-            },
-        )
-    }
 }

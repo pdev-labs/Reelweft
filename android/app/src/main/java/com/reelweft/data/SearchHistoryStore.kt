@@ -57,6 +57,13 @@ class SearchHistoryStore(context: Context) {
         return emptyList()
     }
 
+    @Synchronized
+    fun restore(items: List<String>): List<String> {
+        val normalized = SearchHistoryPolicy.normalize(items)
+        write(normalized)
+        return normalized
+    }
+
     private fun readRaw(): List<String> {
         val raw = prefs.getString(KEY, null) ?: return emptyList()
         return runCatching {

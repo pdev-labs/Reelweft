@@ -143,7 +143,6 @@ fun SearchScreen(viewModel: AppViewModel) {
     val providerFocus = remember { FocusRequester() }
     val suggestionFocus = remember { FocusRequester() }
     var lastPane by remember { mutableStateOf<SearchPane?>(null) }
-    var showClearHistory by remember { mutableStateOf(false) }
     var showVoiceDialog by remember { mutableStateOf(false) }
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
@@ -473,7 +472,7 @@ fun SearchScreen(viewModel: AppViewModel) {
                                         viewModel.submitSearch(entry)
                                     },
                                     onDelete = viewModel::removeSearchHistory,
-                                    onClearAll = { showClearHistory = true },
+                                    onClearAll = viewModel::clearSearchHistory,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                                 SearchPane.Loading -> PosterGridSkeleton(
@@ -577,29 +576,6 @@ fun SearchScreen(viewModel: AppViewModel) {
                     end = spacing.horizontal,
                     bottom = if (dockClearance != 0.dp) dockClearance + 12.dp else spacing.bottom,
                 ),
-        )
-    }
-
-    if (showClearHistory) {
-        AlertDialog(
-            onDismissRequest = { showClearHistory = false },
-            title = { Text("Clear search history?") },
-            text = { Text("All recent searches on this device will be removed.") },
-            confirmButton = {
-                FocusTextButton(
-                    onClick = {
-                        viewModel.clearSearchHistory()
-                        showClearHistory = false
-                    },
-                ) {
-                    Text("Clear all")
-                }
-            },
-            dismissButton = {
-                FocusTextButton(onClick = { showClearHistory = false }) {
-                    Text("Cancel")
-                }
-            },
         )
     }
 

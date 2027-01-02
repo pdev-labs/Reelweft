@@ -90,6 +90,17 @@ object WatchlistStore {
         }
     }
 
+    fun restore(item: WatchlistItem) {
+        synchronized(lock) {
+            if (_items.value.any { it.key == item.key }) return
+            val updated = (listOf(item) + _items.value)
+                .sortedByDescending { it.addedAt }
+                .take(LIMIT)
+            _items.value = updated
+            persistLocked()
+        }
+    }
+
     private fun persistLocked() {
         val context = appContext ?: return
         val snapshot = _items.value.toList()

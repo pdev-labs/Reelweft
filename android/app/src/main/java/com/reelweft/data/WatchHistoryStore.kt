@@ -193,6 +193,19 @@ object WatchHistoryStore {
         }
     }
 
+    fun restore(entry: WatchHistoryEntry) = restoreAll(listOf(entry))
+
+    fun restoreAll(entries: List<WatchHistoryEntry>) {
+        if (entries.isEmpty()) return
+        synchronized(lock) {
+            val existing = _entries.value
+            val missing = entries.filter { entry -> existing.none { it.key == entry.key } }
+            if (missing.isEmpty()) return
+            _entries.value = trimWatchHistory(existing + missing)
+            persistLocked()
+        }
+    }
+
     fun clear() {
         synchronized(lock) {
             if (_entries.value.isEmpty()) return

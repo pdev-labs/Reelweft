@@ -82,9 +82,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.imageLoader
 import coil.request.ImageRequest
+import com.reelweft.data.ALL_PROVIDER
 import com.reelweft.data.CatalogItem
 import com.reelweft.data.CustomProvider
 import com.reelweft.data.HomeRecommendationRow
+import com.reelweft.data.catalogItemMatchesProvider
+import com.reelweft.data.homeProviderOptions
 import com.reelweft.data.providerLabel
 import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.HeightSize
@@ -96,6 +99,7 @@ import com.reelweft.ui.WidthSize
 import com.reelweft.ui.adaptiveColumnCount
 import com.reelweft.ui.components.ErrorState
 import com.reelweft.ui.components.FocusButton
+import com.reelweft.ui.components.FocusFilterChip
 import com.reelweft.ui.components.FocusSurface
 import com.reelweft.ui.components.FocusTextButton
 import com.reelweft.ui.components.HomeLoadingSkeleton
@@ -121,17 +125,57 @@ fun HomeScreen(viewModel: AppViewModel) {
     val recommendations by viewModel.homeRecommendations.collectAsStateWithLifecycle()
     val update by viewModel.updateUi.collectAsStateWithLifecycle()
     val customProviders by viewModel.customProviders.collectAsStateWithLifecycle()
+    val homeProvider by viewModel.homeProvider.collectAsStateWithLifecycle()
+    val providers = remember(customProviders) { homeProviderOptions(customProviders) }
     val colors = MaterialTheme.colorScheme
     val windowLayout = rememberWindowLayout()
     val spacing = rememberAdaptiveSpacing()
     val titleStyle = rememberScreenTitleStyle()
     val dockClearance = LocalNavDockClearance.current
     val compactHeight = windowLayout.heightSize == HeightSize.Compact
-    val featuredIds = remember(state.featured) {
-        state.featured.map { "${it.id.provider}:${it.id.value}" }.toSet()
+    val visibleItems = remember(state.items, homeProvider, customProviders) {
+        if (homeProvider == ALL_PROVIDER) {
+            state.items
+        } else {
+            state.items.filter { catalogItemMatchesProvider(it, homeProvider, customProviders) }
+        }
     }
-    val picks = remember(state.items, featuredIds) {
-        state.items.filterNot { "${it.id.provider}:${it.id.value}" in featuredIds }
+    val visibleFeatured = remember(state.featured, state.items, homeProvider, customProviders) {
+        if (homeProvider == ALL_PROVIDER) {
+            state.featured
+        } else {
+            val matching = state.featured.filter {
+                catalogItemMatchesProvider(it, homeProvider, customProviders)
+            }
+            matching.ifEmpty {
+                state.items
+                    .filter {
+                        catalogItemMatchesProvider(it, homeProvider, customProviders) &&
+                            !it.posterUrl.isNullOrBlank()
+                    }
+                    .take(6)
+            }
+        }
+    }
+    val visibleRecommendations = remember(recommendations, homeProvider, customProviders) {
+        if (homeProvider == ALL_PROVIDER) {
+            recommendations
+        } else {
+            recommendations.copy(
+                data = recommendations.data.mapNotNull { row ->
+                    val items = row.items.filter {
+                        catalogItemMatchesProvider(it, homeProvider, customProviders)
+                    }
+                    if (items.isEmpty()) null else row.copy(items = items)
+                },
+            )
+        }
+    }
+    val featuredIds = remember(visibleFeatured) {
+        visibleFeatured.map { "${it.id.provider}:${it.id.value}" }.toSet()
+    }
+    val picks = remember(visibleItems, featuredIds) {
+        visibleItems.filterNot { "${it.id.provider}:${it.id.value}" in featuredIds }
     }
     val heroAspect = when {
         windowLayout.heightSize == HeightSize.Compact -> 2.6f
@@ -154,20 +198,22 @@ fun HomeScreen(viewModel: AppViewModel) {
                 (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset > 480)
         }
     }
-    LaunchedEffect(state.shuffleSeed) {
+    LaunchedEffect(state.shuffleSeed, homeProvider) {
         if (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0) {
             gridState.scrollToItem(0)
         }
     }
     LaunchedEffect(
         shouldLoadMore,
+        homeProvider,
+        visibleItems.size,
         state.loadingMore,
         state.loadMoreError,
         state.loading,
         state.items.size,
         state.shuffleSeed,
     ) {
-        if (shouldLoadMore && !state.loading && !state.loadingMore &&
+        if (shouldLoadMore && visibleItems.isNotEmpty() && !state.loading && !state.loadingMore &&
             state.loadMoreError == null && state.items.isNotEmpty()
         ) {
             viewModel.loadMoreHome()
@@ -196,6 +242,17 @@ fun HomeScreen(viewModel: AppViewModel) {
                 Text("Every story, woven in.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
                 Spacer(Modifier.height(if (compactHeight) 8.dp else 12.dp))
                 SearchPrompt(onClick = { viewModel.selectTab(HomeTab.SEARCH) })
+                Spacer(Modifier.height(if (compactHeight) 8.dp else 10.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(providers.size) { index ->
+                        val option = providers[index]
+                        FocusFilterChip(
+                            selected = homeProvider == option.id,
+                            onClick = { viewModel.setHomeProvider(option.id) },
+                            label = option.label,
+                        )
+                    }
+                }
                 AnimatedVisibility(
                     visible = update.info != null,
                     enter = fadeIn(tween(Motion.Medium)) + expandVertically(tween(Motion.Medium)),
@@ -265,15 +322,41 @@ fun HomeScreen(viewModel: AppViewModel) {
                                     Text("Pull down to refresh or use Search to find a title.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
                                 }
                             }
+                            visibleItems.isEmpty() -> item(
+                                key = "filtered-empty:$homeProvider",
+                                span = { GridItemSpan(maxLineSpan) },
+                                contentType = "state",
+                            ) {
+                                Column {
+                                    Text(
+                                        "No Home titles from ${providerLabel(homeProvider, customProviders)} yet",
+                                        color = colors.onSurface,
+                                        style = MaterialTheme.typography.titleLarge,
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        "Pick All to see the mixed feed from every provider and enabled add-on, or refresh to look again.",
+                                        color = colors.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                    )
+                                    Spacer(Modifier.height(14.dp))
+                                    FocusButton(
+                                        onClick = { viewModel.setHomeProvider(ALL_PROVIDER) },
+                                        shape = MaterialTheme.shapes.large,
+                                    ) {
+                                        Text("Show all providers", fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
                             else -> {
-                                if (state.featured.isNotEmpty()) {
+                                if (visibleFeatured.isNotEmpty()) {
                                     item(
-                                        key = "featured:${state.shuffleSeed}",
+                                        key = "featured:${state.shuffleSeed}:$homeProvider",
                                         span = { GridItemSpan(maxLineSpan) },
                                         contentType = "featured",
                                     ) {
                                         FeaturedCarousel(
-                                            items = state.featured,
+                                            items = visibleFeatured,
                                             aspectRatio = heroAspect,
                                             onClick = { viewModel.openDetails(it) },
                                             onLongClick = { viewModel.openTitleActions(it) },
@@ -294,7 +377,7 @@ fun HomeScreen(viewModel: AppViewModel) {
                                         )
                                     }
                                 }
-                                if (recommendations.loading && recommendations.data.isEmpty()) {
+                                if (visibleRecommendations.loading && visibleRecommendations.data.isEmpty()) {
                                     item(
                                         key = "recommendations-loading",
                                         span = { GridItemSpan(maxLineSpan) },
@@ -324,7 +407,7 @@ fun HomeScreen(viewModel: AppViewModel) {
                                             }
                                         }
                                     }
-                                } else if (recommendations.data.isNotEmpty()) {
+                                } else if (visibleRecommendations.data.isNotEmpty()) {
                                     item(
                                         key = "recommendations-header",
                                         span = { GridItemSpan(maxLineSpan) },
@@ -344,7 +427,7 @@ fun HomeScreen(viewModel: AppViewModel) {
                                             )
                                         }
                                     }
-                                    recommendations.data.forEach { row ->
+                                    visibleRecommendations.data.forEach { row ->
                                         item(
                                             key = "recommendation:${row.key}",
                                             span = { GridItemSpan(maxLineSpan) },
@@ -371,7 +454,11 @@ fun HomeScreen(viewModel: AppViewModel) {
                                         )
                                         Spacer(Modifier.height(2.dp))
                                         Text(
-                                            "Fresh picks woven from all the providers and your enabled add-ons",
+                                            if (homeProvider == ALL_PROVIDER) {
+                                                "Fresh picks woven from all the providers and your enabled add-ons"
+                                            } else {
+                                                "Fresh picks from ${providerLabel(homeProvider, customProviders)}"
+                                            },
                                             color = colors.onSurfaceVariant,
                                             style = MaterialTheme.typography.bodySmall,
                                         )

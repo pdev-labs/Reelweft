@@ -110,7 +110,6 @@ fun YouScreen(viewModel: AppViewModel) {
     val titleStyle = rememberScreenTitleStyle()
     val dockClearance = LocalNavDockClearance.current
     var showProviderPicker by remember { mutableStateOf(false) }
-    var confirmClearHistory by remember { mutableStateOf(false) }
 
     val continueWatching = remember(watchHistory) { continueWatchingEntries(watchHistory) }
     val recentHistory = remember(watchHistory) { recentWatchHistory(watchHistory, 5) }
@@ -273,7 +272,7 @@ fun YouScreen(viewModel: AppViewModel) {
                     )
                     if (watchHistory.isNotEmpty()) {
                         FocusTextButton(onClick = viewModel::openWatchHistory) { Text("See all") }
-                        FocusTextButton(onClick = { confirmClearHistory = true }) { Text("Clear") }
+                        FocusTextButton(onClick = viewModel::clearWatchHistory) { Text("Clear") }
                     }
                 }
             }
@@ -389,24 +388,6 @@ fun YouScreen(viewModel: AppViewModel) {
         )
     }
 
-    if (confirmClearHistory) {
-        AlertDialog(
-            onDismissRequest = { confirmClearHistory = false },
-            title = { Text("Clear watch history?") },
-            text = { Text("All watch history and continue-watching progress on this device will be removed. Your watchlist and downloads stay.") },
-            confirmButton = {
-                FocusTextButton(
-                    onClick = {
-                        viewModel.clearWatchHistory()
-                        confirmClearHistory = false
-                    },
-                ) { Text("Clear all") }
-            },
-            dismissButton = {
-                FocusTextButton(onClick = { confirmClearHistory = false }) { Text("Cancel") }
-            },
-        )
-    }
 }
 
 @Composable

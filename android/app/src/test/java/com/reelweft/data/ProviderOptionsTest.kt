@@ -72,6 +72,64 @@ class ProviderOptionsTest {
     }
 
     @Test
+    fun homeProviderOptionsIncludeOnlyHomeCatalogSources() {
+        val catalog = provider("addon-1", "Catalog Add-on")
+        val metaOnly = provider("addon-2", "Meta Only").copy(
+            displayLabel = "Meta Only",
+            providesCatalog = false,
+        )
+        val disabled = provider("addon-3", "Off Add-on", enabled = false)
+        val options = homeProviderOptions(listOf(catalog, metaOnly, disabled))
+
+        assertEquals(
+            listOf(ALL_PROVIDER, "moviebox", "addon:addon-1"),
+            options.map { it.id },
+        )
+        assertEquals(
+            listOf("All", "MovieBox", "Catalog Add-on"),
+            options.map { it.label },
+        )
+    }
+
+    @Test
+    fun homeCatalogItemsMatchSelectedProviderChip() {
+        val named = provider("addon-1", "My Add-on")
+        val moviebox = CatalogItem(
+            id = MediaId("moviebox", "1"),
+            title = "Movie",
+            mediaType = "movie",
+            year = "2024",
+            posterUrl = null,
+            seasonCount = null,
+        )
+        val addon = CatalogItem(
+            id = MediaId("addons", "movie:2"),
+            title = "Show",
+            mediaType = "movie",
+            year = "2023",
+            posterUrl = null,
+            seasonCount = null,
+            sourceLabel = "My Add-on",
+        )
+        val cinemeta = CatalogItem(
+            id = MediaId("addons", "movie:3"),
+            title = "Other",
+            mediaType = "movie",
+            year = "2022",
+            posterUrl = null,
+            seasonCount = null,
+            sourceLabel = "Cinemeta",
+        )
+
+        assertTrue(catalogItemMatchesProvider(moviebox, ALL_PROVIDER, listOf(named)))
+        assertTrue(catalogItemMatchesProvider(addon, "moviebox", listOf(named)) == false)
+        assertTrue(catalogItemMatchesProvider(moviebox, "moviebox", listOf(named)))
+        assertTrue(catalogItemMatchesProvider(addon, "addon:addon-1", listOf(named)))
+        assertTrue(catalogItemMatchesProvider(cinemeta, "addon:addon-1", listOf(named)) == false)
+        assertTrue(catalogItemMatchesProvider(cinemeta, ALL_PROVIDER, listOf(named)))
+    }
+
+    @Test
     fun allSearchableProvidersArePresentOnce() {
         val ids = PROVIDER_OPTIONS.map { it.id }
         assertEquals(ids.size, ids.toSet().size)
