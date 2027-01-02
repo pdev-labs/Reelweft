@@ -1,6 +1,7 @@
 package com.reelweft.ui.screens
 
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,32 +28,33 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -63,10 +64,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.reelweft.download.DownloadItem
+import com.reelweft.download.DownloadSeasonGroup
 import com.reelweft.download.DownloadState
 import com.reelweft.download.DownloadTitleGroup
 import com.reelweft.download.groupDownloadsByTitle
 import com.reelweft.ui.AppViewModel
+import com.reelweft.ui.HomeTab
 import com.reelweft.ui.LocalNavDockClearance
 import com.reelweft.ui.Motion
 import com.reelweft.ui.adaptiveColumnCount
@@ -75,6 +78,7 @@ import com.reelweft.ui.rememberScreenTitleStyle
 import com.reelweft.ui.components.EmptyState
 import com.reelweft.ui.components.FocusButton
 import com.reelweft.ui.components.FocusOutlinedButton
+import com.reelweft.ui.components.FocusSurface
 import com.reelweft.ui.components.FocusTextButton
 import com.reelweft.ui.components.MoveToTopButton
 import com.reelweft.ui.components.WavyProgressIndicator
@@ -86,6 +90,79 @@ import java.util.Locale
 @Composable
 fun DownloadsScreen(viewModel: AppViewModel) {
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
+    var selectedTitle by rememberSaveable { mutableStateOf<String?>(null) }
+    var exportTarget by remember { mutableStateOf<DownloadItem?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("video/mp4"),
+    ) { uri ->
+        exportTarget?.let { viewModel.exportDownloadToUri(it, uri) }
+        exportTarget = null
+    }
+
+    val groups = remember(downloads) { groupDownloadsByTitle(downloads) }
+    val completed = remember(downloads) {
+        downloads.filter { it.state == DownloadState.COMPLETED }.sortedByDescending { it.createdAt }
+    }
+    val completedGroups = remember(completed) { groupDownloadsByTitle(completed) }
+    val libraryBytes = remember(completed) {
+        completed.sumOf { item ->
+            File(item.filePath).length().takeIf { it > 0L } ?: item.downloaded
+        }
+    }
+    val freeBytes = remember(downloads) { deviceFreeBytes() }
+    val selectedGroup = groups.firstOrNull { it.title == selectedTitle }
+
+    LaunchedEffect(selectedTitle, groups) {
+        if (selectedTitle != null && selectedGroup == null) {
+            selectedTitle = null
+        }
+    }
+    BackHandler(enabled = selectedGroup != null && activeTab == HomeTab.DOWNLOADS) {
+        selectedTitle = null
+    }
+
+    val exportDownload: (DownloadItem) -> Unit = { item ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            viewModel.exportDownload(item)
+        } else {
+            exportTarget = item
+            exportLauncher.launch(item.fileName)
+        }
+    }
+
+    if (selectedGroup != null) {
+        DownloadTitleDetailScreen(
+            group = selectedGroup,
+            viewModel = viewModel,
+            onBack = { selectedTitle = null },
+            onExport = exportDownload,
+        )
+    } else {
+        DownloadsIndexScreen(
+            downloads = downloads,
+            groups = groups,
+            completed = completed,
+            completedTitleCount = completedGroups.size,
+            libraryBytes = libraryBytes,
+            freeBytes = freeBytes,
+            onOpenTitle = { selectedTitle = it },
+            onExport = exportDownload,
+        )
+    }
+}
+
+@Composable
+private fun DownloadsIndexScreen(
+    downloads: List<DownloadItem>,
+    groups: List<DownloadTitleGroup>,
+    completed: List<DownloadItem>,
+    completedTitleCount: Int,
+    libraryBytes: Long,
+    freeBytes: Long,
+    onOpenTitle: (String) -> Unit,
+    onExport: (DownloadItem) -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     val spacing = rememberAdaptiveSpacing()
     val titleStyle = rememberScreenTitleStyle()
@@ -98,28 +175,6 @@ fun DownloadsScreen(viewModel: AppViewModel) {
                 (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset > 480)
         }
     }
-    var exportTarget by remember { mutableStateOf<DownloadItem?>(null) }
-    val exportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("video/mp4"),
-    ) { uri ->
-        exportTarget?.let { viewModel.exportDownloadToUri(it, uri) }
-        exportTarget = null
-    }
-
-    val active = remember(downloads) {
-        downloads.filter { it.state != DownloadState.COMPLETED }.sortedByDescending { it.createdAt }
-    }
-    val completed = remember(downloads) {
-        downloads.filter { it.state == DownloadState.COMPLETED }.sortedByDescending { it.createdAt }
-    }
-    val activeGroups = remember(active) { groupDownloadsByTitle(active) }
-    val completedGroups = remember(completed) { groupDownloadsByTitle(completed) }
-    val libraryBytes = remember(completed) {
-        completed.sumOf { item ->
-            File(item.filePath).length().takeIf { it > 0L } ?: item.downloaded
-        }
-    }
-    val freeBytes = remember(downloads) { deviceFreeBytes() }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         BoxWithConstraints(
@@ -141,155 +196,74 @@ fun DownloadsScreen(viewModel: AppViewModel) {
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-            item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
-                Column {
-                    Text("Downloads", color = colors.onBackground, style = titleStyle)
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        "Videos saved under each title and season for offline playback. Export a copy to Movies/Reelweft any time.",
-                        color = colors.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
+                item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
+                    Column {
+                        Text("Downloads", color = colors.onBackground, style = titleStyle)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            "Your downloaded titles. Tap a title to open its seasons and episodes, or export a copy to Movies/Reelweft any time.",
+                            color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
                 }
-            }
 
-            if (downloads.isNotEmpty()) {
-                item(key = "summary", span = { GridItemSpan(maxLineSpan) }, contentType = "summary") {
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = colors.secondaryContainer,
-                        contentColor = colors.onSecondaryContainer,
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                if (downloads.isNotEmpty()) {
+                    item(key = "summary", span = { GridItemSpan(maxLineSpan) }, contentType = "summary") {
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = colors.secondaryContainer,
+                            contentColor = colors.onSecondaryContainer,
                         ) {
-                            Icon(Icons.Rounded.Storage, contentDescription = null, modifier = Modifier.size(22.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                "${formatBytes(libraryBytes).ifBlank { "0 MB" }} saved · ${completed.size} ${if (completed.size == 1) "video" else "videos"} in ${completedGroups.size} ${if (completedGroups.size == 1) "title" else "titles"} · ${formatBytes(freeBytes).ifBlank { "0 MB" }} free",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (downloads.isEmpty()) {
-                item(key = "empty", span = { GridItemSpan(maxLineSpan) }, contentType = "state") {
-                    EmptyState(
-                        title = "No downloads yet",
-                        body = "Open a title, pick a source, and tap download. Episodes are grouped by show and season, and every source is saved as an MP4 that plays offline.",
-                        modifier = Modifier.padding(top = 36.dp),
-                    )
-                }
-            }
-
-            if (active.isNotEmpty()) {
-                item(key = "active-title", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
-                    Text("Active downloads", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
-                }
-                activeGroups.forEach { group ->
-                    item(
-                        key = "active-group:${group.title}",
-                        span = { GridItemSpan(maxLineSpan) },
-                        contentType = "group",
-                    ) {
-                        DownloadGroupHeader(group)
-                    }
-                    group.seasons.forEach { seasonGroup ->
-                        if (seasonGroup.seasonNumber != null) {
-                            item(
-                                key = "active-season:${group.title}:${seasonGroup.seasonNumber}",
-                                span = { GridItemSpan(maxLineSpan) },
-                                contentType = "season",
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                DownloadSeasonHeader(seasonGroup.seasonNumber, seasonGroup.items.size)
+                                Icon(Icons.Rounded.Storage, contentDescription = null, modifier = Modifier.size(22.dp))
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    "${formatBytes(libraryBytes).ifBlank { "0 MB" }} saved · ${completed.size} ${if (completed.size == 1) "video" else "videos"} in $completedTitleCount ${if (completedTitleCount == 1) "title" else "titles"} · ${formatBytes(freeBytes).ifBlank { "0 MB" }} free",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f),
+                                )
                             }
                         }
-                        items(
-                            seasonGroup.items,
-                            key = { "active:${it.id}" },
-                            contentType = { "download" },
-                        ) { item ->
-                            DownloadCard(
-                                item = item,
-                                modifier = Modifier.animateItem(),
-                                onPause = { viewModel.pauseDownload(item) },
-                                onResume = { viewModel.resumeDownload(item) },
-                                onCancel = { viewModel.cancelDownload(item) },
-                                onDelete = { viewModel.deleteDownload(item) },
-                                onPlay = { viewModel.playDownloaded(item) },
-                                onVlc = { viewModel.openDownloadInExternalPlayer(item) },
-                                onExport = {
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                        viewModel.exportDownload(item)
-                                    } else {
-                                        exportTarget = item
-                                        exportLauncher.launch(item.fileName)
-                                    }
-                                },
-                            )
-                        }
                     }
                 }
-            }
 
-            if (completed.isNotEmpty()) {
-                item(key = "completed-title", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
-                    Text("Offline library", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
-                }
-                completedGroups.forEach { group ->
-                    item(
-                        key = "done-group:${group.title}",
-                        span = { GridItemSpan(maxLineSpan) },
-                        contentType = "group",
-                    ) {
-                        DownloadGroupHeader(group)
+                if (downloads.isEmpty()) {
+                    item(key = "empty", span = { GridItemSpan(maxLineSpan) }, contentType = "state") {
+                        EmptyState(
+                            title = "No downloads yet",
+                            body = "Open a title, pick a source, and tap download. Episodes are grouped by show and season, and every source is saved as an MP4 that plays offline.",
+                            modifier = Modifier.padding(top = 36.dp),
+                        )
                     }
-                    group.seasons.forEach { seasonGroup ->
-                        if (seasonGroup.seasonNumber != null) {
-                            item(
-                                key = "done-season:${group.title}:${seasonGroup.seasonNumber}",
-                                span = { GridItemSpan(maxLineSpan) },
-                                contentType = "season",
-                            ) {
-                                DownloadSeasonHeader(seasonGroup.seasonNumber, seasonGroup.items.size)
-                            }
-                        }
-                        items(
-                            seasonGroup.items,
-                            key = { "done:${it.id}" },
-                            contentType = { "download" },
-                        ) { item ->
-                            DownloadCard(
-                                item = item,
-                                modifier = Modifier.animateItem(),
-                                onPause = { viewModel.pauseDownload(item) },
-                                onResume = { viewModel.resumeDownload(item) },
-                                onCancel = { viewModel.cancelDownload(item) },
-                                onDelete = { viewModel.deleteDownload(item) },
-                                onPlay = { viewModel.playDownloaded(item) },
-                                onVlc = { viewModel.openDownloadInExternalPlayer(item) },
-                                onExport = {
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                        viewModel.exportDownload(item)
-                                    } else {
-                                        exportTarget = item
-                                        exportLauncher.launch(item.fileName)
-                                    }
-                                },
-                            )
-                        }
+                } else {
+                    item(key = "titles-heading", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
+                        Text(
+                            "Your titles",
+                            color = colors.onSurface,
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                    }
+                    items(
+                        groups,
+                        key = { group -> "title:${group.title}" },
+                        contentType = { "title-card" },
+                    ) { group ->
+                        DownloadTitleCard(
+                            group = group,
+                            onClick = { onOpenTitle(group.title) },
+                            modifier = Modifier.animateItem(),
+                        )
                     }
                 }
-            }
             }
         }
         MoveToTopButton(
-            visible = showMoveToTop && downloads.isNotEmpty(),
+            visible = showMoveToTop && groups.isNotEmpty(),
             onClick = { scope.launch { gridState.animateScrollToItem(0) } },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -302,34 +276,249 @@ fun DownloadsScreen(viewModel: AppViewModel) {
 }
 
 @Composable
-private fun DownloadGroupHeader(group: DownloadTitleGroup) {
-    val colors = MaterialTheme.colorScheme
-    val seasons = group.seasons.mapNotNull { it.seasonNumber }
-    val subtitle = when {
-        seasons.isNotEmpty() -> {
-            val episodeCount = group.itemCount
-            val episodesLabel = "$episodeCount ${if (episodeCount == 1) "episode" else "episodes"}"
-            val seasonCount = seasons.size
-            "$episodesLabel · $seasonCount ${if (seasonCount == 1) "season" else "seasons"}"
+private fun DownloadTitleDetailScreen(
+    group: DownloadTitleGroup,
+    viewModel: AppViewModel,
+    onBack: () -> Unit,
+    onExport: (DownloadItem) -> Unit,
+) {
+    val spacing = rememberAdaptiveSpacing()
+    val dockClearance = LocalNavDockClearance.current
+    val gridState = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    val showMoveToTop by remember {
+        derivedStateOf {
+            gridState.firstVisibleItemIndex > 4 ||
+                (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset > 480)
         }
-        group.itemCount == 1 -> "1 video"
-        else -> "${group.itemCount} videos"
     }
-    Surface(
-        shape = MaterialTheme.shapes.large,
+    LaunchedEffect(group.title) {
+        gridState.scrollToItem(0)
+    }
+
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .widthIn(max = 1240.dp)
+                .fillMaxSize(),
+        ) {
+            val columns = adaptiveColumnCount(
+                availableWidthDp = (maxWidth - spacing.horizontal * 2f).value.toInt(),
+                minItemWidthDp = 300,
+                spacingDp = 16,
+                maxColumns = 3,
+            )
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(columns),
+                state = gridState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = spacing.padding(bottomExtra = dockClearance),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                item(
+                    key = "detail-header",
+                    span = { GridItemSpan(maxLineSpan) },
+                    contentType = "header",
+                ) {
+                    DownloadTitleDetailHeader(group = group, onBack = onBack)
+                }
+                group.seasons.forEach { seasonGroup ->
+                    item(
+                        key = "season:${group.title}:${seasonGroup.seasonNumber ?: "videos"}",
+                        span = { GridItemSpan(maxLineSpan) },
+                        contentType = "season",
+                    ) {
+                        DownloadSeasonCard(
+                            seasonGroup = seasonGroup,
+                            viewModel = viewModel,
+                            onExport = onExport,
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
+                }
+            }
+        }
+        MoveToTopButton(
+            visible = showMoveToTop,
+            onClick = { scope.launch { gridState.animateScrollToItem(0) } },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(
+                    end = spacing.horizontal,
+                    bottom = if (dockClearance != 0.dp) dockClearance + 12.dp else spacing.bottom,
+                ),
+        )
+    }
+}
+
+@Composable
+private fun DownloadTitleDetailHeader(
+    group: DownloadTitleGroup,
+    onBack: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val posterModel = remember(group.posterUrl, context) {
+        group.posterUrl?.takeIf { it.isNotBlank() }?.let { url ->
+            ImageRequest.Builder(context)
+                .data(url)
+                .size(360)
+                .crossfade(Motion.Medium)
+                .build()
+        }
+    }
+    val activeLabel = titleGroupActiveLabel(group)
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FocusSurface(
+                onClick = onBack,
+                shape = CircleShape,
+                color = colors.surfaceContainerHigh,
+                contentColor = colors.onSurface,
+                pressedScale = 0.9f,
+                focusedScale = 1.08f,
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back to downloads",
+                    modifier = Modifier.padding(12.dp).size(24.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(
+                "Downloads",
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(verticalAlignment = Alignment.Top) {
+            Box(
+                modifier = Modifier
+                    .width(92.dp)
+                    .height(138.dp)
+                    .clip(MaterialTheme.shapes.large)
+                    .background(colors.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (posterModel != null) {
+                    AsyncImage(
+                        model = posterModel,
+                        contentDescription = group.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        Icons.Rounded.Folder,
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    group.title,
+                    color = colors.onBackground,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    titleGroupSubtitle(group),
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (activeLabel != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        activeLabel,
+                        color = colors.primary,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadTitleCard(
+    group: DownloadTitleGroup,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val posterModel = remember(group.posterUrl, context) {
+        group.posterUrl?.takeIf { it.isNotBlank() }?.let { url ->
+            ImageRequest.Builder(context)
+                .data(url)
+                .size(280)
+                .crossfade(Motion.Medium)
+                .build()
+        }
+    }
+    val workingItems = remember(group) {
+        group.items.filter {
+            it.state == DownloadState.QUEUED ||
+                it.state == DownloadState.DOWNLOADING ||
+                it.state == DownloadState.PAUSING
+        }
+    }
+    val progress: Float? = remember(workingItems) {
+        val known = workingItems.filter { it.total != null && it.total > 0L }
+        if (known.isEmpty()) {
+            null
+        } else {
+            val downloaded = known.sumOf { it.downloaded.coerceAtLeast(0L) }
+            val total = known.sumOf { it.total ?: 0L }
+            if (total > 0L) (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f) else null
+        }
+    }
+    val activeLabel = titleGroupActiveLabel(group)
+    FocusSurface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
         color = colors.surfaceContainerLow,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                Icons.Rounded.Folder,
-                contentDescription = null,
-                tint = colors.primary,
-                modifier = Modifier.size(22.dp),
-            )
-            Spacer(Modifier.width(10.dp))
+            Box(
+                modifier = Modifier
+                    .width(84.dp)
+                    .height(118.dp)
+                    .clip(MaterialTheme.shapes.large)
+                    .background(colors.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (posterModel != null) {
+                    AsyncImage(
+                        model = posterModel,
+                        contentDescription = group.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        Icons.Rounded.Folder,
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     group.title,
@@ -339,36 +528,138 @@ private fun DownloadGroupHeader(group: DownloadTitleGroup) {
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+                Spacer(Modifier.height(4.dp))
                 Text(
-                    subtitle,
+                    titleGroupSubtitle(group),
                     color = colors.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall,
+                )
+                if (activeLabel != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        activeLabel,
+                        color = colors.primary,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    if (workingItems.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        WavyProgressIndicator(
+                            progress = progress,
+                            modifier = Modifier.fillMaxWidth(),
+                            height = 14.dp,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                Icons.Rounded.ArrowForward,
+                contentDescription = "Open ${group.title}",
+                tint = colors.onSurfaceVariant,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DownloadSeasonCard(
+    seasonGroup: DownloadSeasonGroup,
+    viewModel: AppViewModel,
+    onExport: (DownloadItem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val seasonNumber = seasonGroup.seasonNumber
+    val heading = when {
+        seasonNumber != null -> "Season $seasonNumber"
+        seasonGroup.items.size == 1 -> "Movie"
+        else -> "Videos"
+    }
+    val baseCount = if (seasonNumber != null) {
+        "${seasonGroup.items.size} ${if (seasonGroup.items.size == 1) "episode" else "episodes"}"
+    } else {
+        "${seasonGroup.items.size} ${if (seasonGroup.items.size == 1) "video" else "videos"}"
+    }
+    val activeCount = seasonGroup.items.count { it.state != DownloadState.COMPLETED }
+    val countLabel = if (activeCount > 0) "$baseCount · $activeCount active" else baseCount
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = colors.surfaceContainerLow,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = CircleShape, color = colors.secondaryContainer) {
+                    Icon(
+                        Icons.Rounded.Folder,
+                        contentDescription = null,
+                        tint = colors.onSecondaryContainer,
+                        modifier = Modifier.padding(9.dp).size(20.dp),
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        heading,
+                        color = colors.onSurface,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        countLabel,
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            seasonGroup.items.forEachIndexed { index, item ->
+                if (index > 0) Spacer(Modifier.height(10.dp))
+                DownloadCard(
+                    item = item,
+                    containerColor = colors.surfaceContainer,
+                    onPause = { viewModel.pauseDownload(item) },
+                    onResume = { viewModel.resumeDownload(item) },
+                    onCancel = { viewModel.cancelDownload(item) },
+                    onDelete = { viewModel.deleteDownload(item) },
+                    onPlay = { viewModel.playDownloaded(item) },
+                    onVlc = { viewModel.openDownloadInExternalPlayer(item) },
+                    onExport = { onExport(item) },
                 )
             }
         }
     }
 }
 
-@Composable
-private fun DownloadSeasonHeader(seasonNumber: Int, episodeCount: Int) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            "Season $seasonNumber",
-            color = colors.primary,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            "$episodeCount ${if (episodeCount == 1) "episode" else "episodes"}",
-            color = colors.onSurfaceVariant,
-            style = MaterialTheme.typography.labelMedium,
-        )
+private fun titleGroupSubtitle(group: DownloadTitleGroup): String {
+    val seasonNumbers = group.seasonNumbers
+    return if (seasonNumbers.isNotEmpty()) {
+        val episodes = "${group.itemCount} ${if (group.itemCount == 1) "episode" else "episodes"}"
+        val seasons = "${seasonNumbers.size} ${if (seasonNumbers.size == 1) "season" else "seasons"}"
+        "$episodes · $seasons"
+    } else if (group.itemCount == 1) {
+        "1 video"
+    } else {
+        "${group.itemCount} videos"
     }
+}
+
+private fun titleGroupActiveLabel(group: DownloadTitleGroup): String? {
+    if (group.activeCount == 0) return null
+    val working = group.items.any {
+        it.state == DownloadState.QUEUED ||
+            it.state == DownloadState.DOWNLOADING ||
+            it.state == DownloadState.PAUSING
+    }
+    val prefix = if (working) {
+        "${group.activeCount} active"
+    } else {
+        "${group.activeCount} unfinished"
+    }
+    return if (group.completedCount > 0) "$prefix · ${group.completedCount} saved" else prefix
 }
 
 @Composable
@@ -382,6 +673,7 @@ private fun DownloadCard(
     onVlc: () -> Unit,
     onExport: () -> Unit,
     modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -422,7 +714,7 @@ private fun DownloadCard(
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+        colors = CardDefaults.cardColors(containerColor = containerColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {

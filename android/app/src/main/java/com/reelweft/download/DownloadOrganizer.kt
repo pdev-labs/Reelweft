@@ -7,9 +7,16 @@ data class DownloadSeasonGroup(
 
 data class DownloadTitleGroup(
     val title: String,
+    val posterUrl: String? = null,
     val seasons: List<DownloadSeasonGroup>,
 ) {
+    val items: List<DownloadItem>
+        get() = seasons.flatMap { it.items }
+
     val itemCount: Int get() = seasons.sumOf { it.items.size }
+    val activeCount: Int get() = items.count { it.state != DownloadState.COMPLETED }
+    val completedCount: Int get() = itemCount - activeCount
+    val seasonNumbers: List<Int> get() = seasons.mapNotNull { it.seasonNumber }
 }
 
 fun downloadGroupTitle(item: DownloadItem): String =
@@ -42,7 +49,12 @@ fun groupDownloadsByTitle(items: List<DownloadItem>): List<DownloadTitleGroup> {
                 }
                 DownloadSeasonGroup(seasonNumber = season, items = sorted)
             }
-        DownloadTitleGroup(title = title, seasons = seasons)
+        val posterUrl = seasons
+            .asSequence()
+            .flatMap { it.items.asSequence() }
+            .mapNotNull { item -> item.posterUrl?.trim()?.takeIf { it.isNotEmpty() } }
+            .firstOrNull()
+        DownloadTitleGroup(title = title, posterUrl = posterUrl, seasons = seasons)
     }.sortedByDescending { group ->
         group.seasons.flatMap { it.items }.maxOfOrNull { it.createdAt } ?: 0L
     }
