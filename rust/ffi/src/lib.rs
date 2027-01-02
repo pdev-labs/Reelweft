@@ -530,8 +530,7 @@ fn addon_matches(item: &InstalledAddon, id: &str, manifest_url: &str) -> bool {
     }
     let raw = manifest_url.trim();
     if !raw.is_empty() {
-        let normalized =
-            reelweft_core::providers::addons::AddonClient::normalize_manifest_url(raw);
+        let normalized = reelweft_core::providers::addons::AddonClient::normalize_manifest_url(raw);
         let item_url = reelweft_core::providers::addons::AddonClient::normalize_manifest_url(
             &item.manifest_url,
         );
@@ -676,23 +675,21 @@ async fn set_addon_enabled_value(a: SetAddonEnabledArgs) -> Result<Value, String
     let id = a.id;
     let manifest_url = a.manifest_url;
     let enabled = a.enabled;
-    let list = tokio::task::spawn_blocking(
-        move || -> Result<Vec<InstalledAddon>, String> {
-            let mut list = reelweft_core::config::load_addons();
-            let Some(item) = list
-                .iter_mut()
-                .find(|item| addon_matches(item, &id, &manifest_url))
-            else {
-                return Err("That provider is not installed.".to_string());
-            };
-            if item.is_core() && !enabled {
-                return Err("Cinemeta is built in and stays enabled.".to_string());
-            }
-            item.enabled = enabled;
-            reelweft_core::config::save_addons(&list);
-            Ok(list)
-        },
-    )
+    let list = tokio::task::spawn_blocking(move || -> Result<Vec<InstalledAddon>, String> {
+        let mut list = reelweft_core::config::load_addons();
+        let Some(item) = list
+            .iter_mut()
+            .find(|item| addon_matches(item, &id, &manifest_url))
+        else {
+            return Err("That provider is not installed.".to_string());
+        };
+        if item.is_core() && !enabled {
+            return Err("Cinemeta is built in and stays enabled.".to_string());
+        }
+        item.enabled = enabled;
+        reelweft_core::config::save_addons(&list);
+        Ok(list)
+    })
     .await
     .map_err(|e| format!("Could not save providers: {e}"))??;
     Ok(addon_list_json(&list))
@@ -701,23 +698,21 @@ async fn set_addon_enabled_value(a: SetAddonEnabledArgs) -> Result<Value, String
 async fn remove_addon_value(a: RemoveAddonArgs) -> Result<Value, String> {
     let id = a.id;
     let manifest_url = a.manifest_url;
-    let list = tokio::task::spawn_blocking(
-        move || -> Result<Vec<InstalledAddon>, String> {
-            let mut list = reelweft_core::config::load_addons();
-            let Some(index) = list
-                .iter()
-                .position(|item| addon_matches(item, &id, &manifest_url))
-            else {
-                return Err("That provider is not installed.".to_string());
-            };
-            if list[index].is_core() {
-                return Err("Cinemeta is built in and cannot be removed.".to_string());
-            }
-            list.remove(index);
-            reelweft_core::config::save_addons(&list);
-            Ok(list)
-        },
-    )
+    let list = tokio::task::spawn_blocking(move || -> Result<Vec<InstalledAddon>, String> {
+        let mut list = reelweft_core::config::load_addons();
+        let Some(index) = list
+            .iter()
+            .position(|item| addon_matches(item, &id, &manifest_url))
+        else {
+            return Err("That provider is not installed.".to_string());
+        };
+        if list[index].is_core() {
+            return Err("Cinemeta is built in and cannot be removed.".to_string());
+        }
+        list.remove(index);
+        reelweft_core::config::save_addons(&list);
+        Ok(list)
+    })
     .await
     .map_err(|e| format!("Could not save providers: {e}"))??;
     Ok(addon_list_json(&list))
