@@ -200,17 +200,30 @@ class PlaybackController(
     }
 
     private fun buildMediaItem(request: PlayerRequest): MediaItem {
-        val subtitles = if (request.subtitleUrl != null) {
-            listOf(
-                MediaItem.SubtitleConfiguration.Builder(Uri.parse(request.subtitleUrl))
-                    .setMimeType(request.subtitleMimeType ?: "text/vtt")
-                    .setLanguage("und")
-                    .setLabel(request.subtitleName ?: "Subtitle")
-                    .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                    .build(),
-            )
-        } else {
-            emptyList()
+        val subtitles = ArrayList<MediaItem.SubtitleConfiguration>()
+        if (request.subtitleUrl != null) {
+            subtitles += MediaItem.SubtitleConfiguration.Builder(Uri.parse(request.subtitleUrl))
+                .setMimeType(request.subtitleMimeType ?: "text/vtt")
+                .setLanguage("und")
+                .setLabel(request.subtitleName ?: "Subtitle")
+                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                .build()
+        }
+        request.subtitles.forEach { option ->
+            val sameAsSelected = request.subtitleName != null &&
+                option.name.trim().equals(request.subtitleName.trim(), ignoreCase = true)
+            if (sameAsSelected || option.url.isBlank()) return@forEach
+            val mime = when {
+                option.url.contains(".srt", ignoreCase = true) -> "application/x-subrip"
+                option.url.contains(".ass", ignoreCase = true) -> "text/x-ssa"
+                else -> "text/vtt"
+            }
+            subtitles += MediaItem.SubtitleConfiguration.Builder(Uri.parse(option.url))
+                .setMimeType(mime)
+                .setLanguage("und")
+                .setLabel(option.name)
+                .setSelectionFlags(0)
+                .build()
         }
         return MediaItem.Builder()
             .setUri(request.streamUrl)

@@ -88,6 +88,7 @@ import com.reelweft.ui.rememberScreenTitleStyle
 import com.reelweft.ui.components.EmptyState
 import com.reelweft.ui.components.FocusButton
 import com.reelweft.ui.components.FocusOutlinedButton
+import com.reelweft.ui.components.FocusFilterChip
 import com.reelweft.ui.components.FocusFilledTonalButton
 import com.reelweft.ui.components.FocusIconButton
 import com.reelweft.ui.components.FocusSurface
@@ -355,8 +356,7 @@ private fun DownloadsIndexScreen(
                                 ),
                             )
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                lazyRowItems(DownloadSortOption.entries.size) { index ->
-                                    val option = DownloadSortOption.entries[index]
+                                lazyRowItems(DownloadSortOption.entries) { option ->
                                     FocusFilterChip(
                                         selected = selectedSort == option,
                                         onClick = { sortMode = option.name },

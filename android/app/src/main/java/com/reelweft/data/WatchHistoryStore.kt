@@ -35,6 +35,7 @@ data class WatchHistoryEntry(
     val captionName: String?,
     val sourceLabel: String?,
     val offlineDownloadId: String?,
+    val nextEpisodeLabel: String? = null,
 ) {
     val isOffline: Boolean get() = !offlineDownloadId.isNullOrBlank()
     val isSeriesEpisode: Boolean get() = season != null && episode != null
@@ -268,6 +269,7 @@ object WatchHistoryStore {
         put("captionName", entry.captionName ?: JSONObject.NULL)
         put("sourceLabel", entry.sourceLabel ?: JSONObject.NULL)
         put("offlineDownloadId", entry.offlineDownloadId ?: JSONObject.NULL)
+        put("nextEpisodeLabel", entry.nextEpisodeLabel ?: JSONObject.NULL)
     }
 
     private fun entryFromJson(json: JSONObject): WatchHistoryEntry {
@@ -304,6 +306,7 @@ object WatchHistoryStore {
             captionName = nullableString("captionName"),
             sourceLabel = nullableString("sourceLabel"),
             offlineDownloadId = offlineId,
+            nextEpisodeLabel = nullableString("nextEpisodeLabel"),
         )
     }
 }

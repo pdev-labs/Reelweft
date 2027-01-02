@@ -62,6 +62,8 @@ import com.reelweft.player.ExternalPlaybackService
 import com.reelweft.player.PlaybackController
 import com.reelweft.player.PlaybackRuntime
 import com.reelweft.player.PlaybackService
+import com.reelweft.player.PlayerPreferences
+import com.reelweft.player.PlayerPreferencesStore
 import com.reelweft.update.UpdateChannel
 import com.reelweft.update.UpdateChannelStore
 import com.reelweft.update.UpdateInfo
@@ -170,6 +172,7 @@ data class PlayerRequest(
     val seasons: List<Season> = emptyList(),
     val seasonNumber: Int? = null,
     val episodeNumber: Int? = null,
+    val subtitles: List<SubtitleOption> = emptyList(),
 )
 
 data class PlayerNavigation(
@@ -285,6 +288,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val updateChannelStore = UpdateChannelStore(application)
     private val appearanceStore = AppearanceStore(application)
     private val downloadPreferencesStore = DownloadPreferencesStore(application)
+    private val playerPreferencesStore = PlayerPreferencesStore(application)
     private val historyStore = SearchHistoryStore(application)
     private val providerStore = SearchProviderStore(application)
     private val initialSearchProvider = providerStore.load()
@@ -293,6 +297,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     val appearance = MutableStateFlow(appearanceStore.load())
     val downloadPreferences = MutableStateFlow(downloadPreferencesStore.load())
+    val playerPreferences = MutableStateFlow(playerPreferencesStore.load())
     val updateChannel = MutableStateFlow(updateChannelStore.load())
     val searchHistory = MutableStateFlow(historyStore.load())
     val incognito = MutableStateFlow(false)
@@ -579,6 +584,44 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val normalized = DownloadPreferencesStore.normalizeQuality(value)
         downloadPreferencesStore.setDefaultQuality(normalized)
         downloadPreferences.value = downloadPreferences.value.copy(defaultQuality = normalized)
+    }
+
+    fun setAutoplayNext(enabled: Boolean) {
+        playerPreferencesStore.setAutoplayNext(enabled)
+        playerPreferences.value = playerPreferences.value.copy(autoplayNext = enabled)
+    }
+
+    fun setPlayerSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.05f, 32f)
+        playerPreferencesStore.setSpeed(clamped)
+        playerPreferences.value = playerPreferences.value.copy(speed = clamped)
+    }
+
+    fun setSubtitleSize(value: String) {
+        playerPreferencesStore.setSubtitleSize(value)
+        playerPreferences.value = playerPreferences.value.copy(
+            subtitleSize = PlayerPreferencesStore.normalizeSubtitleSize(value),
+        )
+    }
+
+    fun setSubtitleBackground(value: String) {
+        playerPreferencesStore.setSubtitleBackground(value)
+        playerPreferences.value = playerPreferences.value.copy(
+            subtitleBackground = PlayerPreferencesStore.normalizeSubtitleBackground(value),
+        )
+    }
+
+    fun setSubtitlePosition(value: String) {
+        playerPreferencesStore.setSubtitlePosition(value)
+        playerPreferences.value = playerPreferences.value.copy(
+            subtitlePosition = PlayerPreferencesStore.normalizeSubtitlePosition(value),
+        )
+    }
+
+    fun rememberQuality(quality: String?) {
+        val clean = quality?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        playerPreferencesStore.setPreferredQuality(clean)
+        playerPreferences.value = playerPreferences.value.copy(preferredQuality = clean)
     }
 
     fun setUpdateChannel(channel: UpdateChannel) {
@@ -1174,7 +1217,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 ) {
                     return@launch
                 }
-                details.value = current.copy(releases = releases, releasesLoading = false)
+                val preferredQuality = playerPreferences.value.preferredQuality
+                val matchIndex = if (preferredQuality != null) {
+                    releases.indexOfFirst { it.displayQuality.equals(preferredQuality, ignoreCase = true) }
+                } else {
+                    -1
+                }
+                details.value = current.copy(
+                    releases = releases,
+                    releasesLoading = false,
+                    selectedRelease = matchIndex.coerceAtLeast(0),
+                )
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1501,6 +1554,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             ?: active.offlineQueue?.hasNext
             ?: (active.queue?.hasNext == true)
         if (!hasNext) return
+        if (!playerPreferences.value.autoplayNext) return
+        val request = activePlayerRequest.value
+        // On the full player screen the countdown overlay owns autoplay so it can
+        // offer Play now, Cancel and the autoplay toggle before switching.
+        if (screen.value is Screen.Player && request?.hasNext == true) return
         autoAdvanceHandled = true
         if (!playerNavigation.value.switching) {
             playNextEpisode()
@@ -1548,7 +1606,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val episodeNumber = currentEpisode?.number ?: 0
         val releases = repository.releases(media.id.provider, media.id.value, seasonNumber, episodeNumber)
         if (releases.isEmpty()) error("No playable source is available for \"${media.title}\".")
-        val release = releases.first()
+        val preferredQuality = playerPreferences.value.preferredQuality
+        val release = if (preferredQuality != null) {
+            releases.firstOrNull { it.displayQuality.equals(preferredQuality, ignoreCase = true) } ?: releases.first()
+        } else {
+            releases.first()
+        }
         val source = repository.resolve(release)
         val captions = try {
             if (release.provider == "moviebox" && !release.resourceId.isNullOrBlank()) {
@@ -1656,6 +1719,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         queue = prepared.episodeQueue,
                         initialPositionMs = initialPosition,
                         media = prepared.media.id,
+                        captions = prepared.captions,
                     ),
                 )
             } catch (e: Exception) {
@@ -1736,6 +1800,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         playlist = queue,
                         initialPositionMs = initialPosition,
                         media = prepared.media.id,
+                        captions = prepared.captions,
                     ),
                 )
             } catch (e: Exception) {
@@ -1805,6 +1870,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         playlist = nextQueue,
                         initialPositionMs = initialPosition,
                         media = prepared.media.id,
+                        captions = prepared.captions,
                     ),
                 )
             } catch (e: Exception) {
@@ -2076,10 +2142,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             captionName = captionName,
             sourceLabel = sourceLabel,
             offlineDownloadId = null,
+            nextEpisodeLabel = queue?.let { currentQueue ->
+                if (currentQueue.hasNext) EpisodeNavigator.next(currentQueue)?.let(EpisodeNavigator::episodeLabel) else null
+            },
         )
     }
 
-    private fun offlineHistoryEntry(item: DownloadItem): WatchHistoryEntry {
+    private fun offlineHistoryEntry(item: DownloadItem, queue: OfflineQueue? = null): WatchHistoryEntry {
         val release = runCatching { parseRelease(JSONObject(item.releaseJson)) }.getOrNull()
         return WatchHistoryEntry(
             key = WatchHistoryEntry.offlineKey(item.id),
@@ -2100,6 +2169,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             captionName = null,
             sourceLabel = "Offline · ${item.quality}",
             offlineDownloadId = item.id,
+            nextEpisodeLabel = queue?.let { currentQueue ->
+                currentQueue.items.getOrNull(currentQueue.index + 1)?.let { next ->
+                    if (next.seasonNumber != null && next.episodeNumber != null) {
+                        listOfNotNull(
+                            "S${next.seasonNumber} E${next.episodeNumber}",
+                            next.episodeTitle?.trim()?.takeIf { it.isNotEmpty() },
+                        ).joinToString(" · ")
+                    } else {
+                        next.title
+                    }
+                }
+            },
         )
     }
 
@@ -2252,6 +2333,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         queue = queue,
                         initialPositionMs = initialPosition,
                         media = media.id,
+                        captions = captions,
                     ),
                 )
             } catch (e: Exception) {
@@ -2268,6 +2350,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (state.resolving) return
         val loaded = state.details ?: return
         val release = state.releases.getOrNull(state.selectedRelease) ?: return
+        rememberQuality(release.displayQuality)
         val season = loaded.seasons.getOrNull(state.seasonIndex)
         val episode = season?.episodes?.getOrNull(state.episodeIndex)
         val queue = if (loaded.isSeries && season != null && episode != null) {
@@ -2322,6 +2405,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun confirmPlayback() {
         val pending = pendingPlayback.value ?: return
         pendingPlayback.value = null
+        rememberQuality(pending.release.displayQuality)
         viewModelScope.launch {
             try {
                 val caption = pending.captions.getOrNull(pending.selectedCaption)
@@ -2372,6 +2456,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         queue = pending.queue,
                         initialPositionMs = initialPosition,
                         media = pending.media.id,
+                        captions = pending.captions,
                     ),
                 )
             } catch (e: Exception) {
@@ -2529,6 +2614,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         queue = nextQueue,
                         initialPositionMs = initialPosition,
                         media = queue.media.id,
+                        captions = captions,
                     ),
                 )
             } catch (e: Exception) {
@@ -2557,6 +2643,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         playlist: PlaylistQueue? = null,
         initialPositionMs: Long = 0L,
         media: MediaId? = null,
+        captions: List<SubtitleOption> = emptyList(),
     ): PlayerRequest {
         val current = queue?.current
         val hasPrevious = if (playlist != null) playlist.index > 0 else queue?.hasPrevious == true
@@ -2577,6 +2664,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             seasons = queue?.media?.seasons.orEmpty(),
             seasonNumber = current?.season,
             episodeNumber = current?.number,
+            subtitles = captions,
         )
     }
 
@@ -3226,7 +3314,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             viewModelScope.launch { runCatching { repository.stopRelay(oldSession) } }
         }
         ExternalPlaybackService.stop(getApplication())
-        val fresh = offlineHistoryEntry(item)
+        val fresh = offlineHistoryEntry(item, queue)
         val existing = if (incognito.value) null else WatchHistoryStore.find(fresh.key)
         val initialPosition = existing?.let {
             resumePositionMs(it.positionMs, it.durationMs, it.completed)

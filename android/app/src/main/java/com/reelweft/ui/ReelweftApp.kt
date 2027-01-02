@@ -149,6 +149,7 @@ fun ReelweftApp(
     val playerNavigation by viewModel.playerNavigation.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val appearance by viewModel.appearance.collectAsStateWithLifecycle()
+    val playerPreferences by viewModel.playerPreferences.collectAsStateWithLifecycle()
     val activeRequest by viewModel.activePlayerRequest.collectAsStateWithLifecycle()
     val recommendations by viewModel.playerRecommendations.collectAsStateWithLifecycle()
     val inPip by viewModel.inPip.collectAsStateWithLifecycle()
@@ -276,6 +277,13 @@ fun ReelweftApp(
                     onTitleActions = viewModel::openTitleActions,
                     onEnterPip = { onEnterPip() },
                     inPictureInPicture = inPip,
+                    autoplayNext = playerPreferences.autoplayNext,
+                    onAutoplayNextChange = viewModel::setAutoplayNext,
+                    preferredSpeed = playerPreferences.speed,
+                    onSpeedChanged = viewModel::setPlayerSpeed,
+                    subtitleSize = playerPreferences.subtitleSize,
+                    subtitleBackground = playerPreferences.subtitleBackground,
+                    subtitlePosition = playerPreferences.subtitlePosition,
                 )
                 SnackbarHost(
                     hostState = snackbarHost,

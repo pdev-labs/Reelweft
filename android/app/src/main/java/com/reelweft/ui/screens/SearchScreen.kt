@@ -40,6 +40,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items as lazyGridItems
 import androidx.compose.foundation.lazy.items as lazyListItems
+import androidx.compose.foundation.lazy.items as lazyRowItems
 import androidx.compose.foundation.lazy.itemsIndexed as lazyListItemsIndexed
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -65,6 +66,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -117,6 +119,18 @@ import kotlinx.coroutines.launch
 
 private enum class SearchPane { Suggestions, History, Loading, Error, Results, Empty }
 
+private enum class SearchTypeFilter(val label: String) {
+    ALL("All types"),
+    MOVIES("Movies"),
+    SERIES("Series"),
+}
+
+private enum class SearchSortOption(val label: String) {
+    RELEVANCE("Relevance"),
+    NEWEST("Newest"),
+    TITLE("Title A–Z"),
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen(viewModel: AppViewModel) {
@@ -144,6 +158,32 @@ fun SearchScreen(viewModel: AppViewModel) {
     val suggestionFocus = remember { FocusRequester() }
     var lastPane by remember { mutableStateOf<SearchPane?>(null) }
     var showVoiceDialog by remember { mutableStateOf(false) }
+    var typeFilterName by rememberSaveable { mutableStateOf(SearchTypeFilter.ALL.name) }
+    var sortModeName by rememberSaveable { mutableStateOf(SearchSortOption.RELEVANCE.name) }
+    val typeFilter = remember(typeFilterName) {
+        SearchTypeFilter.entries.firstOrNull { it.name == typeFilterName } ?: SearchTypeFilter.ALL
+    }
+    val sortOption = remember(sortModeName) {
+        SearchSortOption.entries.firstOrNull { it.name == sortModeName } ?: SearchSortOption.RELEVANCE
+    }
+    val visibleResults = remember(state.data, typeFilter, sortOption) {
+        val filtered = when (typeFilter) {
+            SearchTypeFilter.ALL -> state.data
+            SearchTypeFilter.MOVIES -> state.data.filter {
+                !it.mediaType.equals("series", ignoreCase = true) && (it.seasonCount ?: 0) <= 0
+            }
+            SearchTypeFilter.SERIES -> state.data.filter {
+                it.mediaType.equals("series", ignoreCase = true) || (it.seasonCount ?: 0) > 0
+            }
+        }
+        when (sortOption) {
+            SearchSortOption.RELEVANCE -> filtered
+            SearchSortOption.NEWEST -> filtered.sortedByDescending {
+                it.year?.toIntOrNull() ?: Int.MIN_VALUE
+            }
+            SearchSortOption.TITLE -> filtered.sortedBy { it.title.lowercase() }
+        }
+    }
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     val shouldLoadMore by remember {
@@ -185,7 +225,7 @@ fun SearchScreen(viewModel: AppViewModel) {
         else -> SearchPane.Empty
     }
 
-    LaunchedEffect(query.trim(), provider, pane) {
+    LaunchedEffect(query.trim(), provider, pane, typeFilterName, sortModeName) {
         if (pane == SearchPane.Results &&
             (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0)
         ) {
@@ -492,7 +532,50 @@ fun SearchScreen(viewModel: AppViewModel) {
                                         .padding(top = 28.dp),
                                 )
                                 SearchPane.Results -> {
-                                    Spacer(Modifier.height(if (compactHeight) 6.dp else 10.dp))
+                                    Column(
+                                        modifier = Modifier.padding(
+                                            start = spacing.horizontal,
+                                            end = spacing.horizontal,
+                                        ),
+                                    ) {
+                                        Spacer(Modifier.height(if (compactHeight) 6.dp else 10.dp))
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            lazyRowItems(SearchTypeFilter.entries) { option ->
+                                                FocusFilterChip(
+                                                    selected = typeFilter == option,
+                                                    onClick = { typeFilterName = option.name },
+                                                    label = option.label,
+                                                )
+                                            }
+                                            lazyRowItems(SearchSortOption.entries) { option ->
+                                                FocusFilterChip(
+                                                    selected = sortOption == option,
+                                                    onClick = { sortModeName = option.name },
+                                                    label = option.label,
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                        val count = visibleResults.size
+                                        val countLabel = buildString {
+                                            append(count)
+                                            if (!state.exhausted) append("+")
+                                            append(' ')
+                                            append(if (count == 1) "result" else "results")
+                                            val clean = query.trim()
+                                            if (clean.isNotEmpty()) append(" for \"$clean\"")
+                                            if (visibleResults.size != state.data.size) {
+                                                append(" · ${state.data.size} loaded")
+                                            }
+                                        }
+                                        Text(
+                                            countLabel,
+                                            color = colors.onSurfaceVariant,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                    }
+                                    Spacer(Modifier.height(if (compactHeight) 4.dp else 6.dp))
                                     BoxWithConstraints(Modifier.fillMaxSize()) {
                                         val columns = adaptiveColumnCount(
                                             availableWidthDp = (maxWidth - spacing.horizontal * 2f).value.toInt(),
@@ -513,8 +596,40 @@ fun SearchScreen(viewModel: AppViewModel) {
                                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                                             verticalArrangement = Arrangement.spacedBy(16.dp),
                                         ) {
+                                            if (visibleResults.isEmpty()) {
+                                                item(
+                                                    key = "search-filtered-empty",
+                                                    span = { GridItemSpan(maxLineSpan) },
+                                                    contentType = "state",
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier.fillMaxWidth().padding(top = 28.dp),
+                                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                                    ) {
+                                                        Text(
+                                                            "No ${if (typeFilter == SearchTypeFilter.SERIES) "series" else "movies"} match this search",
+                                                            color = colors.onSurface,
+                                                            style = MaterialTheme.typography.titleMedium,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                        )
+                                                        Spacer(Modifier.height(4.dp))
+                                                        Text(
+                                                            "Try another filter or clear the filters to see all ${state.data.size} loaded results.",
+                                                            color = colors.onSurfaceVariant,
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                        )
+                                                        Spacer(Modifier.height(10.dp))
+                                                        FocusTextButton(
+                                                            onClick = {
+                                                                typeFilterName = SearchTypeFilter.ALL.name
+                                                                sortModeName = SearchSortOption.RELEVANCE.name
+                                                            },
+                                                        ) { Text("Clear filters") }
+                                                    }
+                                                }
+                                            }
                                             lazyGridItems(
-                                                items = state.data,
+                                                items = visibleResults,
                                                 key = { it.id.provider + ":" + it.id.value },
                                                 contentType = { "poster" },
                                             ) { item ->
@@ -533,17 +648,19 @@ fun SearchScreen(viewModel: AppViewModel) {
                                                     sourceLabel = sourceLabel,
                                                 )
                                             }
-                                            item(
-                                                key = "search-footer",
-                                                span = { GridItemSpan(maxLineSpan) },
-                                                contentType = "footer",
-                                            ) {
-                                                SearchFeedFooter(
-                                                    loadingMore = state.loadingMore,
-                                                    loadMoreError = state.loadMoreError,
-                                                    exhausted = state.exhausted,
-                                                    onRetry = viewModel::retrySearchMore,
-                                                )
+                                            if (visibleResults.isNotEmpty()) {
+                                                item(
+                                                    key = "search-footer",
+                                                    span = { GridItemSpan(maxLineSpan) },
+                                                    contentType = "footer",
+                                                ) {
+                                                    SearchFeedFooter(
+                                                        loadingMore = state.loadingMore,
+                                                        loadMoreError = state.loadMoreError,
+                                                        exhausted = state.exhausted,
+                                                        onRetry = viewModel::retrySearchMore,
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -661,6 +778,17 @@ private fun HistoryPanel(
                 )
                 FocusTextButton(onClick = onClearAll) {
                     Text("Clear all")
+                }
+            }
+        }
+        item(key = "history-chips", contentType = "chips") {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                lazyRowItems(history.take(12), key = { "chip:${it.lowercase()}" }) { entry ->
+                    FocusFilterChip(
+                        selected = false,
+                        onClick = { onPick(entry) },
+                        label = entry,
+                    )
                 }
             }
         }

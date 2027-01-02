@@ -8,6 +8,7 @@ import android.content.res.Configuration
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.util.TypedValue
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -54,6 +55,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -72,6 +74,7 @@ import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.ZoomIn
@@ -133,7 +136,12 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import com.reelweft.data.CatalogItem
 import com.reelweft.data.MediaId
@@ -183,6 +191,13 @@ private data class PlayerHud(
     val fraction: Float? = null,
 )
 
+private data class PlayerTrackOption(
+    val key: String,
+    val label: String,
+    val group: TrackGroup,
+    val trackIndex: Int,
+)
+
 @Composable
 fun PlayerScreen(
     request: PlayerRequest,
@@ -203,6 +218,13 @@ fun PlayerScreen(
     onTitleActions: (CatalogItem) -> Unit = {},
     onEnterPip: () -> Unit = {},
     inPictureInPicture: Boolean = false,
+    autoplayNext: Boolean = true,
+    onAutoplayNextChange: (Boolean) -> Unit = {},
+    preferredSpeed: Float = 1f,
+    onSpeedChanged: (Float) -> Unit = {},
+    subtitleSize: String = "medium",
+    subtitleBackground: String = "dark",
+    subtitlePosition: String = "bottom",
 ) {
     // Include the episode identity, not just the relay URL, so every automatic
     // or manual episode change resets and restarts the timeline/position state.
@@ -267,7 +289,16 @@ fun PlayerScreen(
     var pan by remember(playbackKey) { mutableStateOf(Offset.Zero) }
     var dragOffsetY by remember(playbackKey) { mutableStateOf(0f) }
     var locked by remember { mutableStateOf(false) }
-    var playbackSpeed by remember { mutableStateOf(playback.currentSpeed) }
+    var playbackSpeed by remember(playbackKey) { mutableStateOf(preferredSpeed) }
+    var audioTracks by remember { mutableStateOf<List<PlayerTrackOption>>(emptyList()) }
+    var textTracks by remember { mutableStateOf<List<PlayerTrackOption>>(emptyList()) }
+    var videoQualityLabel by remember { mutableStateOf<String?>(null) }
+    var selectedAudioKey by remember { mutableStateOf<String?>(null) }
+    var subtitlesEnabled by remember(playbackKey) {
+        mutableStateOf(request.subtitleUrl != null || !request.subtitleName.isNullOrBlank())
+    }
+    var countdownSeconds by remember(playbackKey) { mutableStateOf(5) }
+    var countdownCancelled by remember(playbackKey) { mutableStateOf(false) }
     var brightness by remember(activity) {
         mutableStateOf(if (initialBrightness >= 0f) initialBrightness else 0.5f)
     }
@@ -286,8 +317,92 @@ fun PlayerScreen(
         val clamped = next.coerceIn(MIN_CUSTOM_SPEED, MAX_PLAYBACK_SPEED)
         playbackSpeed = clamped
         playback.setSpeed(clamped)
+        onSpeedChanged(clamped)
         interactionTick++
         showHud(Icons.Rounded.Speed, "${formatSpeed(clamped)} speed", null)
+    }
+
+    fun applySubtitleTrack(option: PlayerTrackOption?) {
+        val builder = player.trackSelectionParameters.buildUpon()
+        if (option == null) {
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        } else {
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                .addOverride(TrackSelectionOverride(option.group, option.trackIndex))
+        }
+        player.trackSelectionParameters = builder.build()
+        subtitlesEnabled = option != null
+        interactionTick++
+        showHud(
+            Icons.Rounded.Subtitles,
+            if (option == null) "Subtitles off" else "Subtitles: ${option.label}",
+            null,
+        )
+    }
+
+    fun applyAudioTrack(option: PlayerTrackOption) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .addOverride(TrackSelectionOverride(option.group, option.trackIndex))
+            .build()
+        selectedAudioKey = option.key
+        interactionTick++
+        showHud(Icons.Rounded.Audiotrack, "Audio: ${option.label}", null)
+    }
+
+    fun syncTracks(tracks: Tracks) {
+        val audio = ArrayList<PlayerTrackOption>()
+        val text = ArrayList<PlayerTrackOption>()
+        var detectedQuality: String? = null
+        tracks.groups.forEachIndexed { groupIndex, group ->
+            when (group.type) {
+                C.TRACK_TYPE_AUDIO -> {
+                    for (index in 0 until group.length()) {
+                        if (!group.isSupported(index)) continue
+                        val format = group.getTrackFormat(index)
+                        val label = format.label?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: format.language?.trim()?.takeIf { it.isNotEmpty() && !it.equals("und", true) }
+                                ?.uppercase(Locale.getDefault())
+                            ?: "Audio ${audio.size + 1}"
+                        val option = PlayerTrackOption(
+                            key = "$groupIndex:$index",
+                            label = label,
+                            group = group.mediaTrackGroup,
+                            trackIndex = index,
+                        )
+                        audio += option
+                        if (group.isSelected(index)) selectedAudioKey = option.key
+                    }
+                }
+                C.TRACK_TYPE_TEXT -> {
+                    for (index in 0 until group.length()) {
+                        if (!group.isSupported(index)) continue
+                        val format = group.getTrackFormat(index)
+                        val label = format.label?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: format.language?.trim()?.takeIf { it.isNotEmpty() && !it.equals("und", true) }
+                                ?.uppercase(Locale.getDefault())
+                            ?: "Subtitle ${text.size + 1}"
+                        text += PlayerTrackOption(
+                            key = "$groupIndex:$index",
+                            label = label,
+                            group = group.mediaTrackGroup,
+                            trackIndex = index,
+                        )
+                    }
+                }
+                C.TRACK_TYPE_VIDEO -> {
+                    for (index in 0 until group.length()) {
+                        if (!group.isSupported(index)) continue
+                        val format = group.getTrackFormat(index)
+                        if (format.height > 0) detectedQuality = "${format.height}p"
+                    }
+                }
+            }
+        }
+        audioTracks = audio
+        textTracks = text
+        detectedQuality?.let { videoQualityLabel = it }
     }
 
     fun applyWindowBrightness(value: Float) {
@@ -337,6 +452,35 @@ fun PlayerScreen(
 
     LaunchedEffect(request.mediaProvider, request.mediaId, request.title) {
         onLoadRecommendations(request.title, request.mediaProvider, request.mediaId)
+    }
+
+    LaunchedEffect(playbackKey, preferredSpeed) {
+        val clamped = preferredSpeed.coerceIn(MIN_CUSTOM_SPEED, MAX_PLAYBACK_SPEED)
+        playbackSpeed = clamped
+        playback.setSpeed(clamped)
+    }
+
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onTracksChanged(tracks: Tracks) {
+                syncTracks(tracks)
+            }
+        }
+        player.addListener(listener)
+        syncTracks(player.currentTracks)
+        onDispose { player.removeListener(listener) }
+    }
+
+    LaunchedEffect(playbackEnded, request.hasNext, autoplayNext, playbackKey, countdownCancelled) {
+        if (!playbackEnded || !request.hasNext || !autoplayNext || countdownCancelled) {
+            return@LaunchedEffect
+        }
+        countdownSeconds = 5
+        while (countdownSeconds > 0) {
+            delay(1_000L)
+            countdownSeconds -= 1
+        }
+        onNext()
     }
 
     LaunchedEffect(player, scrubbing, playbackKey) {
@@ -408,7 +552,39 @@ fun PlayerScreen(
                     setKeepContentOnPlayerReset(true)
                 }
             },
-            update = { it.player = player },
+            update = { playerView ->
+                playerView.player = player
+                val sizeSp = when (subtitleSize) {
+                    "small" -> 14f
+                    "large" -> 24f
+                    else -> 18f
+                }
+                val background = when (subtitleBackground) {
+                    "none" -> 0
+                    "light" -> 0xE6FAFAFA.toInt()
+                    else -> 0xB8000000.toInt()
+                }
+                val foreground = if (subtitleBackground == "light") 0xFF101010.toInt() else 0xFFFFFFFF.toInt()
+                playerView.subtitleView?.let { captionView ->
+                    captionView.setStyle(
+                        CaptionStyleCompat(
+                            foreground,
+                            background,
+                            Color.TRANSPARENT,
+                            CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                            foreground,
+                        ),
+                    )
+                    captionView.setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
+                    captionView.setBottomPaddingFraction(
+                        when (subtitlePosition) {
+                            "lower" -> 0.035f
+                            "middle" -> 0.24f
+                            else -> 0.09f
+                        },
+                    )
+                }
+            },
         )
 
         val gestureModifier = when {
@@ -750,11 +926,26 @@ fun PlayerScreen(
             exit = fadeOut(tween(Motion.Fast)),
             modifier = Modifier.align(Alignment.Center),
         ) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(48.dp),
-                color = MaterialTheme.colorScheme.primary,
-                strokeWidth = 4.dp,
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(48.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    strokeWidth = 4.dp,
+                )
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.55f),
+                    contentColor = Color.White,
+                ) {
+                    Text(
+                        "Buffering…",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    )
+                }
+            }
         }
 
         androidx.compose.animation.AnimatedVisibility(
@@ -783,6 +974,75 @@ fun PlayerScreen(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
+                }
+            }
+        }
+
+        androidx.compose.animation.AnimatedVisibility(
+            visible = playbackEnded && request.hasNext && !locked,
+            enter = fadeIn(tween(Motion.Fast)),
+            exit = fadeOut(tween(Motion.Fast)),
+            modifier = Modifier.align(Alignment.Center).padding(horizontal = 20.dp),
+        ) {
+            Surface(
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.96f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                tonalElevation = 6.dp,
+            ) {
+                Column(
+                    modifier = Modifier.widthIn(max = 340.dp).padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        "Episode finished",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        when {
+                            !autoplayNext -> "Autoplay is off"
+                            countdownCancelled -> "Autoplay cancelled"
+                            else -> "Next episode in ${countdownSeconds}s"
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FocusButton(
+                            onClick = {
+                                countdownCancelled = true
+                                onNext()
+                            },
+                            enabled = !navigation.switching,
+                            shape = CircleShape,
+                        ) {
+                            Text("Play now", fontWeight = FontWeight.Bold)
+                        }
+                        FocusTextButton(
+                            onClick = { countdownCancelled = true },
+                        ) {
+                            Text("Cancel")
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    FocusTextButton(
+                        onClick = {
+                            val next = !autoplayNext
+                            countdownCancelled = !next
+                            onAutoplayNextChange(next)
+                        },
+                    ) {
+                        Text(
+                            if (autoplayNext) "Turn autoplay off" else "Turn autoplay on",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
                 }
             }
         }
@@ -911,6 +1171,11 @@ fun PlayerScreen(
                                 modifier = Modifier.padding(start = 6.dp),
                             )
                         }
+                        Spacer(Modifier.width(8.dp))
+                        PlayerStatusPill(
+                            quality = videoQualityLabel ?: "Auto",
+                            buffering = buffering,
+                        )
                         if (zoom > 1.01f) {
                             Spacer(Modifier.width(4.dp))
                             PlayerIconButton(
@@ -944,6 +1209,11 @@ fun PlayerScreen(
                             },
                         )
                     } else {
+                        Spacer(Modifier.width(8.dp))
+                        PlayerStatusPill(
+                            quality = videoQualityLabel ?: "Auto",
+                            buffering = buffering,
+                        )
                         Spacer(Modifier.weight(1f))
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             PlayerIconButton(
@@ -1021,10 +1291,23 @@ fun PlayerScreen(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             )
                         }
-                        SpeedPicker(
-                            speed = playbackSpeed,
-                            onSpeedSelected = { selectSpeed(it) },
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            PlayerTrackPickers(
+                                audioTracks = audioTracks,
+                                textTracks = textTracks,
+                                selectedAudioKey = selectedAudioKey,
+                                subtitlesEnabled = subtitlesEnabled,
+                                onSelectAudio = { applyAudioTrack(it) },
+                                onSelectSubtitle = { applySubtitleTrack(it) },
+                            )
+                            SpeedPicker(
+                                speed = playbackSpeed,
+                                onSpeedSelected = { selectSpeed(it) },
+                            )
+                        }
                     }
                     Spacer(Modifier.height(2.dp))
                     Row(
@@ -1125,6 +1408,15 @@ fun PlayerScreen(
                                 maxLines = 1,
                             )
                             Spacer(Modifier.weight(1f))
+                            PlayerTrackPickers(
+                                audioTracks = audioTracks,
+                                textTracks = textTracks,
+                                selectedAudioKey = selectedAudioKey,
+                                subtitlesEnabled = subtitlesEnabled,
+                                onSelectAudio = { applyAudioTrack(it) },
+                                onSelectSubtitle = { applySubtitleTrack(it) },
+                                compact = true,
+                            )
                             SpeedPicker(
                                 speed = playbackSpeed,
                                 onSpeedSelected = { selectSpeed(it) },
@@ -1302,7 +1594,7 @@ private fun SlimTimelineScrubber(
     val shown = (localValue ?: value).coerceIn(0f, 1f)
     Box(
         modifier = modifier
-            .height(20.dp)
+            .height(30.dp)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -1344,8 +1636,8 @@ private fun SlimTimelineScrubber(
             val horizontalPad = 5.dp.toPx()
             val startX = horizontalPad
             val endX = size.width - horizontalPad
-            val trackHeight = 2.5.dp.toPx()
-            val trackY = size.height - 4.dp.toPx()
+            val trackHeight = 4.dp.toPx()
+            val trackY = size.height - 7.dp.toPx()
             val radius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
             drawRoundRect(
                 color = trackColor,
@@ -1360,14 +1652,12 @@ private fun SlimTimelineScrubber(
                 size = Size(progressWidth, trackHeight),
                 cornerRadius = radius,
             )
-            if (dragging) {
-                val thumbRadius = 4.5.dp.toPx()
-                drawCircle(
-                    color = Color.White,
-                    radius = thumbRadius,
-                    center = Offset(startX + (endX - startX) * shown, trackY),
-                )
-            }
+            val thumbRadius = if (dragging) 6.5.dp.toPx() else 4.5.dp.toPx()
+            drawCircle(
+                color = Color.White,
+                radius = thumbRadius,
+                center = Offset(startX + (endX - startX) * shown, trackY),
+            )
         }
     }
 }
@@ -1804,6 +2094,138 @@ private fun PlayerOverlayFilledIconButton(
         focusRingColor = Color.White,
         content = content,
     )
+}
+
+@Composable
+private fun PlayerStatusPill(
+    quality: String,
+    buffering: Boolean,
+) {
+    Surface(
+        shape = CircleShape,
+        color = Color.Black.copy(alpha = 0.55f),
+        contentColor = Color.White,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (buffering) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(10.dp),
+                    color = Color.White,
+                    strokeWidth = 1.5.dp,
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            Text(
+                if (buffering) "Buffering" else quality,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerTrackPickers(
+    audioTracks: List<PlayerTrackOption>,
+    textTracks: List<PlayerTrackOption>,
+    selectedAudioKey: String?,
+    subtitlesEnabled: Boolean,
+    onSelectAudio: (PlayerTrackOption) -> Unit,
+    onSelectSubtitle: (PlayerTrackOption?) -> Unit,
+    compact: Boolean = false,
+) {
+    if (audioTracks.size <= 1 && textTracks.isEmpty()) return
+    val colors = MaterialTheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        if (audioTracks.size > 1) {
+            var expanded by remember { mutableStateOf(false) }
+            Box {
+                PlayerOverlayIconButton(onClick = { expanded = true }) {
+                    Icon(
+                        Icons.Rounded.Audiotrack,
+                        contentDescription = "Audio track",
+                        tint = Color.White,
+                        modifier = Modifier.size(if (compact) 20.dp else 24.dp),
+                    )
+                }
+                DropdownMenu(
+                    expanded = expanded,
+                    onDismissRequest = { expanded = false },
+                ) {
+                    audioTracks.forEach { option ->
+                        val selected = option.key == selectedAudioKey
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    option.label,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selected) colors.primary else colors.onSurface,
+                                )
+                            },
+                            onClick = {
+                                expanded = false
+                                onSelectAudio(option)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        if (textTracks.isNotEmpty()) {
+            var expanded by remember { mutableStateOf(false) }
+            Box {
+                PlayerOverlayIconButton(onClick = { expanded = true }) {
+                    Icon(
+                        Icons.Rounded.Subtitles,
+                        contentDescription = "Subtitles",
+                        tint = if (subtitlesEnabled) Color.White else Color.White.copy(alpha = 0.5f),
+                        modifier = Modifier.size(if (compact) 20.dp else 24.dp),
+                    )
+                }
+                DropdownMenu(
+                    expanded = expanded,
+                    onDismissRequest = { expanded = false },
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                if (subtitlesEnabled) "Off" else "Off (current)",
+                                color = if (!subtitlesEnabled) colors.primary else colors.onSurface,
+                                fontWeight = if (!subtitlesEnabled) FontWeight.Bold else FontWeight.Normal,
+                            )
+                        },
+                        onClick = {
+                            expanded = false
+                            onSelectSubtitle(null)
+                        },
+                    )
+                    textTracks.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option.label) },
+                            onClick = {
+                                expanded = false
+                                onSelectSubtitle(option)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

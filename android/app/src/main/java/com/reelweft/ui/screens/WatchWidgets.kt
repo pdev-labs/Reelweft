@@ -288,6 +288,16 @@ internal fun ContinueWatchingCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                entry.nextEpisodeLabel?.takeIf { it.isNotBlank() }?.let { next ->
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "Up next · $next",
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
                 LinearProgressIndicator(
                     progress = { watchProgressFraction(entry.positionMs, entry.durationMs) },

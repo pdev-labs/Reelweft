@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.History
@@ -103,6 +104,8 @@ import com.reelweft.ui.components.PreferenceSwitchRow
 import com.reelweft.ui.components.ProviderPickerDialog
 import com.reelweft.ui.components.formatBytes
 import com.reelweft.download.DownloadPreferences
+import com.reelweft.player.PlayerPreferences
+import com.reelweft.player.PlayerPreferencesStore
 import com.reelweft.download.DownloadPreferencesStore
 import com.reelweft.ui.theme.AppearanceSettings
 import com.reelweft.ui.theme.MiniPlayerStyle
@@ -113,6 +116,7 @@ import com.reelweft.update.UpdateChannel
 fun SettingsScreen(viewModel: AppViewModel) {
     val appearance by viewModel.appearance.collectAsStateWithLifecycle()
     val downloadPreferences by viewModel.downloadPreferences.collectAsStateWithLifecycle()
+    val playerPreferences by viewModel.playerPreferences.collectAsStateWithLifecycle()
     val history by viewModel.searchHistory.collectAsStateWithLifecycle()
     val defaultProvider by viewModel.defaultSearchProvider.collectAsStateWithLifecycle()
     val netMirrorUrl by viewModel.netMirrorUrl.collectAsStateWithLifecycle()
@@ -196,7 +200,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
             }
             item(key = "playback", contentType = "card") {
                 SettingsReveal(2) {
-                    PlaybackCard(appearance, viewModel) { infoGuide = SettingsGuide.Player }
+                    PlaybackCard(appearance, playerPreferences, viewModel) { infoGuide = SettingsGuide.Player }
                 }
             }
             item(key = "downloads", contentType = "card") {
@@ -638,7 +642,12 @@ private fun SearchHistoryCard(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PlaybackCard(appearance: AppearanceSettings, viewModel: AppViewModel, onInfo: () -> Unit) {
+private fun PlaybackCard(
+    appearance: AppearanceSettings,
+    playerPreferences: PlayerPreferences,
+    viewModel: AppViewModel,
+    onInfo: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     Card(
         shape = MaterialTheme.shapes.extraLarge,
@@ -690,6 +699,62 @@ private fun PlaybackCard(appearance: AppearanceSettings, viewModel: AppViewModel
             Spacer(Modifier.height(8.dp))
             Text(
                 "Video only shows a small floating video like YouTube. Video with title keeps the title, episode and source next to the video.",
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Spacer(Modifier.height(16.dp))
+            PreferenceSwitchRow(
+                title = "Autoplay next episode",
+                detail = "When an episode ends, show a 5-second countdown with Play now and Cancel. Turn this off to always stop at the end.",
+                checked = playerPreferences.autoplayNext,
+                enabled = true,
+                onCheckedChange = viewModel::setAutoplayNext,
+            )
+            Spacer(Modifier.height(16.dp))
+            Text("Subtitle size", color = colors.onSurface, style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            val sizes = PlayerPreferencesStore.SUBTITLE_SIZES
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                sizes.forEachIndexed { index, value ->
+                    FocusSegmentedButton(
+                        selected = playerPreferences.subtitleSize == value,
+                        onClick = { viewModel.setSubtitleSize(value) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = sizes.size),
+                        label = PlayerPreferencesStore.subtitleSizeLabel(value),
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Text("Subtitle background", color = colors.onSurface, style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            val backgrounds = PlayerPreferencesStore.SUBTITLE_BACKGROUNDS
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                backgrounds.forEachIndexed { index, value ->
+                    FocusSegmentedButton(
+                        selected = playerPreferences.subtitleBackground == value,
+                        onClick = { viewModel.setSubtitleBackground(value) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = backgrounds.size),
+                        label = PlayerPreferencesStore.subtitleBackgroundLabel(value),
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Text("Subtitle position", color = colors.onSurface, style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            val positions = PlayerPreferencesStore.SUBTITLE_POSITIONS
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                positions.forEachIndexed { index, value ->
+                    FocusSegmentedButton(
+                        selected = playerPreferences.subtitlePosition == value,
+                        onClick = { viewModel.setSubtitlePosition(value) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = positions.size),
+                        label = PlayerPreferencesStore.subtitlePositionLabel(value),
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Playback speed and your last chosen quality are remembered for future titles. Subtitles use these size, background and position settings in the player.",
                 color = colors.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -1452,7 +1517,7 @@ private fun SettingsGuideDialog(
                     "Before a batch starts Reelweft checks free space and warns you if it looks tight. Completed files are checked to make sure they exist and are not empty. Use Pause all, Resume all or Retry failed in Downloads to manage the queue.",
                 ),
             )
-        },
+        }
         SettingsGuide.DefaultProvider -> {
             title = "Default search provider"
             sections = listOf(

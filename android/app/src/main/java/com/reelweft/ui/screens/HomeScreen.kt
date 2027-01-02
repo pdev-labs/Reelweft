@@ -89,6 +89,7 @@ import com.reelweft.data.HomeRecommendationRow
 import com.reelweft.data.catalogItemMatchesProvider
 import com.reelweft.data.providerOptions
 import com.reelweft.data.providerLabel
+import com.reelweft.data.continueWatchingEntries
 import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.HeightSize
 import com.reelweft.ui.HomeTab
@@ -126,6 +127,16 @@ fun HomeScreen(viewModel: AppViewModel) {
     val update by viewModel.updateUi.collectAsStateWithLifecycle()
     val customProviders by viewModel.customProviders.collectAsStateWithLifecycle()
     val homeProvider by viewModel.homeProvider.collectAsStateWithLifecycle()
+    val watchHistory by viewModel.watchHistory.collectAsStateWithLifecycle()
+    val resumingWatchKey by viewModel.resumingWatchKey.collectAsStateWithLifecycle()
+    val continueWatching = remember(watchHistory, homeProvider, customProviders) {
+        val entries = continueWatchingEntries(watchHistory, 10)
+        if (homeProvider == ALL_PROVIDER) {
+            entries
+        } else {
+            entries.filter { entry -> entry.provider == homeProvider }
+        }
+    }
     val providers = remember(customProviders) { providerOptions(customProviders) }
     val colors = MaterialTheme.colorScheme
     val windowLayout = rememberWindowLayout()
@@ -362,6 +373,51 @@ fun HomeScreen(viewModel: AppViewModel) {
                                             onLongClick = { viewModel.openTitleActions(it) },
                                             onMenuClick = { viewModel.openTitleActions(it) },
                                         )
+                                    }
+                                }
+                                if (continueWatching.isNotEmpty()) {
+                                    item(
+                                        key = "continue-header",
+                                        span = { GridItemSpan(maxLineSpan) },
+                                        contentType = "header",
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(
+                                                    "Continue watching",
+                                                    color = colors.onSurface,
+                                                    style = MaterialTheme.typography.titleLarge,
+                                                )
+                                                Text(
+                                                    "Pick up where you left off",
+                                                    color = colors.onSurfaceVariant,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                )
+                                            }
+                                            FocusTextButton(onClick = viewModel::openWatchHistory) {
+                                                Text("History")
+                                            }
+                                        }
+                                    }
+                                    item(
+                                        key = "continue-row:$homeProvider",
+                                        span = { GridItemSpan(maxLineSpan) },
+                                        contentType = "continue-row",
+                                    ) {
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            lazyRowItems(continueWatching, key = { it.key }) { entry ->
+                                                ContinueWatchingCard(
+                                                    entry = entry,
+                                                    resuming = resumingWatchKey == entry.key,
+                                                    onClick = { viewModel.resumeWatchEntry(entry) },
+                                                    onActions = { viewModel.openTitleActions(entry.toCatalogItem()) },
+                                                    modifier = Modifier.animateItem(),
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                                 if (state.error != null) {
