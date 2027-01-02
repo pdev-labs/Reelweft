@@ -361,7 +361,7 @@ fun HomeScreen(viewModel: AppViewModel) {
                                         )
                                         Spacer(Modifier.height(2.dp))
                                         Text(
-                                            "Fresh picks woven from MovieBox and your enabled add-ons",
+                                            "Fresh picks woven from all the providers and your enabled add-ons",
                                             color = colors.onSurfaceVariant,
                                             style = MaterialTheme.typography.bodySmall,
                                         )
