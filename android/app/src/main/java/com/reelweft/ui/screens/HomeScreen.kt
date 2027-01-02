@@ -60,6 +60,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -99,6 +100,7 @@ import com.reelweft.ui.components.FocusSurface
 import com.reelweft.ui.components.FocusTextButton
 import com.reelweft.ui.components.HomeLoadingSkeleton
 import com.reelweft.ui.components.MaterialYouPullToRefreshBox
+import com.reelweft.ui.components.MoveToTopButton
 import com.reelweft.ui.components.PosterCard
 import com.reelweft.ui.components.SkeletonPosterCard
 import com.reelweft.ui.components.WavyCircularProgressIndicator
@@ -109,6 +111,7 @@ import com.reelweft.ui.rememberInteractionScale
 import com.reelweft.ui.rememberScreenTitleStyle
 import com.reelweft.ui.rememberWindowLayout
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -137,11 +140,18 @@ fun HomeScreen(viewModel: AppViewModel) {
         else -> 2.4f
     }
     val gridState = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
     val shouldLoadMore by remember {
         derivedStateOf {
             val info = gridState.layoutInfo
             val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: return@derivedStateOf false
             info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - 8
+        }
+    }
+    val showMoveToTop by remember {
+        derivedStateOf {
+            gridState.firstVisibleItemIndex > 4 ||
+                (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset > 480)
         }
     }
     LaunchedEffect(state.shuffleSeed) {
@@ -399,6 +409,16 @@ fun HomeScreen(viewModel: AppViewModel) {
                 }
             }
         }
+        MoveToTopButton(
+            visible = showMoveToTop && state.items.isNotEmpty(),
+            onClick = { scope.launch { gridState.animateScrollToItem(0) } },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(
+                    end = spacing.horizontal,
+                    bottom = if (dockClearance != 0.dp) dockClearance + 12.dp else spacing.bottom,
+                ),
+        )
     }
 }
 

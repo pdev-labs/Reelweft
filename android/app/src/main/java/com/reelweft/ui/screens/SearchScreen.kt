@@ -64,6 +64,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -106,11 +107,13 @@ import com.reelweft.ui.components.FocusIconButton
 import com.reelweft.ui.components.FocusTextButton
 import com.reelweft.ui.components.MaterialYouPullToRefreshBox
 import com.reelweft.ui.components.MaterialYouVoiceSearchButton
+import com.reelweft.ui.components.MoveToTopButton
 import com.reelweft.ui.components.VoiceSearchDialog
 import com.reelweft.ui.components.PosterCard
 import com.reelweft.ui.components.PosterGridSkeleton
 import com.reelweft.ui.components.WavyCircularProgressIndicator
 import com.reelweft.ui.rememberInteractionScale
+import kotlinx.coroutines.launch
 
 private enum class SearchPane { Suggestions, History, Loading, Error, Results, Empty }
 
@@ -143,6 +146,7 @@ fun SearchScreen(viewModel: AppViewModel) {
     var showClearHistory by remember { mutableStateOf(false) }
     var showVoiceDialog by remember { mutableStateOf(false) }
     val gridState = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
     val shouldLoadMore by remember {
         derivedStateOf {
             val info = gridState.layoutInfo
@@ -201,6 +205,14 @@ fun SearchScreen(viewModel: AppViewModel) {
             !state.loadingMore && state.loadMoreError == null && state.data.isNotEmpty()
         ) {
             viewModel.loadMoreSearch()
+        }
+    }
+    val showMoveToTop by remember {
+        derivedStateOf {
+            pane == SearchPane.Results && (
+                gridState.firstVisibleItemIndex > 4 ||
+                    (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset > 480)
+                )
         }
     }
     LaunchedEffect(pane, isTv) {
@@ -556,6 +568,16 @@ fun SearchScreen(viewModel: AppViewModel) {
                 }
             }
         }
+        MoveToTopButton(
+            visible = showMoveToTop,
+            onClick = { scope.launch { gridState.animateScrollToItem(0) } },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(
+                    end = spacing.horizontal,
+                    bottom = if (dockClearance != 0.dp) dockClearance + 12.dp else spacing.bottom,
+                ),
+        )
     }
 
     if (showClearHistory) {
