@@ -584,12 +584,12 @@ private fun TabPager(
     val latestOnSelectTab by rememberUpdatedState(onSelectTab)
     LaunchedEffect(activeTab) {
         val target = activeTab.ordinal.coerceIn(tabs.indices)
-        if (pagerState.currentPage != target) {
+        if (pagerState.targetPage != target) {
             pagerState.animateScrollToPage(target)
         }
     }
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.settledPage }
+        snapshotFlow { pagerState.targetPage }
             .distinctUntilChanged()
             .collect { page ->
                 val tab = tabs.getOrNull(page) ?: return@collect
