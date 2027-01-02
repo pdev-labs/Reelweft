@@ -580,6 +580,8 @@ private fun TabPager(
         initialPage = activeTab.ordinal.coerceIn(tabs.indices),
         pageCount = { tabs.size },
     )
+    val latestActiveTab by rememberUpdatedState(activeTab)
+    val latestOnSelectTab by rememberUpdatedState(onSelectTab)
     LaunchedEffect(activeTab) {
         val target = activeTab.ordinal.coerceIn(tabs.indices)
         if (pagerState.currentPage != target) {
@@ -591,7 +593,7 @@ private fun TabPager(
             .distinctUntilChanged()
             .collect { page ->
                 val tab = tabs.getOrNull(page) ?: return@collect
-                if (tab != activeTab) onSelectTab(tab)
+                if (tab != latestActiveTab) latestOnSelectTab(tab)
             }
     }
     HorizontalPager(
