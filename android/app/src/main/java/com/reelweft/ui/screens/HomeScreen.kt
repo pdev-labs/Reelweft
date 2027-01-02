@@ -580,9 +580,13 @@ private fun FeaturedCarousel(
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     val count = items.size
+    // A virtual multi-cycle pager keeps swiping and auto-advance looping forever:
+    // page indexes always map back to `items[page % count]`.
+    val cycleStart = 500
+    val totalPages = if (count > 1) count * 1000 else 1
     val pagerState = rememberPagerState(
-        initialPage = if (count > 1) 5000 - (5000 % count) else 0,
-        pageCount = { if (count > 1) 10000 else 1 },
+        initialPage = if (count > 1) cycleStart * count else 0,
+        pageCount = { totalPages },
     )
     val lifecycleOwner = LocalLifecycleOwner.current
     var lifecycleActive by remember { mutableStateOf(true) }
@@ -600,7 +604,6 @@ private fun FeaturedCarousel(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val currentIndex = pagerState.currentPage % count
-    val paused = pagerState.isScrollInProgress || hasFocus
     val nextPoster = items[(currentIndex + 1) % count].posterUrl
     LaunchedEffect(nextPoster, context) {
         if (!nextPoster.isNullOrBlank()) {
@@ -614,19 +617,24 @@ private fun FeaturedCarousel(
             }
         }
     }
-    LaunchedEffect(count, lifecycleActive, paused) {
-        if (count <= 1 || !lifecycleActive || paused) return@LaunchedEffect
+    LaunchedEffect(count, lifecycleActive, hasFocus) {
+        if (count <= 1 || !lifecycleActive || hasFocus) return@LaunchedEffect
         while (true) {
-            delay(4500)
-            if (!pagerState.isScrollInProgress && !hasFocus) {
-                pagerState.animateScrollToPage(
-                    page = pagerState.currentPage + 1,
-                    animationSpec = tween(
-                        durationMillis = 680,
-                        easing = FastOutSlowInEasing,
-                    ),
-                )
+            delay(4200)
+            if (pagerState.isScrollInProgress) continue
+            val next = pagerState.currentPage + 1
+            if (next >= totalPages) {
+                // Wrap invisibly to the middle cycle, aligned to the same first item.
+                pagerState.scrollToPage(cycleStart * count)
+                continue
             }
+            pagerState.animateScrollToPage(
+                page = next,
+                animationSpec = tween(
+                    durationMillis = 620,
+                    easing = FastOutSlowInEasing,
+                ),
+            )
         }
     }
 
