@@ -5,7 +5,9 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Rational
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -14,11 +16,40 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reelweft.ui.AppViewModel
+import com.reelweft.ui.TvDirectionKeyFilter
 import com.reelweft.ui.ReelweftApp
 import com.reelweft.ui.theme.ReelweftTheme
 
 class MainActivity : ComponentActivity() {
     private val viewModel: AppViewModel by viewModels()
+    private val tvDirectionFilter = TvDirectionKeyFilter()
+
+    private fun isTelevision(): Boolean =
+        (resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) ==
+            Configuration.UI_MODE_TYPE_TELEVISION
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (isTelevision() && tvDirectionFilter.shouldConsume(
+                keyCode = event.keyCode,
+                action = event.action,
+                repeatCount = event.repeatCount,
+                now = SystemClock.uptimeMillis(),
+            )
+        ) {
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onPause() {
+        tvDirectionFilter.reset()
+        super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        if (!hasFocus) tvDirectionFilter.reset()
+        super.onWindowFocusChanged(hasFocus)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

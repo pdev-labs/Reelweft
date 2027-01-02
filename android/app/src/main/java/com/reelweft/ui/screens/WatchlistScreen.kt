@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.HomeTab
 import com.reelweft.ui.components.EmptyState
+import com.reelweft.ui.components.FocusSurface
 
 @Composable
 fun WatchlistScreen(viewModel: AppViewModel) {
@@ -49,10 +50,12 @@ fun WatchlistScreen(viewModel: AppViewModel) {
         ) {
             item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
+                    FocusSurface(
                         onClick = { viewModel.selectTab(HomeTab.YOU) },
                         shape = CircleShape,
                         color = colors.surfaceContainerHigh,
+                        pressedScale = 0.9f,
+                        focusedScale = 1.08f,
                     ) {
                         Icon(
                             Icons.AutoMirrored.Rounded.ArrowBack,

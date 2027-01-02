@@ -83,7 +83,7 @@ fun ErrorState(message: String, onRetry: (() -> Unit)? = null, modifier: Modifie
         Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
         if (onRetry != null) {
             Spacer(Modifier.height(18.dp))
-            Button(onClick = onRetry, shape = MaterialTheme.shapes.large) { Text("Try again") }
+            FocusButton(onClick = onRetry) { Text("Try again") }
         }
     }
 }
@@ -115,7 +115,7 @@ fun PosterCard(
     val context = LocalContext.current
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
-    val scale = rememberInteractionScale(interactionSource, focusedScale = 1.04f)
+    val scale = rememberInteractionScale(interactionSource, pressedScale = 0.96f, focusedScale = 1.055f)
     val poster = item.posterUrl
     val imageModel = remember(poster, context) {
         if (poster.isNullOrBlank()) {
@@ -148,7 +148,7 @@ fun PosterCard(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = if (focused) BorderStroke(2.dp, colors.primary) else null,
+        border = if (focused) BorderStroke(3.dp, colors.primary) else null,
     ) {
         Box(
             modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(colors.surfaceVariant),
@@ -178,12 +178,15 @@ fun PosterCard(
                 ),
             )
             if (onMenuClick != null) {
-                Surface(
+                FocusSurface(
                     onClick = onMenuClick,
                     modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
                     shape = CircleShape,
                     color = Color.Black.copy(alpha = 0.62f),
                     contentColor = Color.White,
+                    focusRingColor = Color.White,
+                    pressedScale = 0.88f,
+                    focusedScale = 1.1f,
                 ) {
                     Icon(
                         Icons.Rounded.MoreVert,

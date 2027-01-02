@@ -21,13 +21,17 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -82,6 +86,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -109,6 +116,8 @@ import com.reelweft.ui.screens.TitleActionsHost
 import com.reelweft.ui.screens.WatchHistoryScreen
 import com.reelweft.ui.screens.WatchlistScreen
 import com.reelweft.ui.screens.YouScreen
+import com.reelweft.ui.components.FocusIconButton
+import com.reelweft.ui.components.FocusSurface
 import com.reelweft.ui.theme.MiniPlayerStyle
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -252,40 +261,65 @@ fun ReelweftApp(
                     ) { innerPadding ->
                         Row(Modifier.fillMaxSize().padding(innerPadding)) {
                             if (useRail && tabScreen) {
-                                NavigationRail(containerColor = colors.surfaceContainer) {
-                                    destinations.forEach { destination ->
-                                        val selected = activeTab == destination.tab
-                                        NavigationRailItem(
-                                            selected = selected,
-                                            onClick = { viewModel.selectTab(destination.tab) },
-                                            icon = { Icon(destination.icon, contentDescription = destination.label) },
-                                            label = { Text(destination.label) },
-                                            colors = NavigationRailItemDefaults.colors(
-                                                selectedIconColor = colors.onSecondaryContainer,
-                                                selectedTextColor = colors.onSurface,
-                                                indicatorColor = colors.secondaryContainer,
-                                                unselectedIconColor = colors.onSurfaceVariant,
-                                                unselectedTextColor = colors.onSurfaceVariant,
-                                            ),
-                                        )
-                                    }
-                                }
+                                TvNavigationRail(
+                                    destinations = destinations,
+                                    selectedTab = activeTab,
+                                    onSelect = viewModel::selectTab,
+                                    requestInitialFocus = isTv,
+                                )
                             }
                             Box(Modifier.weight(1f).fillMaxHeight()) {
                                 if (tabScreen) {
-                                    TabPager(
-                                        activeTab = activeTab,
-                                        onSelectTab = viewModel::selectTab,
-                                        viewModel = viewModel,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
+                                    if (isTv) {
+                                        TvTabHost(
+                                            activeTab = activeTab,
+                                            viewModel = viewModel,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    } else {
+                                        TabPager(
+                                            activeTab = activeTab,
+                                            onSelectTab = viewModel::selectTab,
+                                            viewModel = viewModel,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
                                 } else {
                                     AnimatedContent(
                                         targetState = screen,
                                         transitionSpec = {
-                                            (fadeIn(tween(Motion.Medium)) +
-                                                slideInHorizontally(tween(Motion.Medium)) { it / 12 })
-                                                .togetherWith(fadeOut(tween(Motion.Fast)))
+                                            when {
+                                                targetState is Screen.Settings -> {
+                                                    (fadeIn(tween(Motion.Medium)) +
+                                                        slideInHorizontally(tween(Motion.Medium)) { it / 5 } +
+                                                        scaleIn(
+                                                            initialScale = 0.96f,
+                                                            animationSpec = spring(
+                                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                                stiffness = Spring.StiffnessMediumLow,
+                                                            ),
+                                                        ))
+                                                        .togetherWith(
+                                                            fadeOut(tween(Motion.Fast)) +
+                                                                slideOutHorizontally(tween(Motion.Medium)) { -it / 10 } +
+                                                                scaleOut(targetScale = 0.98f, animationSpec = tween(Motion.Fast)),
+                                                        )
+                                                }
+                                                initialState is Screen.Settings -> {
+                                                    (fadeIn(tween(Motion.Medium)) +
+                                                        slideInHorizontally(tween(Motion.Medium)) { -it / 8 })
+                                                        .togetherWith(
+                                                            fadeOut(tween(Motion.Fast)) +
+                                                                slideOutHorizontally(tween(Motion.Medium)) { it / 5 } +
+                                                                scaleOut(targetScale = 0.97f, animationSpec = tween(Motion.Fast)),
+                                                        )
+                                                }
+                                                else -> {
+                                                    (fadeIn(tween(Motion.Medium)) +
+                                                        slideInHorizontally(tween(Motion.Medium)) { it / 12 })
+                                                        .togetherWith(fadeOut(tween(Motion.Fast)))
+                                                }
+                                            }
                                         },
                                         label = "app-screen",
                                         modifier = Modifier.fillMaxSize(),
@@ -389,6 +423,113 @@ fun ReelweftApp(
             }
         }
         TitleActionsHost(viewModel)
+    }
+}
+
+@Composable
+private fun TvNavigationRail(
+    destinations: List<NavDestination>,
+    selectedTab: HomeTab,
+    onSelect: (HomeTab) -> Unit,
+    modifier: Modifier = Modifier,
+    requestInitialFocus: Boolean = false,
+) {
+    val colors = MaterialTheme.colorScheme
+    val selectedRequester = remember { FocusRequester() }
+    LaunchedEffect(requestInitialFocus) {
+        if (requestInitialFocus) {
+            runCatching { selectedRequester.requestFocus() }
+        }
+    }
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .width(96.dp)
+            .background(colors.surfaceContainer)
+            .padding(horizontal = 8.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        destinations.forEach { destination ->
+            val selected = selectedTab == destination.tab
+            val interaction = remember { MutableInteractionSource() }
+            val motion = rememberInteractionMotion(
+                interactionSource = interaction,
+                pressedScale = 0.94f,
+                focusedScale = 1.045f,
+            )
+            val itemShape = RoundedCornerShape(20.dp)
+            val border = when {
+                motion.focused -> BorderStroke(3.dp, colors.primary)
+                selected -> BorderStroke(1.5.dp, colors.primary.copy(alpha = 0.7f))
+                else -> null
+            }
+            Surface(
+                selected = selected,
+                onClick = { onSelect(destination.tab) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(68.dp)
+                    .graphicsLayer {
+                        scaleX = motion.scale
+                        scaleY = motion.scale
+                    }
+                    .then(if (selected) Modifier.focusRequester(selectedRequester) else Modifier),
+                shape = itemShape,
+                color = if (selected) colors.secondaryContainer else Color.Transparent,
+                contentColor = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                border = border,
+                interactionSource = interaction,
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(
+                        destination.icon,
+                        contentDescription = destination.label,
+                        modifier = Modifier.size(24.dp),
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        destination.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvTabHost(
+    activeTab: HomeTab,
+    viewModel: AppViewModel,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedContent(
+        targetState = activeTab,
+        transitionSpec = {
+            val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+            (fadeIn(tween(Motion.Medium)) +
+                slideInHorizontally(tween(Motion.Medium)) { (it / 10) * direction })
+                .togetherWith(
+                    fadeOut(tween(Motion.Fast)) +
+                        slideOutHorizontally(tween(Motion.Fast)) { (-it / 14) * direction },
+                )
+        },
+        label = "tv-tab",
+        modifier = modifier,
+    ) { tab ->
+        when (tab) {
+            HomeTab.HOME -> HomeScreen(viewModel)
+            HomeTab.SEARCH -> SearchScreen(viewModel)
+            HomeTab.DOWNLOADS -> DownloadsScreen(viewModel)
+            HomeTab.YOU -> YouScreen(viewModel)
+        }
     }
 }
 
@@ -535,7 +676,7 @@ private fun MiniPlayerVideoOnly(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    FocusSurface(
         onClick = onExpand,
         modifier = modifier,
         shape = RoundedCornerShape(18.dp),
@@ -543,6 +684,8 @@ private fun MiniPlayerVideoOnly(
         contentColor = Color.White,
         tonalElevation = 6.dp,
         shadowElevation = 10.dp,
+        pressedScale = 0.98f,
+        focusedScale = 1.02f,
     ) {
         Box(
             modifier = Modifier
@@ -557,6 +700,7 @@ private fun MiniPlayerVideoOnly(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .focusProperties { canFocus = false }
                     .clickable(onClick = onExpand),
             )
             Row(
@@ -572,11 +716,14 @@ private fun MiniPlayerVideoOnly(
                     .padding(horizontal = 6.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Surface(
+                FocusSurface(
                     onClick = onTogglePlay,
                     shape = CircleShape,
                     color = Color.Black.copy(alpha = 0.55f),
                     contentColor = Color.White,
+                    focusRingColor = Color.White,
+                    pressedScale = 0.88f,
+                    focusedScale = 1.1f,
                 ) {
                     Icon(
                         if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -585,11 +732,14 @@ private fun MiniPlayerVideoOnly(
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                Surface(
+                FocusSurface(
                     onClick = onClose,
                     shape = CircleShape,
                     color = Color.Black.copy(alpha = 0.55f),
                     contentColor = Color.White,
+                    focusRingColor = Color.White,
+                    pressedScale = 0.88f,
+                    focusedScale = 1.1f,
                 ) {
                     Icon(
                         Icons.Rounded.Close,
@@ -614,7 +764,7 @@ private fun MiniPlayerWithTitle(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    Surface(
+    FocusSurface(
         onClick = onExpand,
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
@@ -622,6 +772,8 @@ private fun MiniPlayerWithTitle(
         contentColor = colors.onSurface,
         tonalElevation = 6.dp,
         shadowElevation = 8.dp,
+        pressedScale = 0.985f,
+        focusedScale = 1.015f,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(6.dp),
@@ -642,6 +794,7 @@ private fun MiniPlayerWithTitle(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .focusProperties { canFocus = false }
                         .clickable(onClick = onExpand),
                 )
             }
@@ -665,11 +818,14 @@ private fun MiniPlayerWithTitle(
                 )
             }
             Spacer(Modifier.width(6.dp))
-            Surface(
+            FocusSurface(
                 onClick = onTogglePlay,
                 shape = CircleShape,
                 color = colors.primary,
                 contentColor = colors.onPrimary,
+                focusRingColor = colors.onSurface,
+                pressedScale = 0.88f,
+                focusedScale = 1.1f,
             ) {
                 Icon(
                     if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -677,7 +833,7 @@ private fun MiniPlayerWithTitle(
                     modifier = Modifier.padding(8.dp).size(20.dp),
                 )
             }
-            IconButton(onClick = onClose) {
+            FocusIconButton(onClick = onClose) {
                 Icon(
                     Icons.Rounded.Close,
                     contentDescription = "Stop playback",

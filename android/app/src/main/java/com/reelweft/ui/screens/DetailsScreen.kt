@@ -87,6 +87,12 @@ import com.reelweft.ui.PendingPlayback
 import com.reelweft.ui.WidthSize
 import com.reelweft.ui.components.DetailsLoadingSkeleton
 import com.reelweft.ui.components.ErrorState
+import com.reelweft.ui.components.FocusButton
+import com.reelweft.ui.components.FocusFilledTonalButton
+import com.reelweft.ui.components.FocusFilledTonalIconButton
+import com.reelweft.ui.components.FocusFilterChip
+import com.reelweft.ui.components.FocusOutlinedButton
+import com.reelweft.ui.components.FocusSurface
 import com.reelweft.ui.components.formatBytes
 import com.reelweft.ui.rememberWidthSize
 
@@ -125,14 +131,14 @@ fun DetailsScreen(viewModel: AppViewModel) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            FilledTonalIconButton(
+                            FocusFilledTonalIconButton(
                                 onClick = viewModel::downloadSelectedRelease,
                                 enabled = release != null && !state.resolving,
                                 modifier = Modifier.size(56.dp),
                             ) {
                                 Icon(Icons.Rounded.Download, contentDescription = "Download for offline")
                             }
-                            Button(
+                            FocusButton(
                                 onClick = viewModel::playSelectedRelease,
                                 enabled = release != null && !state.resolving,
                                 modifier = Modifier.weight(1f).height(56.dp),
@@ -235,10 +241,13 @@ private fun LazyListScope.detailsHeaderItems(
     if (showBack) {
         item(key = "back", contentType = "action") {
             val colors = MaterialTheme.colorScheme
-            Surface(
+            FocusSurface(
                 onClick = { viewModel.selectTab(viewModel.activeTab.value) },
                 shape = CircleShape,
                 color = colors.surfaceContainerHigh,
+                contentColor = colors.onSurface,
+                pressedScale = 0.9f,
+                focusedScale = 1.08f,
             ) {
                 Icon(
                     Icons.AutoMirrored.Rounded.ArrowBack,
@@ -255,13 +264,7 @@ private fun LazyListScope.detailsHeaderItems(
         val watchlist by viewModel.watchlist.collectAsStateWithLifecycle()
         val saved = watchlist.any { it.provider == loaded.id.provider && it.mediaId == loaded.id.value }
         Row(
-            Modifier
-                .fillMaxWidth()
-                .combinedClickable(
-                    onClick = {},
-                    onLongClickLabel = "Title actions",
-                    onLongClick = { viewModel.openTitleActions(loaded.toCatalogItem()) },
-                ),
+            Modifier.fillMaxWidth(),
         ) {
             AsyncImage(
                 model = loaded.posterUrl,
@@ -285,11 +288,13 @@ private fun LazyListScope.detailsHeaderItems(
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(8.dp))
-                    Surface(
+                    FocusSurface(
                         onClick = { viewModel.openTitleActions(loaded.toCatalogItem()) },
                         shape = CircleShape,
                         color = colors.surfaceContainerHigh,
                         contentColor = colors.onSurface,
+                        pressedScale = 0.9f,
+                        focusedScale = 1.08f,
                     ) {
                         Icon(
                             Icons.Rounded.MoreVert,
@@ -298,11 +303,13 @@ private fun LazyListScope.detailsHeaderItems(
                         )
                     }
                     Spacer(Modifier.width(6.dp))
-                    Surface(
+                    FocusSurface(
                         onClick = { viewModel.toggleWatchlist(loaded) },
                         shape = CircleShape,
                         color = if (saved) colors.primaryContainer else colors.surfaceContainerHigh,
                         contentColor = if (saved) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                        pressedScale = 0.9f,
+                        focusedScale = 1.08f,
                     ) {
                         Icon(
                             if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
@@ -428,25 +435,7 @@ private fun LazyListScope.detailsSourceItems(
 
 @Composable
 private fun SeasonChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = { Text(label) },
-        shape = MaterialTheme.shapes.large,
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = colors.secondaryContainer,
-            selectedLabelColor = colors.onSecondaryContainer,
-            containerColor = colors.surfaceContainerLow,
-            labelColor = colors.onSurfaceVariant,
-        ),
-        border = FilterChipDefaults.filterChipBorder(
-            enabled = true,
-            selected = selected,
-            borderColor = Color.Transparent,
-            selectedBorderColor = Color.Transparent,
-        ),
-    )
+    FocusFilterChip(selected = selected, onClick = onClick, label = label)
 }
 
 @Composable
@@ -462,12 +451,15 @@ private fun ReleaseRow(release: Release, selected: Boolean, onClick: () -> Unit)
         animationSpec = tween(Motion.Medium),
         label = "release-content",
     )
-    Surface(
+    FocusSurface(
         onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = containerColor,
         contentColor = contentColor,
         border = if (selected) BorderStroke(2.dp, colors.primary) else null,
+        pressedScale = 0.985f,
+        focusedScale = 1.015f,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
@@ -475,7 +467,7 @@ private fun ReleaseRow(release: Release, selected: Boolean, onClick: () -> Unit)
         ) {
             RadioButton(
                 selected = selected,
-                onClick = onClick,
+                onClick = null,
                 colors = RadioButtonDefaults.colors(
                     selectedColor = colors.primary,
                     unselectedColor = colors.outline,
@@ -587,19 +579,17 @@ private fun PendingPlaybackSheet(pending: PendingPlayback, viewModel: AppViewMod
                 }
                 Spacer(Modifier.height(18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
+                    FocusOutlinedButton(
                         onClick = viewModel::openInExternalPlayer,
                         modifier = Modifier.weight(1f).height(50.dp),
-                        shape = MaterialTheme.shapes.large,
                     ) {
                         Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Another app", maxLines = 1)
                     }
-                    FilledTonalButton(
+                    FocusFilledTonalButton(
                         onClick = viewModel::downloadPendingPlayback,
                         modifier = Modifier.weight(1f).height(50.dp),
-                        shape = MaterialTheme.shapes.large,
                     ) {
                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
@@ -607,10 +597,9 @@ private fun PendingPlaybackSheet(pending: PendingPlayback, viewModel: AppViewMod
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Button(
+                FocusButton(
                     onClick = viewModel::confirmPlayback,
                     modifier = Modifier.fillMaxWidth().height(52.dp),
-                    shape = MaterialTheme.shapes.large,
                 ) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(4.dp))
@@ -624,20 +613,26 @@ private fun PendingPlaybackSheet(pending: PendingPlayback, viewModel: AppViewMod
 @Composable
 private fun CaptionChoice(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .selectable(selected = selected, onClick = onClick)
-            .padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    FocusSurface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = Color.Transparent,
+        contentColor = colors.onSurface,
+        pressedScale = 0.985f,
+        focusedScale = 1.01f,
     ) {
-        RadioButton(
-            selected = selected,
-            onClick = null,
-            colors = RadioButtonDefaults.colors(selectedColor = colors.primary, unselectedColor = colors.outline),
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(label, color = if (selected) colors.onSurface else colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(
+                selected = selected,
+                onClick = null,
+                colors = RadioButtonDefaults.colors(selectedColor = colors.primary, unselectedColor = colors.outline),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(label, color = if (selected) colors.onSurface else colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+        }
     }
 }

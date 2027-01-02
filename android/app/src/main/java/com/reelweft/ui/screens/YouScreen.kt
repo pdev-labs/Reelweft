@@ -3,6 +3,8 @@ package com.reelweft.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +55,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -66,8 +69,15 @@ import com.reelweft.download.DownloadState
 import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.HomeTab
 import com.reelweft.ui.LocalNavDockClearance
+import com.reelweft.ui.rememberInteractionMotion
 import com.reelweft.ui.UpdateUi
 import com.reelweft.ui.components.CreditsFooter
+import com.reelweft.ui.components.FocusButton
+import com.reelweft.ui.components.FocusOutlinedButton
+import com.reelweft.ui.components.FocusSegmentedButton
+import com.reelweft.ui.components.FocusSurface
+import com.reelweft.ui.components.FocusTextButton
+import com.reelweft.ui.components.PreferenceSwitchRow
 import com.reelweft.ui.components.ProviderPickerDialog
 import com.reelweft.ui.components.WavyProgressIndicator
 import com.reelweft.ui.components.formatBytes
@@ -124,11 +134,23 @@ fun YouScreen(viewModel: AppViewModel) {
                         )
                     }
                     Spacer(Modifier.width(12.dp))
+                    val settingsInteraction = remember { MutableInteractionSource() }
+                    val settingsMotion = rememberInteractionMotion(
+                        interactionSource = settingsInteraction,
+                        pressedScale = 0.9f,
+                        focusedScale = 1.1f,
+                    )
                     Surface(
                         onClick = viewModel::openSettings,
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = settingsMotion.scale
+                            scaleY = settingsMotion.scale
+                        },
                         shape = CircleShape,
                         color = colors.surfaceContainerHigh,
                         contentColor = colors.onSurface,
+                        border = if (settingsMotion.focused) BorderStroke(3.dp, colors.primary) else null,
+                        interactionSource = settingsInteraction,
                     ) {
                         Icon(
                             Icons.Rounded.Settings,
@@ -238,8 +260,8 @@ fun YouScreen(viewModel: AppViewModel) {
                         modifier = Modifier.weight(1f),
                     )
                     if (watchHistory.isNotEmpty()) {
-                        TextButton(onClick = viewModel::openWatchHistory) { Text("See all") }
-                        TextButton(onClick = { confirmClearHistory = true }) { Text("Clear") }
+                        FocusTextButton(onClick = viewModel::openWatchHistory) { Text("See all") }
+                        FocusTextButton(onClick = { confirmClearHistory = true }) { Text("Clear") }
                     }
                 }
             }
@@ -261,10 +283,22 @@ fun YouScreen(viewModel: AppViewModel) {
             }
 
             item(key = "downloads-shortcut", contentType = "card") {
+                val downloadsInteraction = remember { MutableInteractionSource() }
+                val downloadsMotion = rememberInteractionMotion(
+                    interactionSource = downloadsInteraction,
+                    pressedScale = 0.985f,
+                    focusedScale = 1.015f,
+                )
                 Surface(
                     onClick = { viewModel.selectTab(HomeTab.DOWNLOADS) },
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = downloadsMotion.scale
+                        scaleY = downloadsMotion.scale
+                    },
                     shape = MaterialTheme.shapes.extraLarge,
                     color = colors.surfaceContainerLow,
+                    border = if (downloadsMotion.focused) BorderStroke(3.dp, colors.primary) else null,
+                    interactionSource = downloadsInteraction,
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(18.dp),
@@ -348,7 +382,7 @@ fun YouScreen(viewModel: AppViewModel) {
             title = { Text("Clear watch history?") },
             text = { Text("All watch history and continue-watching progress on this device will be removed. Your watchlist and downloads stay.") },
             confirmButton = {
-                TextButton(
+                FocusTextButton(
                     onClick = {
                         viewModel.clearWatchHistory()
                         confirmClearHistory = false
@@ -356,7 +390,7 @@ fun YouScreen(viewModel: AppViewModel) {
                 ) { Text("Clear all") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmClearHistory = false }) { Text("Cancel") }
+                FocusTextButton(onClick = { confirmClearHistory = false }) { Text("Cancel") }
             },
         )
     }
@@ -380,7 +414,7 @@ private fun SectionHeader(
             modifier = Modifier.weight(1f),
         )
         if (actionLabel != null) {
-            TextButton(onClick = onAction) { Text(actionLabel) }
+            FocusTextButton(onClick = onAction) { Text(actionLabel) }
         }
     }
 }
@@ -409,11 +443,13 @@ private fun PlaylistPreviewCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    Surface(
+    FocusSurface(
         onClick = onClick,
         modifier = modifier.width(220.dp),
         shape = MaterialTheme.shapes.large,
         color = colors.surfaceContainerLow,
+        pressedScale = 0.98f,
+        focusedScale = 1.025f,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -444,11 +480,13 @@ private fun PlaylistPreviewCard(
                 )
             }
             if (playlist.items.isNotEmpty()) {
-                Surface(
+                FocusSurface(
                     onClick = onPlay,
                     shape = CircleShape,
                     color = colors.primaryContainer,
                     contentColor = colors.onPrimaryContainer,
+                    pressedScale = 0.88f,
+                    focusedScale = 1.1f,
                 ) {
                     Icon(
                         Icons.Rounded.PlayArrow,
@@ -495,7 +533,7 @@ private fun QuickPreferencesCard(
                     Text("Quick preferences", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
                     Text("Common controls, also available in Settings", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
-                TextButton(onClick = viewModel::openSettings) {
+                FocusTextButton(onClick = viewModel::openSettings) {
                     Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("All settings")
@@ -504,10 +542,9 @@ private fun QuickPreferencesCard(
             Spacer(Modifier.height(16.dp))
             Text("Default search provider", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(
+            FocusOutlinedButton(
                 onClick = onChangeProvider,
                 modifier = Modifier.fillMaxWidth().height(46.dp),
-                shape = MaterialTheme.shapes.large,
             ) {
                 Text("Change provider · ${providerLabel(defaultProvider)}", fontWeight = FontWeight.SemiBold)
             }
@@ -516,12 +553,12 @@ private fun QuickPreferencesCard(
             Spacer(Modifier.height(8.dp))
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 modes.forEachIndexed { index, (mode, label) ->
-                    SegmentedButton(
+                    FocusSegmentedButton(
                         selected = appearance.themeMode == mode,
                         onClick = { viewModel.setThemeMode(mode) },
                         shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
-                        icon = {},
-                    ) { Text(label, maxLines = 1) }
+                        label = label,
+                    )
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -589,13 +626,13 @@ private fun QuickUpdatesSection(
     Spacer(Modifier.height(8.dp))
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
         UpdateChannel.entries.forEachIndexed { index, option ->
-            SegmentedButton(
+            FocusSegmentedButton(
                 selected = channel == option,
                 onClick = { viewModel.setUpdateChannel(option) },
                 enabled = !busy,
                 shape = SegmentedButtonDefaults.itemShape(index = index, count = UpdateChannel.entries.size),
-                icon = {},
-            ) { Text(option.label, maxLines = 1) }
+                label = option.label,
+            )
         }
     }
     Spacer(Modifier.height(8.dp))
@@ -656,13 +693,12 @@ private fun QuickUpdatesSection(
     }
 
     Spacer(Modifier.height(14.dp))
-    Button(
+    FocusButton(
         onClick = {
             if (update.info == null) viewModel.checkForUpdates(manual = true) else viewModel.downloadOrInstallUpdate()
         },
         enabled = !busy,
         modifier = Modifier.fillMaxWidth().height(50.dp),
-        shape = MaterialTheme.shapes.large,
     ) {
         if (update.checking || update.installing) {
             CircularProgressIndicator(
@@ -687,11 +723,10 @@ private fun QuickUpdatesSection(
         }
     }
     Spacer(Modifier.height(8.dp))
-    OutlinedButton(
+    FocusOutlinedButton(
         onClick = { viewModel.checkForUpdates(manual = true) },
         enabled = !busy,
         modifier = Modifier.fillMaxWidth().height(46.dp),
-        shape = MaterialTheme.shapes.large,
     ) {
         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
@@ -703,27 +738,5 @@ private fun QuickUpdatesSection(
     update.message?.let { message ->
         Spacer(Modifier.height(8.dp))
         Text(message, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-    }
-}
-
-@Composable
-private fun PreferenceSwitchRow(
-    title: String,
-    detail: String,
-    checked: Boolean,
-    enabled: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, color = colors.onSurface, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Text(detail, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        }
-        Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }

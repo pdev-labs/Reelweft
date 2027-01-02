@@ -1,6 +1,9 @@
 package com.reelweft.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -26,10 +29,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -42,7 +47,10 @@ import com.reelweft.data.WatchlistItem
 import com.reelweft.data.formatWatchTime
 import com.reelweft.data.watchProgressFraction
 import com.reelweft.data.watchProgressLabel
+import com.reelweft.ui.components.FocusIconButton
+import com.reelweft.ui.components.FocusSurface
 import com.reelweft.ui.components.PosterCard
+import com.reelweft.ui.rememberInteractionMotion
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -57,16 +65,29 @@ internal fun WatchHistoryRow(
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     val posterModel = rememberPosterModel(entry.posterUrl, context)
+    val interaction = remember { MutableInteractionSource() }
+    val motion = rememberInteractionMotion(
+        interactionSource = interaction,
+        pressedScale = 0.985f,
+        focusedScale = 1.015f,
+    )
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = motion.scale
+                scaleY = motion.scale
+            }
             .combinedClickable(
-                onClick = onClick,
+                interactionSource = interaction,
+                indication = LocalIndication.current,
                 onLongClickLabel = "Title actions",
                 onLongClick = onActions,
+                onClick = onClick,
             ),
         shape = MaterialTheme.shapes.large,
         color = colors.surfaceContainerLow,
+        border = if (motion.focused) BorderStroke(3.dp, colors.primary) else null,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -148,7 +169,7 @@ internal fun WatchHistoryRow(
             }
             Spacer(Modifier.width(4.dp))
             if (onActions != null) {
-                IconButton(onClick = onActions) {
+                FocusIconButton(onClick = onActions) {
                     Icon(
                         Icons.Rounded.MoreVert,
                         contentDescription = "More actions for ${entry.title}",
@@ -156,7 +177,7 @@ internal fun WatchHistoryRow(
                     )
                 }
             }
-            IconButton(onClick = onRemove) {
+            FocusIconButton(onClick = onRemove) {
                 Icon(
                     Icons.Rounded.Delete,
                     contentDescription = "Remove ${entry.title} from watch history",
@@ -179,16 +200,29 @@ internal fun ContinueWatchingCard(
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     val posterModel = rememberPosterModel(entry.posterUrl, context)
+    val interaction = remember { MutableInteractionSource() }
+    val motion = rememberInteractionMotion(
+        interactionSource = interaction,
+        pressedScale = 0.985f,
+        focusedScale = 1.015f,
+    )
     Surface(
         modifier = modifier
             .width(280.dp)
+            .graphicsLayer {
+                scaleX = motion.scale
+                scaleY = motion.scale
+            }
             .combinedClickable(
-                onClick = onClick,
+                interactionSource = interaction,
+                indication = LocalIndication.current,
                 onLongClickLabel = "Title actions",
                 onLongClick = onActions,
+                onClick = onClick,
             ),
         shape = MaterialTheme.shapes.large,
         color = colors.surfaceContainerLow,
+        border = if (motion.focused) BorderStroke(3.dp, colors.primary) else null,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -267,7 +301,7 @@ internal fun ContinueWatchingCard(
                 )
             }
             if (onActions != null) {
-                IconButton(onClick = onActions) {
+                FocusIconButton(onClick = onActions) {
                     Icon(
                         Icons.Rounded.MoreVert,
                         contentDescription = "More actions for ${entry.title}",
@@ -296,12 +330,15 @@ internal fun WatchlistPosterCard(
             cardWidth = null,
             modifier = Modifier.fillMaxWidth(),
         )
-        Surface(
+        FocusSurface(
             onClick = onRemove,
             modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
             shape = CircleShape,
             color = Color.Black.copy(alpha = 0.68f),
             contentColor = Color.White,
+            focusRingColor = Color.White,
+            pressedScale = 0.88f,
+            focusedScale = 1.1f,
         ) {
             Icon(
                 Icons.Rounded.Bookmark,

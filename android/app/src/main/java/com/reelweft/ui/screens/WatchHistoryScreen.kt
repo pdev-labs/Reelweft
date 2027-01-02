@@ -34,6 +34,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.HomeTab
 import com.reelweft.ui.components.EmptyState
+import com.reelweft.ui.components.FocusSurface
+import com.reelweft.ui.components.FocusTextButton
 
 @Composable
 fun WatchHistoryScreen(viewModel: AppViewModel) {
@@ -52,10 +54,12 @@ fun WatchHistoryScreen(viewModel: AppViewModel) {
         ) {
             item(key = "header", contentType = "header") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
+                    FocusSurface(
                         onClick = { viewModel.selectTab(HomeTab.YOU) },
                         shape = CircleShape,
                         color = colors.surfaceContainerHigh,
+                        pressedScale = 0.9f,
+                        focusedScale = 1.08f,
                     ) {
                         Icon(
                             Icons.AutoMirrored.Rounded.ArrowBack,
@@ -74,7 +78,7 @@ fun WatchHistoryScreen(viewModel: AppViewModel) {
                         )
                     }
                     if (history.isNotEmpty()) {
-                        TextButton(onClick = { confirmClear = true }) { Text("Clear all") }
+                        FocusTextButton(onClick = { confirmClear = true }) { Text("Clear all") }
                     }
                 }
             }
@@ -108,7 +112,7 @@ fun WatchHistoryScreen(viewModel: AppViewModel) {
             title = { Text("Clear watch history?") },
             text = { Text("All watch history and continue-watching progress on this device will be removed. Your watchlist and downloads stay.") },
             confirmButton = {
-                TextButton(
+                FocusTextButton(
                     onClick = {
                         viewModel.clearWatchHistory()
                         confirmClear = false
@@ -116,7 +120,7 @@ fun WatchHistoryScreen(viewModel: AppViewModel) {
                 ) { Text("Clear all") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmClear = false }) { Text("Cancel") }
+                FocusTextButton(onClick = { confirmClear = false }) { Text("Cancel") }
             },
         )
     }

@@ -84,6 +84,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonColors
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -141,6 +142,12 @@ import com.reelweft.ui.Motion
 import com.reelweft.ui.PlayerNavigation
 import com.reelweft.ui.PlayerRequest
 import com.reelweft.ui.components.ErrorState
+import com.reelweft.ui.components.FocusButton
+import com.reelweft.ui.components.FocusFilledIconButton
+import com.reelweft.ui.components.FocusFilterChip
+import com.reelweft.ui.components.FocusIconButton
+import com.reelweft.ui.components.FocusSurface
+import com.reelweft.ui.components.FocusTextButton
 import com.reelweft.ui.components.PosterCard
 import com.reelweft.ui.components.SkeletonPosterCard
 import com.reelweft.ui.components.rememberSkeletonBrush
@@ -821,7 +828,7 @@ fun PlayerScreen(
                 color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.9f),
                 contentColor = MaterialTheme.colorScheme.onSurface,
             ) {
-                IconButton(
+                FocusIconButton(
                     onClick = {
                         locked = false
                         controlsVisible = true
@@ -1011,7 +1018,7 @@ fun PlayerScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceEvenly,
                         ) {
-                            IconButton(
+                            PlayerOverlayIconButton(
                                 onClick = onPrevious,
                                 enabled = request.hasPrevious && !navigation.switching,
                                 colors = IconButtonDefaults.iconButtonColors(
@@ -1021,7 +1028,7 @@ fun PlayerScreen(
                             ) {
                                 Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous episode")
                             }
-                            IconButton(
+                            PlayerOverlayIconButton(
                                 onClick = {
                                     val target = (player.currentPosition - 10_000L).coerceAtLeast(0L)
                                     player.seekTo(target)
@@ -1032,7 +1039,7 @@ fun PlayerScreen(
                             ) {
                                 Icon(Icons.Rounded.Replay10, contentDescription = "Back 10 seconds")
                             }
-                            FilledIconButton(
+                            PlayerOverlayFilledIconButton(
                                 onClick = {
                                     if (playbackEnded) {
                                         playback.replay()
@@ -1053,7 +1060,7 @@ fun PlayerScreen(
                                     modifier = Modifier.size(30.dp),
                                 )
                             }
-                            IconButton(
+                            PlayerOverlayIconButton(
                                 onClick = {
                                     val current = player.currentPosition.coerceAtLeast(0L)
                                     val target = if (durationMs > 0) {
@@ -1069,7 +1076,7 @@ fun PlayerScreen(
                             ) {
                                 Icon(Icons.Rounded.Forward10, contentDescription = "Forward 10 seconds")
                             }
-                            IconButton(
+                            PlayerOverlayIconButton(
                                 onClick = onNext,
                                 enabled = request.hasNext && !navigation.switching,
                                 colors = IconButtonDefaults.iconButtonColors(
@@ -1080,7 +1087,7 @@ fun PlayerScreen(
                                 Icon(Icons.Rounded.SkipNext, contentDescription = "Next episode")
                             }
                         }
-                        IconButton(
+                        PlayerOverlayIconButton(
                             onClick = { setFullscreen(false) },
                             colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
                         ) {
@@ -1110,7 +1117,7 @@ fun PlayerScreen(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            IconButton(
+                            PlayerOverlayIconButton(
                                 onClick = {
                                     if (playbackEnded) {
                                         playback.replay()
@@ -1128,7 +1135,7 @@ fun PlayerScreen(
                                 )
                             }
                             if (request.hasPrevious) {
-                                IconButton(
+                                PlayerOverlayIconButton(
                                     onClick = onPrevious,
                                     enabled = !navigation.switching,
                                     colors = IconButtonDefaults.iconButtonColors(
@@ -1140,7 +1147,7 @@ fun PlayerScreen(
                                 }
                             }
                             if (request.hasNext) {
-                                IconButton(
+                                PlayerOverlayIconButton(
                                     onClick = onNext,
                                     enabled = !navigation.switching,
                                     colors = IconButtonDefaults.iconButtonColors(
@@ -1152,7 +1159,7 @@ fun PlayerScreen(
                                 }
                             }
                             Spacer(Modifier.weight(1f))
-                            IconButton(onClick = { setFullscreen(true) }) {
+                            PlayerOverlayIconButton(onClick = { setFullscreen(true) }) {
                                 Icon(
                                     Icons.Rounded.Fullscreen,
                                     contentDescription = "Fullscreen",
@@ -1225,9 +1232,8 @@ fun PlayerScreen(
                             textAlign = TextAlign.Center,
                         )
                         Spacer(Modifier.height(20.dp))
-                        Button(
+                        FocusButton(
                             onClick = onClose,
-                            shape = MaterialTheme.shapes.large,
                             modifier = Modifier.fillMaxWidth().height(50.dp),
                         ) {
                             Text("Close player", fontWeight = FontWeight.Bold)
@@ -1351,11 +1357,14 @@ private fun SpeedPicker(
     var expanded by remember { mutableStateOf(false) }
     var showCustom by remember { mutableStateOf(false) }
     Box(modifier) {
-        Surface(
+        FocusSurface(
             onClick = { expanded = true },
             shape = CircleShape,
             color = if (compact) Color.White.copy(alpha = 0.16f) else colors.secondaryContainer.copy(alpha = 0.92f),
             contentColor = if (compact) Color.White else colors.onSecondaryContainer,
+            focusRingColor = Color.White,
+            pressedScale = 0.93f,
+            focusedScale = 1.07f,
         ) {
             Text(
                 formatSpeed(speed),
@@ -1460,7 +1469,7 @@ private fun CustomSpeedDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            FocusTextButton(
                 onClick = {
                     val value = parsed
                     if (value != null && valid) {
@@ -1471,7 +1480,7 @@ private fun CustomSpeedDialog(
             ) { Text("Apply") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            FocusTextButton(onClick = onDismiss) { Text("Cancel") }
         },
     )
 }
@@ -1535,7 +1544,7 @@ private fun PlayerTitleBlock(
                 }
             }
             if (actionItem != null) {
-                IconButton(onClick = { onTitleActions(actionItem) }) {
+                FocusIconButton(onClick = { onTitleActions(actionItem) }) {
                     Icon(
                         Icons.Rounded.MoreVert,
                         contentDescription = "Title actions",
@@ -1704,25 +1713,7 @@ private fun EpisodeChoiceChip(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = { Text(label) },
-        shape = MaterialTheme.shapes.large,
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = colors.secondaryContainer,
-            selectedLabelColor = colors.onSecondaryContainer,
-            containerColor = colors.surfaceContainerLow,
-            labelColor = colors.onSurfaceVariant,
-        ),
-        border = FilterChipDefaults.filterChipBorder(
-            enabled = true,
-            selected = selected,
-            borderColor = Color.Transparent,
-            selectedBorderColor = Color.Transparent,
-        ),
-    )
+    FocusFilterChip(selected = selected, onClick = onClick, label = label)
 }
 
 @Composable
@@ -1731,15 +1722,54 @@ private fun PlayerIconButton(
     contentDescription: String,
     onClick: () -> Unit,
 ) {
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.9f),
-        contentColor = MaterialTheme.colorScheme.onSurface,
+    FocusIconButton(
+        onClick = onClick,
+        colors = IconButtonDefaults.iconButtonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.9f),
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        focusRingColor = Color.White,
     ) {
-        IconButton(onClick = onClick) {
-            Icon(icon, contentDescription = contentDescription)
-        }
+        Icon(icon, contentDescription = contentDescription)
     }
+}
+
+@Composable
+private fun PlayerOverlayIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    colors: IconButtonColors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
+    content: @Composable () -> Unit,
+) {
+    FocusIconButton(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        colors = colors,
+        focusRingColor = Color.White,
+        content = content,
+    )
+}
+
+@Composable
+private fun PlayerOverlayFilledIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    shape: androidx.compose.ui.graphics.Shape = CircleShape,
+    colors: IconButtonColors = IconButtonDefaults.filledIconButtonColors(),
+    content: @Composable () -> Unit,
+) {
+    FocusFilledIconButton(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        shape = shape,
+        colors = colors,
+        focusRingColor = Color.White,
+        content = content,
+    )
 }
 
 @Composable

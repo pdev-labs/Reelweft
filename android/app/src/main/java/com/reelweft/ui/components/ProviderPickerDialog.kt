@@ -1,6 +1,9 @@
 package com.reelweft.ui.components
 
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,11 +18,17 @@ import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.reelweft.data.PROVIDER_OPTIONS
 import com.reelweft.data.normalizeProviderId
+import com.reelweft.ui.focusOutline
+import com.reelweft.ui.rememberInteractionMotion
 
 @Composable
 fun ProviderPickerDialog(
@@ -40,17 +49,38 @@ fun ProviderPickerDialog(
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
+                val rowShape = MaterialTheme.shapes.large
                 PROVIDER_OPTIONS.forEach { option ->
+                    val interaction = remember { MutableInteractionSource() }
+                    val motion = rememberInteractionMotion(
+                        interactionSource = interaction,
+                        pressedScale = 0.98f,
+                        focusedScale = 1.02f,
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onSelect(option.id) }
-                            .padding(vertical = 4.dp),
+                            .padding(vertical = 2.dp)
+                            .graphicsLayer {
+                                scaleX = motion.scale
+                                scaleY = motion.scale
+                            }
+                            .background(
+                                if (motion.focused) colors.secondaryContainer else Color.Transparent,
+                                rowShape,
+                            )
+                            .focusOutline(motion.focused, rowShape)
+                            .clip(rowShape)
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = LocalIndication.current,
+                            ) { onSelect(option.id) }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(
                             selected = option.id == current,
-                            onClick = { onSelect(option.id) },
+                            onClick = null,
                             colors = RadioButtonDefaults.colors(
                                 selectedColor = colors.primary,
                                 unselectedColor = colors.outline,
@@ -58,7 +88,7 @@ fun ProviderPickerDialog(
                         )
                         Text(
                             option.label,
-                            color = colors.onSurface,
+                            color = if (motion.focused) colors.onSecondaryContainer else colors.onSurface,
                             style = MaterialTheme.typography.bodyLarge,
                             modifier = Modifier.padding(start = 8.dp),
                         )
@@ -67,7 +97,7 @@ fun ProviderPickerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Done") }
+            FocusTextButton(onClick = onDismiss) { Text("Done") }
         },
     )
 }

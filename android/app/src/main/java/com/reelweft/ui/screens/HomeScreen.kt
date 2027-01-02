@@ -50,7 +50,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -77,7 +76,11 @@ import com.reelweft.ui.Motion
 import com.reelweft.ui.UpdateUi
 import com.reelweft.ui.WidthSize
 import com.reelweft.ui.components.ErrorState
+import com.reelweft.ui.components.FocusButton
+import com.reelweft.ui.components.FocusSurface
+import com.reelweft.ui.components.FocusTextButton
 import com.reelweft.ui.components.HomeLoadingSkeleton
+import com.reelweft.ui.components.MaterialYouPullToRefreshBox
 import com.reelweft.ui.components.PosterCard
 import com.reelweft.ui.components.SkeletonPosterCard
 import com.reelweft.ui.rememberInteractionScale
@@ -95,7 +98,7 @@ fun HomeScreen(viewModel: AppViewModel) {
     val dockClearance = LocalNavDockClearance.current
     val picks = remember(state.data) { state.data.drop(1) }
 
-    PullToRefreshBox(
+    MaterialYouPullToRefreshBox(
         isRefreshing = state.loading && state.data.isNotEmpty(),
         onRefresh = viewModel::loadHome,
         modifier = Modifier.fillMaxSize(),
@@ -298,7 +301,7 @@ private fun SearchPrompt(onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
-    val scale = rememberInteractionScale(interactionSource, focusedScale = 1.015f)
+    val scale = rememberInteractionScale(interactionSource, pressedScale = 0.97f, focusedScale = 1.025f)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -308,7 +311,7 @@ private fun SearchPrompt(onClick: () -> Unit) {
             },
         shape = MaterialTheme.shapes.extraLarge,
         color = colors.surfaceContainerHigh,
-        border = if (focused) BorderStroke(2.dp, colors.primary) else null,
+        border = if (focused) BorderStroke(3.dp, colors.primary) else null,
     ) {
         Row(
             modifier = Modifier
@@ -353,7 +356,7 @@ private fun UpdateBanner(info: com.reelweft.update.UpdateInfo, onView: () -> Uni
                 Text("Update available", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(info.versionName, style = MaterialTheme.typography.bodySmall)
             }
-            TextButton(onClick = onView) {
+            FocusTextButton(onClick = onView) {
                 Text("View", color = colors.onTertiaryContainer, fontWeight = FontWeight.Bold)
             }
         }
@@ -374,7 +377,7 @@ private fun FeaturedHero(
     val context = LocalContext.current
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
-    val scale = rememberInteractionScale(interactionSource, focusedScale = 1.01f)
+    val scale = rememberInteractionScale(interactionSource, pressedScale = 0.985f, focusedScale = 1.018f)
     val poster = item.posterUrl
     val imageModel = remember(poster, context) {
         if (poster.isNullOrBlank()) {
@@ -405,7 +408,7 @@ private fun FeaturedHero(
         shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerHigh),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = if (focused) BorderStroke(2.dp, colors.primary) else null,
+        border = if (focused) BorderStroke(3.dp, colors.primary) else null,
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(if (wide) 2.15f else 16f / 11f)) {
             if (imageModel != null) {
@@ -430,12 +433,15 @@ private fun FeaturedHero(
                 ),
             )
             if (onMenuClick != null) {
-                Surface(
+                FocusSurface(
                     onClick = onMenuClick,
                     modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
                     shape = CircleShape,
                     color = Color.Black.copy(alpha = 0.55f),
                     contentColor = Color.White,
+                    focusRingColor = Color.White,
+                    pressedScale = 0.9f,
+                    focusedScale = 1.1f,
                 ) {
                     Icon(
                         Icons.Rounded.MoreVert,
@@ -467,7 +473,7 @@ private fun FeaturedHero(
                 val meta = listOfNotNull(item.year, if (item.mediaType == "series") "Series" else "Movie").joinToString(" · ")
                 Text(meta, color = Color.White.copy(alpha = 0.78f), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
                 Spacer(Modifier.height(16.dp))
-                Button(onClick = onClick, shape = MaterialTheme.shapes.large) {
+                FocusButton(onClick = onClick) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("View details", fontWeight = FontWeight.Bold)

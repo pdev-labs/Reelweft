@@ -50,6 +50,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reelweft.data.CatalogItem
 import com.reelweft.data.Playlist
 import com.reelweft.ui.AppViewModel
+import com.reelweft.ui.components.FocusButton
+import com.reelweft.ui.components.FocusSurface
+import com.reelweft.ui.components.FocusTextButton
 
 @Composable
 fun TitleActionsHost(viewModel: AppViewModel) {
@@ -145,11 +148,13 @@ private fun TitleActionSheet(
 @Composable
 private fun TitleMenuRow(icon: ImageVector, label: String, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(
+    FocusSurface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
         shape = MaterialTheme.shapes.large,
         color = colors.surfaceContainerHigh.copy(alpha = 0.7f),
+        pressedScale = 0.985f,
+        focusedScale = 1.015f,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
@@ -218,11 +223,13 @@ private fun AddToPlaylistSheet(
                 ) {
                     playlists.forEach { playlist ->
                         val checked = playlist.items.any { it.key == itemKey }
-                        Surface(
+                        FocusSurface(
                             onClick = { onToggle(playlist.id, !checked) },
                             modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                             shape = MaterialTheme.shapes.large,
                             color = if (checked) colors.secondaryContainer else colors.surfaceContainerHigh.copy(alpha = 0.55f),
+                            pressedScale = 0.985f,
+                            focusedScale = 1.015f,
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 14.dp, top = 4.dp, bottom = 4.dp),
@@ -260,18 +267,17 @@ private fun AddToPlaylistSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(8.dp))
-            Button(
+            FocusButton(
                 onClick = {
                     if (onCreate(newName)) newName = ""
                 },
                 enabled = newName.isNotBlank(),
                 modifier = Modifier.fillMaxWidth().height(48.dp),
-                shape = MaterialTheme.shapes.large,
             ) {
                 Text("Create and add", fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(4.dp))
-            TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) {
+            FocusTextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) {
                 Text("Done")
             }
         }

@@ -31,10 +31,12 @@ fun CreditsFooter(onOpenProfile: () -> Unit) {
     ) {
         Text("Reelweft is made by", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(8.dp))
-        Surface(
+        FocusSurface(
             onClick = onOpenProfile,
             shape = MaterialTheme.shapes.extraLarge,
             color = colors.surfaceContainerLow,
+            pressedScale = 0.98f,
+            focusedScale = 1.02f,
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),

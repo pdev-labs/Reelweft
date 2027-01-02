@@ -62,6 +62,9 @@ import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.LocalNavDockClearance
 import com.reelweft.ui.Motion
 import com.reelweft.ui.components.EmptyState
+import com.reelweft.ui.components.FocusButton
+import com.reelweft.ui.components.FocusOutlinedButton
+import com.reelweft.ui.components.FocusTextButton
 import com.reelweft.ui.components.WavyProgressIndicator
 import com.reelweft.ui.components.formatBytes
 import java.io.File
@@ -211,7 +214,7 @@ fun DownloadsScreen(viewModel: AppViewModel) {
                 Text("\"${target.title}\" will be removed from this device. This cannot be undone.")
             },
             confirmButton = {
-                TextButton(onClick = {
+                FocusTextButton(onClick = {
                     viewModel.deleteDownload(target)
                     deleteTarget = null
                 }) {
@@ -219,7 +222,7 @@ fun DownloadsScreen(viewModel: AppViewModel) {
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) {
+                FocusTextButton(onClick = { deleteTarget = null }) {
                     Text("Keep")
                 }
             },
@@ -343,14 +346,14 @@ private fun DownloadCard(
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Spacer(Modifier.height(8.dp))
-                    TextButton(onClick = onDelete) { Text("Remove entry") }
+                    FocusTextButton(onClick = onDelete) { Text("Remove entry") }
                 } else {
                     Spacer(Modifier.height(14.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Button(
+                        FocusButton(
                             onClick = onPlay,
                             modifier = Modifier.weight(1f).height(46.dp),
                             shape = MaterialTheme.shapes.large,
@@ -359,7 +362,7 @@ private fun DownloadCard(
                             Spacer(Modifier.width(5.dp))
                             Text("Play", fontWeight = FontWeight.Bold)
                         }
-                        OutlinedButton(
+                        FocusOutlinedButton(
                             onClick = onVlc,
                             modifier = Modifier.weight(1f).height(46.dp),
                             shape = MaterialTheme.shapes.large,
@@ -373,8 +376,8 @@ private fun DownloadCard(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        TextButton(onClick = onExport) { Text("Export") }
-                        TextButton(onClick = onDelete) { Text("Delete") }
+                        FocusTextButton(onClick = onExport) { Text("Export") }
+                        FocusTextButton(onClick = onDelete) { Text("Delete") }
                     }
                 }
                 return@Column
@@ -402,20 +405,20 @@ private fun DownloadCard(
             ) {
                 when (item.state) {
                     DownloadState.QUEUED, DownloadState.DOWNLOADING -> {
-                        TextButton(onClick = onPause) { Text("Pause") }
-                        TextButton(onClick = onCancel) { Text("Cancel") }
+                        FocusTextButton(onClick = onPause) { Text("Pause") }
+                        FocusTextButton(onClick = onCancel) { Text("Cancel") }
                     }
                     DownloadState.PAUSING -> {
-                        TextButton(onClick = onCancel) { Text("Cancel") }
+                        FocusTextButton(onClick = onCancel) { Text("Cancel") }
                     }
                     DownloadState.PAUSED, DownloadState.FAILED -> {
-                        TextButton(onClick = onDelete) {
+                        FocusTextButton(onClick = onDelete) {
                             Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Delete")
                         }
                         Spacer(Modifier.width(4.dp))
-                        Button(
+                        FocusButton(
                             onClick = onResume,
                             shape = MaterialTheme.shapes.large,
                         ) {

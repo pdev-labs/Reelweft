@@ -49,8 +49,6 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,7 +57,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,6 +82,10 @@ import com.reelweft.ui.LocalNavDockClearance
 import com.reelweft.ui.Motion
 import com.reelweft.ui.components.EmptyState
 import com.reelweft.ui.components.ErrorState
+import com.reelweft.ui.components.FocusFilterChip
+import com.reelweft.ui.components.FocusIconButton
+import com.reelweft.ui.components.FocusTextButton
+import com.reelweft.ui.components.MaterialYouPullToRefreshBox
 import com.reelweft.ui.components.PosterCard
 import com.reelweft.ui.components.PosterGridSkeleton
 import com.reelweft.ui.rememberInteractionScale
@@ -168,11 +169,11 @@ fun SearchScreen(viewModel: AppViewModel) {
                     trailingIcon = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (query.isNotEmpty()) {
-                                IconButton(onClick = viewModel::clearSearch) {
+                                FocusIconButton(onClick = viewModel::clearSearch) {
                                     Icon(Icons.Rounded.Close, contentDescription = "Clear search", tint = colors.onSurfaceVariant)
                                 }
                             }
-                            IconButton(onClick = { startVoiceSearch() }) {
+                            FocusIconButton(onClick = { startVoiceSearch() }) {
                                 Icon(Icons.Rounded.Mic, contentDescription = "Voice search", tint = colors.primary)
                             }
                         }
@@ -195,7 +196,7 @@ fun SearchScreen(viewModel: AppViewModel) {
                 )
             }
 
-            PullToRefreshBox(
+            MaterialYouPullToRefreshBox(
                 isRefreshing = state.loading && state.data.isNotEmpty(),
                 onRefresh = {
                     if (query.isNotBlank() && pane != SearchPane.Suggestions) {
@@ -265,23 +266,10 @@ fun SearchScreen(viewModel: AppViewModel) {
                                         val id = option.id
                                         val label = option.label
                                         val selected = provider == id
-                                        FilterChip(
+                                        FocusFilterChip(
                                             selected = selected,
                                             onClick = { viewModel.selectProvider(id) },
-                                            label = { Text(label) },
-                                            shape = MaterialTheme.shapes.large,
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = colors.secondaryContainer,
-                                                selectedLabelColor = colors.onSecondaryContainer,
-                                                containerColor = colors.surfaceContainerLow,
-                                                labelColor = colors.onSurfaceVariant,
-                                            ),
-                                            border = FilterChipDefaults.filterChipBorder(
-                                                enabled = true,
-                                                selected = selected,
-                                                borderColor = Color.Transparent,
-                                                selectedBorderColor = Color.Transparent,
-                                            ),
+                                            label = label,
                                         )
                                     }
                                 }
@@ -367,7 +355,7 @@ fun SearchScreen(viewModel: AppViewModel) {
             title = { Text("Clear search history?") },
             text = { Text("All recent searches on this device will be removed.") },
             confirmButton = {
-                TextButton(
+                FocusTextButton(
                     onClick = {
                         viewModel.clearSearchHistory()
                         showClearHistory = false
@@ -377,7 +365,7 @@ fun SearchScreen(viewModel: AppViewModel) {
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearHistory = false }) {
+                FocusTextButton(onClick = { showClearHistory = false }) {
                     Text("Cancel")
                 }
             },
@@ -412,7 +400,7 @@ private fun HistoryPanel(
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                 )
-                TextButton(onClick = onClearAll) {
+                FocusTextButton(onClick = onClearAll) {
                     Text("Clear all")
                 }
             }
@@ -424,7 +412,7 @@ private fun HistoryPanel(
                 onClick = { onPick(entry) },
                 modifier = Modifier.animateItem(),
                 trailing = {
-                    IconButton(onClick = { onDelete(entry) }) {
+                    FocusIconButton(onClick = { onDelete(entry) }) {
                         Icon(
                             Icons.Rounded.Delete,
                             contentDescription = "Remove $entry",
@@ -449,7 +437,7 @@ private fun SearchActionRow(
     val colors = MaterialTheme.colorScheme
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
-    val scale = rememberInteractionScale(interactionSource, focusedScale = 1.015f)
+    val scale = rememberInteractionScale(interactionSource, pressedScale = 0.975f, focusedScale = 1.025f)
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -460,7 +448,7 @@ private fun SearchActionRow(
         shape = MaterialTheme.shapes.large,
         color = colors.surfaceContainerLow,
         contentColor = colors.onSurface,
-        border = if (focused) BorderStroke(2.dp, colors.primary) else null,
+        border = if (focused) BorderStroke(3.dp, colors.primary) else null,
     ) {
         Row(
             modifier = Modifier

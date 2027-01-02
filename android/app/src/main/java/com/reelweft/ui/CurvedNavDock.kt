@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -155,15 +156,32 @@ private fun CurvedNavItem(
         label = "nav-icon-color",
     )
     val interactionSource = remember { MutableInteractionSource() }
+    val motion = rememberInteractionMotion(
+        interactionSource = interactionSource,
+        pressedScale = 0.93f,
+        focusedScale = 1.04f,
+    )
 
     Box(
-        modifier = modifier.selectable(
-            selected = selected,
-            onClick = onClick,
-            role = Role.Tab,
-            interactionSource = interactionSource,
-            indication = LocalIndication.current,
-        ),
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = motion.scale
+                scaleY = motion.scale
+            }
+            .then(
+                if (motion.focused) {
+                    Modifier.border(3.dp, colors.primary, RoundedCornerShape(18.dp))
+                } else {
+                    Modifier
+                },
+            )
+            .selectable(
+                selected = selected,
+                onClick = onClick,
+                role = Role.Tab,
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Column(

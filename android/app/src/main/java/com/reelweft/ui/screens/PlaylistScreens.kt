@@ -61,6 +61,11 @@ import com.reelweft.data.PlaylistItem
 import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.HomeTab
 import com.reelweft.ui.components.EmptyState
+import com.reelweft.ui.components.FocusButton
+import com.reelweft.ui.components.FocusIconButton
+import com.reelweft.ui.components.FocusOutlinedButton
+import com.reelweft.ui.components.FocusSurface
+import com.reelweft.ui.components.FocusTextButton
 import com.reelweft.ui.components.PosterCard
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -82,10 +87,12 @@ fun PlaylistsScreen(viewModel: AppViewModel) {
         ) {
             item(key = "header", contentType = "header") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
+                    FocusSurface(
                         onClick = { viewModel.selectTab(HomeTab.YOU) },
                         shape = CircleShape,
                         color = colors.surfaceContainerHigh,
+                        pressedScale = 0.9f,
+                        focusedScale = 1.08f,
                     ) {
                         Icon(
                             Icons.AutoMirrored.Rounded.ArrowBack,
@@ -104,10 +111,9 @@ fun PlaylistsScreen(viewModel: AppViewModel) {
                         )
                     }
                     Spacer(Modifier.width(10.dp))
-                    Button(
+                    FocusButton(
                         onClick = { showCreate = true },
                         shape = MaterialTheme.shapes.large,
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
@@ -173,7 +179,7 @@ fun PlaylistsScreen(viewModel: AppViewModel) {
             title = { Text("Delete \"${playlist.name}\"?") },
             text = { Text("The playlist and its ${playlist.items.size} saved ${if (playlist.items.size == 1) "title" else "titles"} will be removed. Your watchlist and history stay.") },
             confirmButton = {
-                TextButton(
+                FocusTextButton(
                     onClick = {
                         viewModel.deletePlaylist(playlist)
                         deleteTarget = null
@@ -181,7 +187,7 @@ fun PlaylistsScreen(viewModel: AppViewModel) {
                 ) { Text("Delete") }
             },
             dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
+                FocusTextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
             },
         )
     }
@@ -198,11 +204,13 @@ private fun PlaylistRow(
 ) {
     val colors = MaterialTheme.colorScheme
     var menuOpen by remember { mutableStateOf(false) }
-    Surface(
+    FocusSurface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
         color = colors.surfaceContainerLow,
+        pressedScale = 0.985f,
+        focusedScale = 1.015f,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
@@ -238,12 +246,12 @@ private fun PlaylistRow(
                 )
             }
             if (playlist.items.isNotEmpty()) {
-                IconButton(onClick = onPlay) {
+                FocusIconButton(onClick = onPlay) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = "Play ${playlist.name}", tint = colors.primary)
                 }
             }
             Box {
-                IconButton(onClick = { menuOpen = true }) {
+                FocusIconButton(onClick = { menuOpen = true }) {
                     Icon(Icons.Rounded.MoreVert, contentDescription = "Playlist actions for ${playlist.name}", tint = colors.onSurfaceVariant)
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -300,10 +308,12 @@ fun PlaylistDetailScreen(viewModel: AppViewModel, playlistId: String) {
             item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
+                        FocusSurface(
                             onClick = viewModel::backToPlaylists,
                             shape = CircleShape,
                             color = colors.surfaceContainerHigh,
+                            pressedScale = 0.9f,
+                            focusedScale = 1.08f,
                         ) {
                             Icon(
                                 Icons.AutoMirrored.Rounded.ArrowBack,
@@ -328,7 +338,7 @@ fun PlaylistDetailScreen(viewModel: AppViewModel, playlistId: String) {
                             )
                         }
                         Box {
-                            IconButton(onClick = { itemMenu = true }) {
+                            FocusIconButton(onClick = { itemMenu = true }) {
                                 Icon(Icons.Rounded.MoreVert, contentDescription = "Playlist actions", tint = colors.onSurface)
                             }
                             DropdownMenu(expanded = itemMenu, onDismissRequest = { itemMenu = false }) {
@@ -353,20 +363,18 @@ fun PlaylistDetailScreen(viewModel: AppViewModel, playlistId: String) {
                     }
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
+                        FocusButton(
                             onClick = { viewModel.playPlaylist(playlist.id) },
                             enabled = playlist.items.isNotEmpty() && openingKey == null,
                             modifier = Modifier.height(50.dp),
-                            shape = MaterialTheme.shapes.large,
                         ) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(if (openingKey != null) "Opening…" else "Play all", fontWeight = FontWeight.Bold)
                         }
-                        OutlinedButton(
+                        FocusOutlinedButton(
                             onClick = { viewModel.selectTab(HomeTab.SEARCH) },
                             modifier = Modifier.height(50.dp),
-                            shape = MaterialTheme.shapes.large,
                         ) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(6.dp))
@@ -417,7 +425,7 @@ fun PlaylistDetailScreen(viewModel: AppViewModel, playlistId: String) {
             title = { Text("Delete \"${playlist.name}\"?") },
             text = { Text("The playlist and its saved titles will be removed. Your watchlist and history stay.") },
             confirmButton = {
-                TextButton(
+                FocusTextButton(
                     onClick = {
                         viewModel.deletePlaylist(playlist)
                         deleteOpen = false
@@ -425,7 +433,7 @@ fun PlaylistDetailScreen(viewModel: AppViewModel, playlistId: String) {
                 ) { Text("Delete") }
             },
             dismissButton = {
-                TextButton(onClick = { deleteOpen = false }) { Text("Cancel") }
+                FocusTextButton(onClick = { deleteOpen = false }) { Text("Cancel") }
             },
         )
     }
@@ -448,12 +456,15 @@ private fun PlaylistItemCard(
             cardWidth = null,
             modifier = Modifier.fillMaxWidth(),
         )
-        Surface(
+        FocusSurface(
             onClick = onRemove,
             modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
             shape = CircleShape,
             color = Color.Black.copy(alpha = 0.68f),
             contentColor = Color.White,
+            focusRingColor = Color.White,
+            pressedScale = 0.88f,
+            focusedScale = 1.1f,
         ) {
             Icon(
                 Icons.Rounded.Delete,
@@ -495,13 +506,13 @@ private fun PlaylistNameDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            FocusTextButton(
                 onClick = { onConfirm(name) },
                 enabled = name.isNotBlank(),
             ) { Text(confirmLabel) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            FocusTextButton(onClick = onDismiss) { Text("Cancel") }
         },
     )
 }

@@ -3,7 +3,7 @@
     <color name="material_blue">#0B57D0</color>
     <color name="material_blue_dark">#00458F</color>
     <color name="material_cyan">#B1ECFA</color>
-    <color name="icon_background">#0B57D0</color>
+    <color name="icon_background">#D3E3FD</color>
     <color name="window_light">#F9F9FF</color>
     <color name="window_dark">#111318</color>
 </resources>
