@@ -12,17 +12,24 @@ import java.io.IOException
 
 object DownloadExporter {
     @RequiresApi(Build.VERSION_CODES.Q)
-    fun exportToMovies(context: Context, source: File, displayName: String): Uri {
+    fun exportToMovies(
+        context: Context,
+        source: File,
+        displayName: String,
+        folders: List<String> = emptyList(),
+    ): Uri {
         if (!source.isFile) throw IOException("The offline file is missing.")
         val resolver = context.contentResolver
         val collection = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val safeFolders = folders
+            .map { DownloadPaths.sanitizeStem(it) }
+            .filter { it.isNotBlank() }
+        val relativePath = (listOf(Environment.DIRECTORY_MOVIES, "Reelweft") + safeFolders)
+            .joinToString("/") + "/"
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, displayName)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            put(
-                MediaStore.Video.Media.RELATIVE_PATH,
-                "${Environment.DIRECTORY_MOVIES}/Reelweft",
-            )
+            put(MediaStore.Video.Media.RELATIVE_PATH, relativePath)
             put(MediaStore.Video.Media.IS_PENDING, 1)
         }
         val uri = resolver.insert(collection, values)

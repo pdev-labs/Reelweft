@@ -204,7 +204,16 @@ fun PlayerScreen(
     onEnterPip: () -> Unit = {},
     inPictureInPicture: Boolean = false,
 ) {
-    val playbackKey = request.streamUrl to request.subtitleUrl
+    // Include the episode identity, not just the relay URL, so every automatic
+    // or manual episode change resets and restarts the timeline/position state.
+    val playbackKey = listOf(
+        request.streamUrl,
+        request.subtitleUrl,
+        request.title,
+        request.episodeLabel,
+        request.seasonNumber,
+        request.episodeNumber,
+    )
     val context = LocalContext.current
     val view = LocalView.current
     val activity = remember(context) { context.findActivity() }
@@ -330,7 +339,7 @@ fun PlayerScreen(
         onLoadRecommendations(request.title, request.mediaProvider, request.mediaId)
     }
 
-    LaunchedEffect(player, scrubbing) {
+    LaunchedEffect(player, scrubbing, playbackKey) {
         while (true) {
             if (!scrubbing) {
                 positionMs = player.currentPosition.coerceAtLeast(0L)
@@ -343,7 +352,7 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(controlsVisible, interactionTick, playing, scrubbing, locked) {
+    LaunchedEffect(playbackKey, controlsVisible, interactionTick, playing, scrubbing, locked) {
         if (controlsVisible && playing && !scrubbing && !locked) {
             delay(4000)
             controlsVisible = false

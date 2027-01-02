@@ -94,6 +94,7 @@ import com.reelweft.ui.components.FocusFilledTonalIconButton
 import com.reelweft.ui.components.FocusFilterChip
 import com.reelweft.ui.components.FocusOutlinedButton
 import com.reelweft.ui.components.FocusSurface
+import com.reelweft.ui.components.FocusTextButton
 import com.reelweft.ui.components.formatBytes
 import com.reelweft.ui.rememberWindowLayout
 
@@ -135,7 +136,7 @@ fun DetailsScreen(viewModel: AppViewModel) {
                         ) {
                             FocusFilledTonalIconButton(
                                 onClick = viewModel::downloadSelectedRelease,
-                                enabled = release != null && !state.resolving,
+                                enabled = release != null && !state.resolving && !state.batchBusy,
                                 modifier = Modifier.size(56.dp),
                             ) {
                                 Icon(Icons.Rounded.Download, contentDescription = "Download for offline")
@@ -450,15 +451,114 @@ private fun LazyListScope.detailsEpisodeItems(
             }
             if (season != null && season.episodes.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(season.episodes) { index, episode ->
-                        SeasonChip("E${episode.number}", index == state.episodeIndex) { viewModel.selectEpisode(index) }
+                if (state.selectingEpisodes) {
+                    Text(
+                        "Select episodes to download",
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        itemsIndexed(season.episodes) { _, episode ->
+                            SeasonChip(
+                                label = "E${episode.number}",
+                                selected = episode.number in state.selectedEpisodes,
+                                onClick = { viewModel.toggleEpisodeSelected(episode.number) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FocusTextButton(onClick = viewModel::selectAllEpisodes) {
+                            Text("Select all")
+                        }
+                        FocusTextButton(onClick = viewModel::clearEpisodeSelection) {
+                            Text("Clear")
+                        }
+                        FocusTextButton(onClick = viewModel::cancelEpisodeSelection) {
+                            Text("Cancel")
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    FocusButton(
+                        onClick = viewModel::downloadSelectedEpisodes,
+                        enabled = state.selectedEpisodes.isNotEmpty() && !state.batchBusy,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                        shape = MaterialTheme.shapes.large,
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        val count = state.selectedEpisodes.size
+                        Text(
+                            if (count == 0) "Select episodes above" else "Download $count selected",
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        itemsIndexed(season.episodes) { index, episode ->
+                            SeasonChip("E${episode.number}", index == state.episodeIndex) { viewModel.selectEpisode(index) }
+                        }
+                    }
+                    val current = season.episodes.getOrNull(state.episodeIndex)
+                    if (current != null && !current.title.isNullOrBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(current.title, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FocusOutlinedButton(
+                            onClick = viewModel::startEpisodeSelection,
+                            enabled = !state.batchBusy,
+                            modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+                            shape = MaterialTheme.shapes.large,
+                        ) {
+                            Text(
+                                "Select episodes",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        FocusOutlinedButton(
+                            onClick = viewModel::downloadCurrentSeason,
+                            enabled = !state.batchBusy,
+                            modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+                            shape = MaterialTheme.shapes.large,
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                "Download season",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
-                val current = season.episodes.getOrNull(state.episodeIndex)
-                if (current != null && !current.title.isNullOrBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(current.title, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                if (state.batchBusy) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.5.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            state.batchProgress ?: "Preparing downloads…",
+                            color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                 }
             }
         }

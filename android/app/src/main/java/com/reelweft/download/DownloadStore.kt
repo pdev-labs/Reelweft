@@ -43,6 +43,10 @@ data class DownloadItem(
     val error: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val refreshSource: Boolean = false,
+    val groupTitle: String? = null,
+    val seasonNumber: Int? = null,
+    val episodeNumber: Int? = null,
+    val episodeTitle: String? = null,
 )
 
 object DownloadPaths {
@@ -68,7 +72,53 @@ object DownloadPaths {
         return cleaned.ifBlank { "Reelweft download" }
     }
 
-    fun fileNameFor(release: Release, title: String): String {
+    fun folderName(title: String): String =
+        sanitizeStem(title).ifBlank { "Reelweft downloads" }
+
+    /** Relative folders under the Reelweft library: `Title` or `Title/Season N`. */
+    fun relativeDirectory(title: String, seasonNumber: Int? = null): List<String> {
+        val folders = mutableListOf(folderName(title))
+        if (seasonNumber != null && seasonNumber > 0) {
+            folders += "Season $seasonNumber"
+        }
+        return folders
+    }
+
+    fun prepareDirectory(baseDir: File, title: String, seasonNumber: Int? = null): File {
+        var directory = baseDir
+        relativeDirectory(title, seasonNumber).forEach { part ->
+            directory = File(directory, part)
+            if (!directory.exists()) {
+                directory.mkdirs()
+            }
+        }
+        return directory
+    }
+
+    fun cleanupEmptyFolders(filePath: String, libraryRoot: File) {
+        runCatching {
+            val root = libraryRoot.canonicalFile
+            var directory: File? = File(filePath).parentFile?.canonicalFile
+            while (true) {
+                val current = directory ?: break
+                if (!current.path.startsWith(root.path + File.separator)) break
+                val children = current.listFiles()
+                if (children.isNullOrEmpty()) {
+                    if (!current.delete()) break
+                    directory = current.parentFile?.canonicalFile
+                } else {
+                    break
+                }
+            }
+        }
+    }
+
+    fun fileNameFor(
+        release: Release,
+        title: String,
+        seasonNumber: Int? = null,
+        episodeNumber: Int? = null,
+    ): String {
         val base = release.filename.takeIf { it.isNotBlank() } ?: "$title ${release.displayQuality}"
         val knownExtensions = listOf(".mp4", ".mkv", ".webm", ".avi", ".mov", ".flv", ".wmv", ".m4v", ".ts", ".m2ts")
         val withoutContainer = if (knownExtensions.any { base.endsWith(it, ignoreCase = true) }) {
@@ -76,7 +126,16 @@ object DownloadPaths {
         } else {
             base
         }
-        val stem = sanitizeStem(withoutContainer)
+        var stem = sanitizeStem(withoutContainer)
+        if (seasonNumber != null && episodeNumber != null) {
+            val code = "S${seasonNumber.toString().padStart(2, '0')}E${episodeNumber.toString().padStart(2, '0')}"
+            val marker = Regex(
+                "(?i)(^|[^a-z0-9])s0*${seasonNumber}\\s*[._ -]?\\s*e0*${episodeNumber}([^0-9]|$)",
+            )
+            if (!marker.containsMatchIn(withoutContainer)) {
+                stem = "$code - $stem"
+            }
+        }
         return "$stem.mp4"
     }
 
@@ -267,6 +326,10 @@ object DownloadStore {
         put("error", item.error ?: JSONObject.NULL)
         put("createdAt", item.createdAt)
         put("refreshSource", item.refreshSource)
+        put("groupTitle", item.groupTitle ?: JSONObject.NULL)
+        put("seasonNumber", item.seasonNumber ?: JSONObject.NULL)
+        put("episodeNumber", item.episodeNumber ?: JSONObject.NULL)
+        put("episodeTitle", item.episodeTitle ?: JSONObject.NULL)
     }
 
     private fun itemFromJson(json: JSONObject): DownloadItem {
@@ -299,6 +362,10 @@ object DownloadStore {
             error = json.optString("error").takeIf { it.isNotBlank() && !json.isNull("error") },
             createdAt = json.optLong("createdAt", System.currentTimeMillis()),
             refreshSource = json.optBoolean("refreshSource", false),
+            groupTitle = json.optString("groupTitle").takeIf { it.isNotBlank() && !json.isNull("groupTitle") },
+            seasonNumber = if (json.isNull("seasonNumber")) null else json.optInt("seasonNumber").takeIf { it > 0 },
+            episodeNumber = if (json.isNull("episodeNumber")) null else json.optInt("episodeNumber").takeIf { it > 0 },
+            episodeTitle = json.optString("episodeTitle").takeIf { it.isNotBlank() && !json.isNull("episodeTitle") },
         )
     }
 }

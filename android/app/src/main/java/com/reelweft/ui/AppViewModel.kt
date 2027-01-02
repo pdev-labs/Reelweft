@@ -55,6 +55,7 @@ import com.reelweft.download.DownloadPaths
 import com.reelweft.download.DownloadService
 import com.reelweft.download.DownloadState
 import com.reelweft.download.DownloadStore
+import com.reelweft.download.downloadGroupTitle
 import com.reelweft.player.ExternalPlaybackService
 import com.reelweft.player.PlaybackController
 import com.reelweft.player.PlaybackRuntime
@@ -187,6 +188,10 @@ data class DetailsUi(
     val releasesError: String? = null,
     val selectedRelease: Int = 0,
     val resolving: Boolean = false,
+    val selectingEpisodes: Boolean = false,
+    val selectedEpisodes: Set<Int> = emptySet(),
+    val batchBusy: Boolean = false,
+    val batchProgress: String? = null,
 )
 
 data class PendingPlayback(
@@ -244,9 +249,12 @@ data class DestructivePrompt(
     val action: () -> Unit,
 )
 
-data class UndoEvent(
+data class AppSnackbar(
+    val id: Long,
     val message: String,
-    val onUndo: () -> Unit,
+    val actionLabel: String? = null,
+    val durationMs: Long = 4_000L,
+    val onAction: (() -> Unit)? = null,
 )
 
 data class UpdateUi(
@@ -307,12 +315,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val customProviderBusy = MutableStateFlow(false)
     val homeProvider = MutableStateFlow(ALL_PROVIDER)
     val pendingConfirmation = MutableStateFlow<DestructivePrompt?>(null)
+    val snackbar = MutableStateFlow<AppSnackbar?>(null)
 
-    private val _events = MutableSharedFlow<String>(extraBufferCapacity = 4)
-    val events = _events.asSharedFlow()
-
-    private val _undoEvents = MutableSharedFlow<UndoEvent>(extraBufferCapacity = 8)
-    val undoEvents = _undoEvents.asSharedFlow()
+    private var snackbarSequence = 0L
+    private var activeUndoSnackbarId: Long? = null
+    private var snackbarJob: Job? = null
 
     private val _externalPlayback = MutableSharedFlow<ExternalPlaybackRequest>(extraBufferCapacity = 2)
     val externalPlayback = _externalPlayback.asSharedFlow()
@@ -343,6 +350,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var homeReshuffleRound = 0
     private var detailJob: kotlinx.coroutines.Job? = null
     private var releasesJob: kotlinx.coroutines.Job? = null
+    private var batchDownloadJob: kotlinx.coroutines.Job? = null
 
     private val controller = PlaybackController(
         context = application,
@@ -553,7 +561,51 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun emit(message: String) {
-        _events.tryEmit(message)
+        // Never cover an Undo snackbar with a routine notice while its 3-second window is open.
+        if (activeUndoSnackbarId != null) return
+        showSnackbar(message = message, actionLabel = null, durationMs = 4_000L, action = null, undo = false)
+    }
+
+    fun performSnackbarAction(id: Long) {
+        val current = snackbar.value ?: return
+        if (current.id != id) return
+        snackbarJob?.cancel()
+        snackbarJob = null
+        snackbar.value = null
+        if (activeUndoSnackbarId == id) activeUndoSnackbarId = null
+        current.onAction?.invoke()
+    }
+
+    fun dismissSnackbar(id: Long) {
+        val current = snackbar.value ?: return
+        if (current.id != id) return
+        snackbarJob?.cancel()
+        snackbarJob = null
+        snackbar.value = null
+        if (activeUndoSnackbarId == id) activeUndoSnackbarId = null
+    }
+
+    private fun showSnackbar(
+        message: String,
+        actionLabel: String?,
+        durationMs: Long,
+        action: (() -> Unit)?,
+        undo: Boolean,
+    ) {
+        snackbarJob?.cancel()
+        val next = AppSnackbar(
+            id = ++snackbarSequence,
+            message = message,
+            actionLabel = actionLabel,
+            durationMs = durationMs,
+            onAction = action,
+        )
+        activeUndoSnackbarId = if (undo) next.id else null
+        snackbar.value = next
+        snackbarJob = viewModelScope.launch {
+            delay(durationMs)
+            dismissSnackbar(next.id)
+        }
     }
 
     fun dismissConfirmation() {
@@ -583,7 +635,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun emitUndo(message: String, onUndo: () -> Unit) {
-        _undoEvents.tryEmit(UndoEvent(message = message, onUndo = onUndo))
+        showSnackbar(
+            message = message,
+            actionLabel = "Undo",
+            durationMs = 3_000L,
+            action = onUndo,
+            undo = true,
+        )
     }
 
     fun selectTab(tab: HomeTab) {
@@ -976,7 +1034,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val state = details.value
         val loaded = state.details ?: return
         if (index !in loaded.seasons.indices) return
-        details.value = state.copy(seasonIndex = index, episodeIndex = 0, selectedRelease = 0)
+        details.value = state.copy(
+            seasonIndex = index,
+            episodeIndex = 0,
+            selectedRelease = 0,
+            selectingEpisodes = false,
+            selectedEpisodes = emptySet(),
+        )
         loadReleases()
     }
 
@@ -987,6 +1051,68 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (index !in season.episodes.indices) return
         details.value = state.copy(episodeIndex = index, selectedRelease = 0)
         loadReleases()
+    }
+
+    fun startEpisodeSelection() {
+        val state = details.value
+        if (state.batchBusy) return
+        details.value = state.copy(selectingEpisodes = true, selectedEpisodes = emptySet())
+    }
+
+    fun cancelEpisodeSelection() {
+        val state = details.value
+        details.value = state.copy(selectingEpisodes = false, selectedEpisodes = emptySet())
+    }
+
+    fun toggleEpisodeSelected(episodeNumber: Int) {
+        val state = details.value
+        if (!state.selectingEpisodes) return
+        val selected = state.selectedEpisodes
+        details.value = state.copy(
+            selectedEpisodes = if (episodeNumber in selected) {
+                selected - episodeNumber
+            } else {
+                selected + episodeNumber
+            },
+        )
+    }
+
+    fun selectAllEpisodes() {
+        val state = details.value
+        val season = state.details?.seasons?.getOrNull(state.seasonIndex) ?: return
+        if (!state.selectingEpisodes) return
+        details.value = state.copy(
+            selectedEpisodes = season.episodes.map { it.number }.toSet(),
+        )
+    }
+
+    fun clearEpisodeSelection() {
+        val state = details.value
+        if (!state.selectingEpisodes) return
+        details.value = state.copy(selectedEpisodes = emptySet())
+    }
+
+    fun downloadSelectedEpisodes() {
+        val state = details.value
+        val loaded = state.details ?: return
+        val season = loaded.seasons.getOrNull(state.seasonIndex) ?: return
+        val selected = season.episodes
+            .filter { it.number in state.selectedEpisodes }
+            .sortedBy { it.number }
+        if (selected.isEmpty()) {
+            emit("Select at least one episode first.")
+            return
+        }
+        startBatchEpisodeDownload(loaded, season, selected)
+    }
+
+    fun downloadCurrentSeason() {
+        val state = details.value
+        val loaded = state.details ?: return
+        val season = loaded.seasons.getOrNull(state.seasonIndex) ?: return
+        val episodes = season.episodes.sortedBy { it.number }
+        if (episodes.isEmpty()) return
+        startBatchEpisodeDownload(loaded, season, episodes)
     }
 
     fun refreshReleases() {
@@ -2452,7 +2578,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun downloadSelectedRelease() {
         val state = details.value
-        if (state.resolving) return
+        if (state.resolving || state.batchBusy) return
         val loaded = state.details ?: return
         val release = state.releases.getOrNull(state.selectedRelease) ?: return
         val season = loaded.seasons.getOrNull(state.seasonIndex)
@@ -2473,6 +2599,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         emptyList()
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Exception) {
                     emptyList()
                 }
@@ -2482,7 +2610,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     release = release,
                     source = source,
                     caption = captions.firstOrNull(),
+                    seasonNumber = if (loaded.isSeries) season?.number else null,
+                    episodeNumber = if (loaded.isSeries) episode?.number else null,
+                    episodeTitle = if (loaded.isSeries) episode?.title else null,
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 emit(friendly(e))
             } finally {
@@ -2494,7 +2627,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun downloadPendingPlayback() {
         val pending = pendingPlayback.value ?: return
         pendingPlayback.value = null
-        val posterUrl = details.value.details?.posterUrl
+        val posterUrl = details.value.details?.posterUrl ?: pending.media.posterUrl
+        val episode = pending.queue?.current
         viewModelScope.launch {
             try {
                 val source = repository.resolveDownload(pending.release)
@@ -2504,11 +2638,28 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     release = pending.release,
                     source = source,
                     caption = pending.captions.getOrNull(pending.selectedCaption),
+                    seasonNumber = if (pending.media.isSeries) episode?.season else null,
+                    episodeNumber = if (pending.media.isSeries) episode?.number else null,
+                    episodeTitle = if (pending.media.isSeries) episode?.title else null,
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 emit(friendly(e))
             }
         }
+    }
+
+    private enum class DownloadEnqueueOutcome { ADDED, SKIPPED }
+
+    private fun downloadLabel(
+        title: String,
+        seasonNumber: Int?,
+        episodeNumber: Int?,
+    ): String = if (seasonNumber != null && episodeNumber != null) {
+        "$title S${seasonNumber}E${episodeNumber}"
+    } else {
+        title
     }
 
     private fun enqueueDownload(
@@ -2517,21 +2668,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         release: Release,
         source: PlaybackSource,
         caption: SubtitleOption?,
-    ) {
+        seasonNumber: Int? = null,
+        episodeNumber: Int? = null,
+        episodeTitle: String? = null,
+        notify: Boolean = true,
+    ): DownloadEnqueueOutcome {
         val app = getApplication<Application>()
-        val directory = DownloadPaths.libraryDir(app)
-        val fileName = DownloadPaths.fileNameFor(release, title)
+        val baseDirectory = DownloadPaths.libraryDir(app)
+        val directory = DownloadPaths.prepareDirectory(baseDirectory, title, seasonNumber)
+        val fileName = DownloadPaths.fileNameFor(release, title, seasonNumber, episodeNumber)
         val destination = File(directory, fileName).absolutePath
+        val label = downloadLabel(title, seasonNumber, episodeNumber)
         val existing = DownloadStore.items.value.firstOrNull { it.filePath == destination }
         if (existing != null) {
             when {
                 existing.state == DownloadState.COMPLETED && File(destination).isFile -> {
-                    emit("\"$title\" is already saved offline.")
-                    return
+                    if (notify) emit("\"$label\" is already saved offline.")
+                    return DownloadEnqueueOutcome.SKIPPED
                 }
                 existing.state != DownloadState.FAILED -> {
-                    emit("\"$title\" is already in Downloads.")
-                    return
+                    if (notify) emit("\"$label\" is already in Downloads.")
+                    return DownloadEnqueueOutcome.SKIPPED
                 }
                 else -> DownloadStore.remove(existing.id)
             }
@@ -2551,10 +2708,114 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             subtitleUrl = subtitleUrl,
             subtitlePath = subtitleUrl?.let { DownloadPaths.subtitlePathFor(destination, it) },
             state = DownloadState.QUEUED,
+            groupTitle = title,
+            seasonNumber = seasonNumber,
+            episodeNumber = episodeNumber,
+            episodeTitle = episodeTitle?.trim()?.takeIf { it.isNotEmpty() },
         )
         DownloadStore.add(item)
         DownloadService.start(app, item.id)
-        emit("Added \"$title\" to Downloads")
+        if (notify) emit("Added \"$label\" to Downloads")
+        return DownloadEnqueueOutcome.ADDED
+    }
+
+    private fun startBatchEpisodeDownload(
+        loaded: MediaDetails,
+        season: Season,
+        episodes: List<Episode>,
+    ) {
+        val state = details.value
+        if (state.batchBusy || batchDownloadJob?.isActive == true) {
+            emit("A batch download is already being prepared.")
+            return
+        }
+        val template = state.releases.getOrNull(state.selectedRelease)
+        details.value = state.copy(
+            batchBusy = true,
+            batchProgress = "Preparing 1 of ${episodes.size}…",
+        )
+        batchDownloadJob = viewModelScope.launch {
+            var added = 0
+            var skipped = 0
+            var failed = 0
+            var preferred = template
+            try {
+                episodes.forEachIndexed { index, episode ->
+                    val current = details.value
+                    if (current.details?.id == loaded.id) {
+                        details.value = current.copy(
+                            batchProgress = "Preparing episode ${episode.number} (${index + 1} of ${episodes.size})…",
+                        )
+                    }
+                    try {
+                        val releases = repository.releases(
+                            loaded.id.provider,
+                            loaded.id.value,
+                            season.number,
+                            episode.number,
+                        )
+                        if (releases.isEmpty()) {
+                            failed += 1
+                            return@forEachIndexed
+                        }
+                        val releaseIndex = EpisodeNavigator.pickReleaseIndex(releases, preferred).coerceAtLeast(0)
+                        val release = releases[releaseIndex]
+                        if (preferred == null) preferred = release
+                        val source = repository.resolveDownload(release)
+                        val captions = try {
+                            if (release.provider == "moviebox" && !release.resourceId.isNullOrBlank()) {
+                                repository.captions(
+                                    subjectId = loaded.id.value,
+                                    resourceId = release.resourceId,
+                                    siblingIds = loaded.siblingIds(),
+                                    season = season.number,
+                                    episode = episode.number,
+                                )
+                            } else {
+                                emptyList()
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                        val outcome = enqueueDownload(
+                            title = loaded.title,
+                            posterUrl = loaded.posterUrl,
+                            release = release,
+                            source = source,
+                            caption = captions.firstOrNull(),
+                            seasonNumber = season.number,
+                            episodeNumber = episode.number,
+                            episodeTitle = episode.title,
+                            notify = false,
+                        )
+                        if (outcome == DownloadEnqueueOutcome.ADDED) added += 1 else skipped += 1
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        failed += 1
+                    }
+                }
+            } finally {
+                val current = details.value
+                if (current.details?.id == loaded.id) {
+                    details.value = current.copy(
+                        batchBusy = false,
+                        batchProgress = null,
+                        selectingEpisodes = false,
+                        selectedEpisodes = emptySet(),
+                    )
+                }
+            }
+            val parts = mutableListOf<String>()
+            if (added > 0) {
+                parts += "Added $added ${if (added == 1) "episode" else "episodes"} to Downloads"
+            }
+            if (skipped > 0) parts += "$skipped already in Downloads"
+            if (failed > 0) parts += "$failed failed"
+            emit(parts.joinToString(" · ").ifBlank { "No episodes were added." })
+        }
     }
 
     fun pauseDownload(item: DownloadItem) {
@@ -2632,7 +2893,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val item = DownloadStore.find(id)
         if (item != null) {
             if (isActiveDownload(item)) {
-                DownloadService.cancel(getApplication(), id)
+                withContext(Dispatchers.IO) { runCatching { repository.cancelDownload(id) } }
                 withContext(Dispatchers.IO) { deleteDownloadFiles(item) }
             } else {
                 withContext(Dispatchers.IO) {
@@ -2728,7 +2989,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    DownloadExporter.exportToMovies(app, File(item.filePath), item.fileName)
+                    val folders = DownloadPaths.relativeDirectory(
+                        downloadGroupTitle(item),
+                        item.seasonNumber,
+                    )
+                    DownloadExporter.exportToMovies(app, File(item.filePath), item.fileName, folders)
                 }
                 emit("Exported to Movies/Reelweft")
             } catch (e: Exception) {
@@ -2758,6 +3023,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         runCatching { File("${item.filePath}.part.json").delete() }
         runCatching { File("${item.filePath}.part.lock").delete() }
         item.subtitlePath?.let { runCatching { File(it).delete() } }
+        runCatching {
+            DownloadPaths.cleanupEmptyFolders(
+                filePath = item.filePath,
+                libraryRoot = DownloadPaths.libraryDir(getApplication()),
+            )
+        }
     }
 
     private fun previousRelay(): String? = currentRelaySession

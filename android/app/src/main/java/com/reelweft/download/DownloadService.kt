@@ -297,7 +297,6 @@ class DownloadService : Service() {
                 text = "Finishing up…",
                 progress = 0,
                 indeterminate = true,
-                cancelJobId = null,
             )
         }
         val percent = active.total?.takeIf { it > 0L }?.let {
@@ -323,7 +322,6 @@ class DownloadService : Service() {
             text = text,
             progress = percent ?: 0,
             indeterminate = active.state != DownloadState.DOWNLOADING || active.total == null,
-            cancelJobId = active.id,
         )
     }
 
@@ -332,7 +330,6 @@ class DownloadService : Service() {
         text: String,
         progress: Int,
         indeterminate: Boolean,
-        cancelJobId: String?,
     ): Notification {
         val openIntent = PendingIntent.getActivity(
             this,
@@ -349,17 +346,6 @@ class DownloadService : Service() {
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setContentIntent(openIntent)
             .setProgress(100, progress, indeterminate)
-        if (cancelJobId != null) {
-            val cancelIntent = PendingIntent.getService(
-                this,
-                2,
-                Intent(this, DownloadService::class.java)
-                    .setAction(ACTION_CANCEL)
-                    .putExtra(EXTRA_JOB_ID, cancelJobId),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
-            builder.addAction(0, "Cancel", cancelIntent)
-        }
         return builder.build()
     }
 

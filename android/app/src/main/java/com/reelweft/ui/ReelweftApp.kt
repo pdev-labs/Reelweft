@@ -129,10 +129,7 @@ import com.reelweft.ui.components.FocusIconButton
 import com.reelweft.ui.components.FocusSurface
 import com.reelweft.ui.components.FocusTextButton
 import com.reelweft.ui.theme.MiniPlayerStyle
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 
 private val destinations = listOf(
@@ -157,6 +154,7 @@ fun ReelweftApp(
     val inPip by viewModel.inPip.collectAsStateWithLifecycle()
     val playing by viewModel.playback.playing.collectAsStateWithLifecycle()
     val pendingConfirmation by viewModel.pendingConfirmation.collectAsStateWithLifecycle()
+    val snackbar by viewModel.snackbar.collectAsStateWithLifecycle()
     val snackbarHost = remember { SnackbarHostState() }
     var askedNotificationPermission by rememberSaveable { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -190,30 +188,16 @@ fun ReelweftApp(
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
 
-    LaunchedEffect(Unit) {
-        viewModel.events.collect { snackbarHost.showSnackbar(it) }
-    }
-
-    LaunchedEffect(Unit) {
-        var undoJob: Job? = null
-        viewModel.undoEvents.collect { event ->
-            undoJob?.cancel()
-            snackbarHost.currentSnackbarData?.dismiss()
-            undoJob = launch {
-                val result = withTimeoutOrNull(3_000L) {
-                    snackbarHost.showSnackbar(
-                        message = event.message,
-                        actionLabel = "Undo",
-                        withDismissAction = false,
-                        duration = SnackbarDuration.Indefinite,
-                    )
-                }
-                if (result == null) {
-                    snackbarHost.currentSnackbarData?.dismiss()
-                } else if (result == SnackbarResult.ActionPerformed) {
-                    event.onUndo()
-                }
-            }
+    LaunchedEffect(snackbar?.id) {
+        val current = snackbar ?: return@LaunchedEffect
+        val result = snackbarHost.showSnackbar(
+            message = current.message,
+            actionLabel = current.actionLabel,
+            withDismissAction = false,
+            duration = SnackbarDuration.Indefinite,
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            viewModel.performSnackbarAction(current.id)
         }
     }
 
