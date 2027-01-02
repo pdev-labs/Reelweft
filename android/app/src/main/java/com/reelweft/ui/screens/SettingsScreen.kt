@@ -9,6 +9,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,10 +31,13 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
@@ -71,7 +76,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reelweft.BuildConfig
+import com.reelweft.data.CustomProvider
 import com.reelweft.data.providerLabel
+import com.reelweft.data.providerOptions
 import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.HomeTab
 import com.reelweft.ui.WidthSize
@@ -88,6 +95,7 @@ import com.reelweft.ui.components.FocusButton
 import com.reelweft.ui.components.FocusOutlinedButton
 import com.reelweft.ui.components.FocusSegmentedButton
 import com.reelweft.ui.components.FocusSurface
+import com.reelweft.ui.components.FocusSwitch
 import com.reelweft.ui.components.FocusTextButton
 import com.reelweft.ui.components.PreferenceSwitchRow
 import com.reelweft.ui.components.ProviderPickerDialog
@@ -103,6 +111,9 @@ fun SettingsScreen(viewModel: AppViewModel) {
     val history by viewModel.searchHistory.collectAsStateWithLifecycle()
     val defaultProvider by viewModel.defaultSearchProvider.collectAsStateWithLifecycle()
     val netMirrorUrl by viewModel.netMirrorUrl.collectAsStateWithLifecycle()
+    val incognito by viewModel.incognito.collectAsStateWithLifecycle()
+    val customProviders by viewModel.customProviders.collectAsStateWithLifecycle()
+    val customProviderBusy by viewModel.customProviderBusy.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val spacing = rememberAdaptiveSpacing()
@@ -112,7 +123,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
     val dockClearance = LocalNavDockClearance.current
     var confirmClearHistory by remember { mutableStateOf(false) }
     var showProviderPicker by remember { mutableStateOf(false) }
-    var showNetMirrorInfo by remember { mutableStateOf(false) }
+    var infoGuide by remember { mutableStateOf<SettingsGuide?>(null) }
     var netMirrorText by remember { mutableStateOf(netMirrorUrl) }
     val isTv = rememberIsTelevision()
     val initialFocus = remember { FocusRequester() }
@@ -166,38 +177,60 @@ fun SettingsScreen(viewModel: AppViewModel) {
                     Column(Modifier.weight(1f)) {
                         Text("Settings", color = colors.onBackground, style = titleStyle)
                         Spacer(Modifier.height(2.dp))
-                        Text("Theme, playback, search and providers.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                        Text("Theme, playback, search, providers and advanced options.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
                 }
             }
 
-            item(key = "appearance", contentType = "card") { SettingsReveal(1) { AppearanceCard(appearance, viewModel) } }
-            item(key = "playback", contentType = "card") { SettingsReveal(2) { PlaybackCard(appearance, viewModel) } }
-            item(key = "default-provider", contentType = "card") {
-                SettingsReveal(3) { DefaultProviderCard(defaultProvider) { showProviderPicker = true } }
+            item(key = "appearance", contentType = "card") {
+                SettingsReveal(1) {
+                    AppearanceCard(appearance, viewModel) { infoGuide = SettingsGuide.Appearance }
+                }
             }
-            item(key = "netmirror", contentType = "card") {
-                SettingsReveal(4) {
-                NetMirrorCard(
-                    savedUrl = netMirrorUrl,
-                    text = netMirrorText,
-                    onTextChange = { netMirrorText = it },
-                    onSave = { viewModel.setNetMirrorBaseUrl(netMirrorText.trim()) },
-                    onReset = {
-                        netMirrorText = ""
-                        viewModel.setNetMirrorBaseUrl("")
-                    },
-                    onInfo = { showNetMirrorInfo = true },
-                )
+            item(key = "playback", contentType = "card") {
+                SettingsReveal(2) {
+                    PlaybackCard(appearance, viewModel) { infoGuide = SettingsGuide.Player }
+                }
+            }
+            item(key = "default-provider", contentType = "card") {
+                SettingsReveal(3) {
+                    DefaultProviderCard(defaultProvider, { showProviderPicker = true }) {
+                        infoGuide = SettingsGuide.DefaultProvider
+                    }
                 }
             }
             item(key = "search-history", contentType = "card") {
+                SettingsReveal(4) {
+                    SearchHistoryCard(
+                        historyCount = history.size,
+                        incognito = incognito,
+                        onToggleIncognito = viewModel::setIncognito,
+                        onClear = { confirmClearHistory = true },
+                        onInfo = { infoGuide = SettingsGuide.SearchHistory },
+                    )
+                }
+            }
+            item(key = "advanced", span = { GridItemSpan(maxLineSpan) }, contentType = "card") {
                 SettingsReveal(5) {
-                SearchHistoryCard(
-                    historyCount = history.size,
-                    onClear = { confirmClearHistory = true },
-                )
+                    AdvancedSection(
+                        savedNetMirrorUrl = netMirrorUrl,
+                        netMirrorText = netMirrorText,
+                        onNetMirrorTextChange = { netMirrorText = it },
+                        onSaveNetMirror = { viewModel.setNetMirrorBaseUrl(netMirrorText.trim()) },
+                        onResetNetMirror = {
+                            netMirrorText = ""
+                            viewModel.setNetMirrorBaseUrl("")
+                        },
+                        onNetMirrorInfo = { infoGuide = SettingsGuide.NetMirror },
+                        providers = customProviders,
+                        providerBusy = customProviderBusy,
+                        onAddProvider = viewModel::addCustomProvider,
+                        onToggleProvider = viewModel::setCustomProviderEnabled,
+                        onRemoveProvider = viewModel::removeCustomProvider,
+                        onAdvancedInfo = { infoGuide = SettingsGuide.Advanced },
+                        onCustomProvidersInfo = { infoGuide = SettingsGuide.CustomProviders },
+                    )
                 }
             }
 
@@ -310,6 +343,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
     if (showProviderPicker) {
         ProviderPickerDialog(
             selectedId = defaultProvider,
+            options = providerOptions(customProviders.any { !it.isCore && it.enabled }),
             onSelect = { provider ->
                 viewModel.setDefaultSearchProvider(provider)
                 showProviderPicker = false
@@ -318,37 +352,10 @@ fun SettingsScreen(viewModel: AppViewModel) {
         )
     }
 
-    if (showNetMirrorInfo) {
-        AlertDialog(
-            onDismissRequest = { showNetMirrorInfo = false },
-            icon = { Icon(Icons.Rounded.Info, contentDescription = null) },
-            title = { Text("Custom NetMirror server") },
-            text = {
-                Column {
-                    Text(
-                        "Reelweft normally discovers a working NetMirror/NewTV server automatically. If that fails, you can point it at a server you trust.",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Text("How to find a usable base URL", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "1. Open a working NetMirror/NewTV site in your browser.\n" +
-                            "2. Copy the site address only, such as https://tv.imgcdn.kim — not a page with a path, query or #fragment.\n" +
-                            "3. Paste that address here and tap Save. Reelweft adds the /newtv/ API paths itself.",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        "Only use an https:// address you trust. Third-party mirrors can change or disappear, and Reelweft cannot guarantee their content or availability. Reset to automatic at any time.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            },
-            confirmButton = {
-                FocusTextButton(onClick = { showNetMirrorInfo = false }) { Text("Got it") }
-            },
+    infoGuide?.let { guide ->
+        SettingsGuideDialog(
+            guide = guide,
+            onDismiss = { infoGuide = null },
         )
     }
 }
@@ -391,20 +398,10 @@ private fun NetMirrorCard(
                     )
                 }
                 Spacer(Modifier.width(8.dp))
-                FocusSurface(
+                OptionInfoButton(
+                    label = "About the NetMirror server",
                     onClick = onInfo,
-                    shape = CircleShape,
-                    color = colors.surfaceContainerHigh,
-                    contentColor = colors.onSurface,
-                    pressedScale = 0.9f,
-                    focusedScale = 1.08f,
-                ) {
-                    Icon(
-                        Icons.Rounded.Info,
-                        contentDescription = "How to find a NetMirror URL",
-                        modifier = Modifier.padding(10.dp).size(20.dp),
-                    )
-                }
+                )
             }
             Spacer(Modifier.height(14.dp))
             Surface(
@@ -481,7 +478,7 @@ private fun NetMirrorCard(
 }
 
 @Composable
-private fun DefaultProviderCard(provider: String, onChange: () -> Unit) {
+private fun DefaultProviderCard(provider: String, onChange: () -> Unit, onInfo: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Card(
         shape = MaterialTheme.shapes.extraLarge,
@@ -507,6 +504,11 @@ private fun DefaultProviderCard(provider: String, onChange: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
+                Spacer(Modifier.width(8.dp))
+                OptionInfoButton(
+                    label = "About the default search provider",
+                    onClick = onInfo,
+                )
             }
             Spacer(Modifier.height(14.dp))
             FocusOutlinedButton(
@@ -520,7 +522,13 @@ private fun DefaultProviderCard(provider: String, onChange: () -> Unit) {
 }
 
 @Composable
-private fun SearchHistoryCard(historyCount: Int, onClear: () -> Unit) {
+private fun SearchHistoryCard(
+    historyCount: Int,
+    incognito: Boolean,
+    onToggleIncognito: (Boolean) -> Unit,
+    onClear: () -> Unit,
+    onInfo: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     Card(
         shape = MaterialTheme.shapes.extraLarge,
@@ -539,7 +547,7 @@ private fun SearchHistoryCard(historyCount: Int, onClear: () -> Unit) {
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Search history", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
+                    Text("Search and history", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
                     Text(
                         if (historyCount == 0) {
                             "No recent searches yet."
@@ -551,9 +559,26 @@ private fun SearchHistoryCard(historyCount: Int, onClear: () -> Unit) {
                     )
                 }
                 Spacer(Modifier.width(8.dp))
-                FocusTextButton(onClick = onClear, enabled = historyCount > 0) {
-                    Text("Clear")
-                }
+                OptionInfoButton(
+                    label = "About search and watch history",
+                    onClick = onInfo,
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            PreferenceSwitchRow(
+                title = "Incognito mode",
+                detail = "Hide recent searches and stop saving searches, watch history and resume points.",
+                checked = incognito,
+                enabled = true,
+                onCheckedChange = onToggleIncognito,
+            )
+            Spacer(Modifier.height(8.dp))
+            FocusOutlinedButton(
+                onClick = onClear,
+                enabled = historyCount > 0,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+            ) {
+                Text("Clear search history")
             }
         }
     }
@@ -561,7 +586,7 @@ private fun SearchHistoryCard(historyCount: Int, onClear: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PlaybackCard(appearance: AppearanceSettings, viewModel: AppViewModel) {
+private fun PlaybackCard(appearance: AppearanceSettings, viewModel: AppViewModel, onInfo: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Card(
         shape = MaterialTheme.shapes.extraLarge,
@@ -579,10 +604,15 @@ private fun PlaybackCard(appearance: AppearanceSettings, viewModel: AppViewModel
                     )
                 }
                 Spacer(Modifier.width(12.dp))
-                Column {
+                Column(Modifier.weight(1f)) {
                     Text("Player", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
                     Text("Touch gestures and remote controls", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
+                Spacer(Modifier.width(8.dp))
+                OptionInfoButton(
+                    label = "About player settings",
+                    onClick = onInfo,
+                )
             }
             Spacer(Modifier.height(16.dp))
             PreferenceSwitchRow(
@@ -617,7 +647,7 @@ private fun PlaybackCard(appearance: AppearanceSettings, viewModel: AppViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AppearanceCard(appearance: AppearanceSettings, viewModel: AppViewModel) {
+private fun AppearanceCard(appearance: AppearanceSettings, viewModel: AppViewModel, onInfo: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val dynamicSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val modes = listOf(ThemeMode.SYSTEM to "System", ThemeMode.LIGHT to "Light", ThemeMode.DARK to "Dark")
@@ -638,10 +668,15 @@ private fun AppearanceCard(appearance: AppearanceSettings, viewModel: AppViewMod
                     )
                 }
                 Spacer(Modifier.width(12.dp))
-                Column {
+                Column(Modifier.weight(1f)) {
                     Text("Material You", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
                     Text("Colour, shape and tone throughout the app", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
+                Spacer(Modifier.width(8.dp))
+                OptionInfoButton(
+                    label = "About appearance settings",
+                    onClick = onInfo,
+                )
             }
             Spacer(Modifier.height(18.dp))
             Text("Theme", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
@@ -670,6 +705,435 @@ private fun AppearanceCard(appearance: AppearanceSettings, viewModel: AppViewMod
             )
         }
     }
+}
+
+@Composable
+private fun OptionInfoButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    FocusSurface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = CircleShape,
+        color = colors.surfaceContainerHigh,
+        contentColor = colors.onSurface,
+        pressedScale = 0.9f,
+        focusedScale = 1.08f,
+    ) {
+        Icon(
+            Icons.Rounded.Info,
+            contentDescription = label,
+            modifier = Modifier.padding(10.dp).size(20.dp),
+        )
+    }
+}
+
+@Composable
+private fun AdvancedSection(
+    savedNetMirrorUrl: String,
+    netMirrorText: String,
+    onNetMirrorTextChange: (String) -> Unit,
+    onSaveNetMirror: () -> Unit,
+    onResetNetMirror: () -> Unit,
+    onNetMirrorInfo: () -> Unit,
+    providers: List<CustomProvider>,
+    providerBusy: Boolean,
+    onAddProvider: (String, String, (Boolean) -> Unit) -> Unit,
+    onToggleProvider: (String, Boolean) -> Unit,
+    onRemoveProvider: (String) -> Unit,
+    onAdvancedInfo: () -> Unit,
+    onCustomProvidersInfo: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Card(
+            shape = MaterialTheme.shapes.extraLarge,
+            colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        ) {
+            Column(Modifier.fillMaxWidth().padding(20.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(shape = CircleShape, color = colors.tertiaryContainer) {
+                        Icon(
+                            Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = colors.onTertiaryContainer,
+                            modifier = Modifier.padding(10.dp).size(22.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Advanced", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            "Custom servers and providers for power users.",
+                            color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    OptionInfoButton(
+                        label = "About advanced settings",
+                        onClick = onAdvancedInfo,
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = colors.errorContainer.copy(alpha = 0.55f),
+                    contentColor = colors.onErrorContainer,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Lock,
+                            contentDescription = null,
+                            modifier = Modifier.padding(top = 1.dp).size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "Warning: advanced controls can break search, playback and downloads, and a third-party server can see your requests. Only change these if you trust the address and understand the risk.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+        }
+        NetMirrorCard(
+            savedUrl = savedNetMirrorUrl,
+            text = netMirrorText,
+            onTextChange = onNetMirrorTextChange,
+            onSave = onSaveNetMirror,
+            onReset = onResetNetMirror,
+            onInfo = onNetMirrorInfo,
+        )
+        CustomProvidersCard(
+            providers = providers,
+            busy = providerBusy,
+            onAdd = onAddProvider,
+            onToggle = onToggleProvider,
+            onRemove = onRemoveProvider,
+            onInfo = onCustomProvidersInfo,
+        )
+    }
+}
+
+@Composable
+private fun CustomProvidersCard(
+    providers: List<CustomProvider>,
+    busy: Boolean,
+    onAdd: (String, String, (Boolean) -> Unit) -> Unit,
+    onToggle: (String, Boolean) -> Unit,
+    onRemove: (String) -> Unit,
+    onInfo: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val custom = providers.filter { !it.isCore }
+    var name by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    val working = saving || busy
+
+    Card(
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = CircleShape, color = colors.primaryContainer) {
+                    Icon(
+                        Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = colors.onPrimaryContainer,
+                        modifier = Modifier.padding(10.dp).size(22.dp),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Custom providers", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        "Add Stremio-compatible add-ons for search and streams.",
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                OptionInfoButton(
+                    label = "About custom providers",
+                    onClick = onInfo,
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Provider name (optional)") },
+                placeholder = { Text("Uses the manifest name") },
+                singleLine = true,
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = url,
+                onValueChange = { url = it },
+                label = { Text("Base URL or manifest URL") },
+                placeholder = { Text("https://example.com/manifest.json") },
+                singleLine = true,
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Paste a Stremio add-on address. Reelweft checks the manifest and reads the name, types and resources from it. A base URL is enough; /manifest.json is added for you.",
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Spacer(Modifier.height(12.dp))
+            FocusButton(
+                onClick = {
+                    if (!working) {
+                        saving = true
+                        onAdd(url.trim(), name.trim()) { ok ->
+                            saving = false
+                            if (ok) {
+                                name = ""
+                                url = ""
+                            }
+                        }
+                    }
+                },
+                enabled = url.isNotBlank() && !working,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+            ) {
+                if (working) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(
+                    if (working) "Checking provider…" else "Add provider",
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            if (custom.isNotEmpty()) {
+                Spacer(Modifier.height(18.dp))
+                Text(
+                    "Added providers",
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                Spacer(Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    custom.forEach { provider ->
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = colors.surfaceContainerHigh,
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            provider.name,
+                                            color = if (provider.enabled) colors.onSurface else colors.onSurfaceVariant,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 2,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        )
+                                        val details = listOfNotNull(
+                                            provider.version?.takeIf { it.isNotBlank() }?.let { "v$it" },
+                                            provider.description?.takeIf { it.isNotBlank() },
+                                        ).joinToString(" · ")
+                                        if (details.isNotBlank()) {
+                                            Text(
+                                                details,
+                                                color = colors.onSurfaceVariant,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 2,
+                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    FocusSwitch(
+                                        checked = provider.enabled,
+                                        onCheckedChange = { onToggle(provider.manifestUrl, it) },
+                                    )
+                                }
+                                val capabilityLabels = buildList {
+                                    if (provider.providesCatalog) add("catalog")
+                                    if (provider.providesMeta) add("details")
+                                    if (provider.providesStream) add("streams")
+                                }
+                                val summary = listOfNotNull(
+                                    capabilityLabels.joinToString(" · ").takeIf { it.isNotBlank() },
+                                    provider.types.takeIf { it.isNotEmpty() }?.joinToString(", "),
+                                ).joinToString(" · ")
+                                if (summary.isNotBlank()) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        summary,
+                                        color = colors.onSurfaceVariant,
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        provider.manifestUrl,
+                                        color = colors.onSurfaceVariant,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    FocusTextButton(onClick = { onRemove(provider.manifestUrl) }) {
+                                        Icon(
+                                            Icons.Rounded.Delete,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Remove")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                Spacer(Modifier.height(14.dp))
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = colors.surfaceContainerHigh,
+                ) {
+                    Text(
+                        "No custom providers yet. Cinemeta metadata is built in and stays enabled. Added providers appear under Custom providers in Search after you turn one on.",
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private enum class SettingsGuide {
+    Appearance,
+    Player,
+    DefaultProvider,
+    SearchHistory,
+    Advanced,
+    NetMirror,
+    CustomProviders,
+}
+
+@Composable
+private fun SettingsGuideDialog(
+    guide: SettingsGuide,
+    onDismiss: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val title: String
+    val paragraphs: List<String>
+    when (guide) {
+        SettingsGuide.Appearance -> {
+            title = "Appearance and colours"
+            paragraphs = listOf(
+                "Theme controls the whole app. System follows your phone's light or dark setting, Light keeps a bright background, and Dark keeps a dim one.",
+                "Wallpaper colours takes colours from your Android 12 or newer wallpaper. When it is off or your Android version is older, Reelweft uses its own blue palette.",
+                "These choices only change how Reelweft looks. They do not change your searches, downloads or saved titles.",
+            )
+        }
+        SettingsGuide.Player -> {
+            title = "Player"
+            paragraphs = listOf(
+                "Player gestures add VLC-style touch shortcuts on the video. Double-tap the left or right side to skip 10 seconds, double-tap the middle to pause, drag sideways to scrub, drag on the left for brightness or on the right for volume, and pinch to zoom. Hold to play at 2× speed.",
+                "Turn gestures off if you only want the on-screen buttons. TV remotes and keyboards always use the buttons.",
+                "Mini-player style sets what stays on screen when you minimize a playing video. Video only shows a small video window. Video with title also shows the title, episode and source.",
+            )
+        }
+        SettingsGuide.DefaultProvider -> {
+            title = "Default search provider"
+            paragraphs = listOf(
+                "This picks the provider chip Search starts with each time you open it.",
+                "All searches every built-in provider together, takes the first results from each, and still shows the rest if one provider is down. Picking one provider searches only that source.",
+                "Changing a chip on the Search screen affects that visit only. Use this setting to change the starting choice. Custom providers appear in the list after you add one in Advanced settings.",
+            )
+        }
+        SettingsGuide.SearchHistory -> {
+            title = "Search and watch history"
+            paragraphs = listOf(
+                "Reelweft stores up to 20 recent searches on this device and shows them when the Search field is empty. Watch history and resume points are saved separately for titles you play.",
+                "You can delete one search from the Search screen or clear the whole search list here. Incognito mode hides recent searches and stops new searches, watch progress and resume points from being saved.",
+                "Downloads, watchlist items and playlists you add on purpose are still saved while incognito is on. Clearing search history does not remove downloads or saved lists.",
+            )
+        }
+        SettingsGuide.Advanced -> {
+            title = "Advanced settings"
+            paragraphs = listOf(
+                "Advanced settings are for custom servers and custom providers. They are kept in one place because a bad address can break search, details, playback or downloads.",
+                "A custom server or provider is run by another person or service. It can see your IP address, search terms and playback requests. Only add an address you trust.",
+                "Reelweft cannot check whether a custom source is legal, safe or still online. If things stop working, remove the custom entry or switch back to the built-in choice.",
+            )
+        }
+        SettingsGuide.NetMirror -> {
+            title = "Custom NetMirror server"
+            paragraphs = listOf(
+                "Reelweft normally discovers a working NetMirror/NewTV server automatically. If that fails, you can point it at a server you trust.",
+                "How to find a usable base URL: open a working NetMirror/NewTV site in your browser, then copy the site address only, such as https://tv.imgcdn.kim. Do not include a page path, query string or fragment. Paste that address here and tap Save. Reelweft adds the /newtv/ API paths itself.",
+                "Only use an https:// address you trust. Third-party mirrors can change or disappear, and Reelweft cannot guarantee their content or availability. Use automatic at any time to go back to discovery.",
+            )
+        }
+        SettingsGuide.CustomProviders -> {
+            title = "Custom providers"
+            paragraphs = listOf(
+                "Reelweft supports the Stremio add-on format for custom providers. Enter the add-on's base URL or manifest URL. A base URL is the site address without a path, such as https://addon.example.com. Reelweft looks for /manifest.json and adds it when it is missing. If you already copied a full manifest URL, paste that instead.",
+                "When you tap Add provider, Reelweft fetches the manifest, reads its name, types and supported resources, and saves it on this device. The optional name field replaces the manifest name inside Reelweft.",
+                "An add-on can supply search catalogs, title details, stream links, or any combination of them. Stream links must point to direct HTTP or HTTPS video files. Torrents, magnets and local file links are ignored.",
+                "Cinemeta metadata is built in and stays enabled so titles from IMDb-style IDs can load details. Enabled custom providers appear under Custom providers in Search.",
+                "Use the switch to turn a provider off without deleting it. Remove deletes the saved manifest from Reelweft. Reelweft checks the manifest address before saving, but it does not vouch for the provider or its content.",
+            )
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.Info, contentDescription = null) },
+        title = { Text(title) },
+        text = {
+            Column(
+                modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+            ) {
+                paragraphs.forEachIndexed { index, paragraph ->
+                    if (index > 0) Spacer(Modifier.height(10.dp))
+                    Text(
+                        paragraph,
+                        color = colors.onSurface,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            FocusTextButton(onClick = onDismiss) { Text("Got it") }
+        },
+    )
 }
 
 @Composable

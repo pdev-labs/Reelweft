@@ -9,7 +9,7 @@ pub use client::AddonClient;
 pub use models::{AddonManifest, InstalledAddon, MetaDetail, MetaItem, StreamItem};
 
 use crate::providers::Provider;
-use crate::providers::models::{CatalogItem, MediaDetails, ProviderError, ProviderKind};
+use crate::providers::models::{CatalogItem, MediaDetails, ProviderError, ProviderKind, Release};
 
 impl Provider for AddonClient {
     fn id(&self) -> ProviderKind {
@@ -170,6 +170,27 @@ impl Provider for AddonClient {
         }
 
         Err(ProviderError::NotFound)
+    }
+
+    async fn episode_streams(
+        &self,
+        id: &str,
+        season: usize,
+        episode: usize,
+    ) -> Result<Vec<Release>, ProviderError> {
+        let addons = self.resolve_addons().await;
+        let is_series = id.starts_with("series:") || season > 0 || episode > 0;
+        let (releases, blocked) =
+            aggregate_streams(self, &addons, id, season, episode, is_series)
+                .await
+                .map_err(ProviderError::Unavailable)?;
+        if releases.is_empty() && !blocked.is_empty() {
+            return Err(ProviderError::Unavailable(format!(
+                "Custom provider refused the stream: {}",
+                blocked.join(", ")
+            )));
+        }
+        Ok(releases)
     }
 }
 

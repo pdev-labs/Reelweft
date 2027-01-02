@@ -10,7 +10,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.media3.common.Player
 import androidx.lifecycle.viewModelScope
 import com.reelweft.BuildConfig
+import com.reelweft.data.ALL_PROVIDER
 import com.reelweft.data.CatalogItem
+import com.reelweft.data.CustomProvider
 import com.reelweft.data.Episode
 import com.reelweft.data.EpisodeNavigator
 import com.reelweft.data.EpisodeQueue
@@ -214,6 +216,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val appearance = MutableStateFlow(appearanceStore.load())
     val updateChannel = MutableStateFlow(updateChannelStore.load())
     val searchHistory = MutableStateFlow(historyStore.load())
+    val incognito = MutableStateFlow(false)
     val screen = MutableStateFlow<Screen>(Screen.Home)
     val activeTab = MutableStateFlow(HomeTab.HOME)
     val home = MutableStateFlow(LoadState<List<CatalogItem>>(emptyList()))
@@ -239,6 +242,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val activePlayerRequest = MutableStateFlow<PlayerRequest?>(null)
     val inPip = MutableStateFlow(false)
     val netMirrorUrl = MutableStateFlow(netMirrorUrlStore.load())
+    val customProviders = MutableStateFlow<List<CustomProvider>>(emptyList())
+    val customProviderBusy = MutableStateFlow(false)
 
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val events = _events.asSharedFlow()
@@ -301,8 +306,95 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 .distinctUntilChanged()
                 .collect { seeds -> loadHomeRecommendations(seeds) }
         }
+        loadCustomProviders()
         loadHome()
         checkForUpdates(manual = false)
+    }
+
+    fun setIncognito(enabled: Boolean) {
+        if (incognito.value == enabled) return
+        if (enabled) {
+            if (currentWatchEntry != null) {
+                flushActiveProgress()
+            }
+            currentWatchEntry = null
+            incognito.value = true
+            emit("Incognito mode on. Searches and watch history won't be saved.")
+        } else {
+            incognito.value = false
+            emit("Incognito mode off.")
+        }
+    }
+
+    fun toggleIncognito() = setIncognito(!incognito.value)
+
+    fun loadCustomProviders() {
+        viewModelScope.launch {
+            runCatching { repository.listAddons() }
+                .onSuccess { refreshCustomProviders(it) }
+                .onFailure { refreshCustomProviders(emptyList()) }
+        }
+    }
+
+    private fun refreshCustomProviders(items: List<CustomProvider>) {
+        customProviders.value = items
+        val hasEnabledCustom = items.any { !it.isCore && it.enabled }
+        if (!hasEnabledCustom) {
+            if (defaultSearchProvider.value == "addons") {
+                defaultSearchProvider.value = ALL_PROVIDER
+                providerStore.save(ALL_PROVIDER)
+            }
+            if (searchProvider.value == "addons") {
+                searchProvider.value = ALL_PROVIDER
+            }
+        }
+    }
+
+    fun addCustomProvider(
+        manifestUrl: String,
+        name: String,
+        onDone: (Boolean) -> Unit = {},
+    ) {
+        if (customProviderBusy.value) return
+        customProviderBusy.value = true
+        viewModelScope.launch {
+            var ok = false
+            try {
+                val items = repository.addAddon(
+                    manifestUrl.trim(),
+                    name.trim().takeIf { it.isNotEmpty() },
+                )
+                refreshCustomProviders(items)
+                emit("Provider added")
+                ok = true
+            } catch (e: Exception) {
+                emit(friendly(e))
+            } finally {
+                customProviderBusy.value = false
+                onDone(ok)
+            }
+        }
+    }
+
+    fun setCustomProviderEnabled(manifestUrl: String, enabled: Boolean) {
+        viewModelScope.launch {
+            try {
+                refreshCustomProviders(repository.setAddonEnabled(manifestUrl, enabled))
+            } catch (e: Exception) {
+                emit(friendly(e))
+            }
+        }
+    }
+
+    fun removeCustomProvider(manifestUrl: String) {
+        viewModelScope.launch {
+            try {
+                refreshCustomProviders(repository.removeAddon(manifestUrl))
+                emit("Provider removed")
+            } catch (e: Exception) {
+                emit(friendly(e))
+            }
+        }
     }
 
     fun setThemeMode(mode: ThemeMode) {
@@ -577,7 +669,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             search.value = LoadState(emptyList())
             return
         }
-        searchHistory.value = historyStore.add(clean)
+        if (!incognito.value) {
+            searchHistory.value = historyStore.add(clean)
+        }
         searchJob?.cancel()
         search.value = search.value.copy(loading = true, error = null)
         searchJob = viewModelScope.launch {
@@ -796,7 +890,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             caption?.name,
             prepared.source.sourceLabel,
         )
-        val existing = WatchHistoryStore.find(fresh.key)
+        val existing = if (incognito.value) null else WatchHistoryStore.find(fresh.key)
         return fresh to existing
     }
 
@@ -830,11 +924,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val initialPosition = existing?.let {
                     resumePositionMs(it.positionMs, it.durationMs, it.completed)
                 } ?: 0L
-                currentWatchEntry = fresh.copy(
-                    positionMs = initialPosition,
-                    durationMs = existing?.durationMs ?: 0L,
-                    completed = false,
-                )
+                currentWatchEntry = if (incognito.value) {
+                    null
+                } else {
+                    fresh.copy(
+                        positionMs = initialPosition,
+                        durationMs = existing?.durationMs ?: 0L,
+                        completed = false,
+                    )
+                }
                 lastWatchUiUpdateAt = 0L
                 lastWatchPersistAt = 0L
                 activePlayback = ActivePlayback(
@@ -905,11 +1003,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val initialPosition = existing?.let {
                     resumePositionMs(it.positionMs, it.durationMs, it.completed)
                 } ?: 0L
-                currentWatchEntry = fresh.copy(
-                    positionMs = initialPosition,
-                    durationMs = existing?.durationMs ?: 0L,
-                    completed = false,
-                )
+                currentWatchEntry = if (incognito.value) {
+                    null
+                } else {
+                    fresh.copy(
+                        positionMs = initialPosition,
+                        durationMs = existing?.durationMs ?: 0L,
+                        completed = false,
+                    )
+                }
                 lastWatchUiUpdateAt = 0L
                 lastWatchPersistAt = 0L
                 activePlayback = ActivePlayback(
@@ -973,11 +1075,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val initialPosition = existing?.let {
                     resumePositionMs(it.positionMs, it.durationMs, it.completed)
                 } ?: 0L
-                currentWatchEntry = fresh.copy(
-                    positionMs = initialPosition,
-                    durationMs = existing?.durationMs ?: 0L,
-                    completed = false,
-                )
+                currentWatchEntry = if (incognito.value) {
+                    null
+                } else {
+                    fresh.copy(
+                        positionMs = initialPosition,
+                        durationMs = existing?.durationMs ?: 0L,
+                        completed = false,
+                    )
+                }
                 lastWatchUiUpdateAt = 0L
                 lastWatchPersistAt = 0L
                 activePlayback = ActivePlayback(
@@ -1237,6 +1343,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         ended: Boolean = false,
         persistNow: Boolean = false,
     ) {
+        if (incognito.value) return
         val base = currentWatchEntry ?: return
         val now = System.currentTimeMillis()
         val duration = if (durationMs > 0L) durationMs else base.durationMs
@@ -1260,6 +1367,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun flushActiveProgress(ended: Boolean = false, persist: Boolean = true) {
+        if (incognito.value) return
         val base = currentWatchEntry ?: return
         if (!ended && !base.completed && base.positionMs < 1_000L) return
         val now = System.currentTimeMillis()
@@ -1348,11 +1456,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     existing.durationMs,
                     existing.completed,
                 )
-                currentWatchEntry = fresh.copy(
-                    positionMs = initialPosition,
-                    durationMs = existing.durationMs,
-                    completed = false,
-                )
+                currentWatchEntry = if (incognito.value) {
+                    null
+                } else {
+                    fresh.copy(
+                        positionMs = initialPosition,
+                        durationMs = existing.durationMs,
+                        completed = false,
+                    )
+                }
                 lastWatchUiUpdateAt = 0L
                 lastWatchPersistAt = 0L
                 activePlayback = ActivePlayback(
@@ -1461,15 +1573,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     caption?.name,
                     pending.source.sourceLabel,
                 )
-                val existing = WatchHistoryStore.find(fresh.key)
+                val existing = if (incognito.value) null else WatchHistoryStore.find(fresh.key)
                 val initialPosition = existing?.let {
                     resumePositionMs(it.positionMs, it.durationMs, it.completed)
                 } ?: 0L
-                currentWatchEntry = fresh.copy(
-                    positionMs = initialPosition,
-                    durationMs = existing?.durationMs ?: 0L,
-                    completed = false,
-                )
+                currentWatchEntry = if (incognito.value) {
+                    null
+                } else {
+                    fresh.copy(
+                        positionMs = initialPosition,
+                        durationMs = existing?.durationMs ?: 0L,
+                        completed = false,
+                    )
+                }
                 lastWatchUiUpdateAt = 0L
                 lastWatchPersistAt = 0L
                 playerOrigin = PlayerOrigin.DETAILS
@@ -1598,15 +1714,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     caption?.name,
                     source.sourceLabel,
                 )
-                val existing = WatchHistoryStore.find(fresh.key)
+                val existing = if (incognito.value) null else WatchHistoryStore.find(fresh.key)
                 val initialPosition = existing?.let {
                     resumePositionMs(it.positionMs, it.durationMs, it.completed)
                 } ?: 0L
-                currentWatchEntry = fresh.copy(
-                    positionMs = initialPosition,
-                    durationMs = existing?.durationMs ?: 0L,
-                    completed = false,
-                )
+                currentWatchEntry = if (incognito.value) {
+                    null
+                } else {
+                    fresh.copy(
+                        positionMs = initialPosition,
+                        durationMs = existing?.durationMs ?: 0L,
+                        completed = false,
+                    )
+                }
                 lastWatchUiUpdateAt = 0L
                 lastWatchPersistAt = 0L
                 activePlayback = ActivePlayback(
@@ -1884,16 +2004,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val subtitleFile = item.subtitlePath?.let(::File)?.takeIf { it.isFile }
         flushActiveProgress()
         val fresh = offlineHistoryEntry(item)
-        val existing = WatchHistoryStore.find(fresh.key)
+        val existing = if (incognito.value) null else WatchHistoryStore.find(fresh.key)
         val initialPosition = existing?.let {
             resumePositionMs(it.positionMs, it.durationMs, it.completed)
         } ?: 0L
         playbackGeneration += 1
-        currentWatchEntry = fresh.copy(
-            positionMs = initialPosition,
-            durationMs = existing?.durationMs ?: 0L,
-            completed = false,
-        )
+        currentWatchEntry = if (incognito.value) {
+            null
+        } else {
+            fresh.copy(
+                positionMs = initialPosition,
+                durationMs = existing?.durationMs ?: 0L,
+                completed = false,
+            )
+        }
         lastWatchUiUpdateAt = 0L
         lastWatchPersistAt = 0L
         activePlayback = null

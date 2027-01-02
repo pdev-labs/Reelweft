@@ -65,6 +65,7 @@ import com.reelweft.BuildConfig
 import com.reelweft.data.Playlist
 import com.reelweft.data.continueWatchingEntries
 import com.reelweft.data.providerLabel
+import com.reelweft.data.providerOptions
 import com.reelweft.data.recentWatchHistory
 import com.reelweft.download.DownloadState
 import com.reelweft.ui.AppViewModel
@@ -98,6 +99,8 @@ fun YouScreen(viewModel: AppViewModel) {
     val update by viewModel.updateUi.collectAsStateWithLifecycle()
     val updateChannel by viewModel.updateChannel.collectAsStateWithLifecycle()
     val defaultProvider by viewModel.defaultSearchProvider.collectAsStateWithLifecycle()
+    val incognito by viewModel.incognito.collectAsStateWithLifecycle()
+    val customProviders by viewModel.customProviders.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val resumingKey by viewModel.resumingWatchKey.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -173,6 +176,7 @@ fun YouScreen(viewModel: AppViewModel) {
                     update = update,
                     updateChannel = updateChannel,
                     defaultProvider = defaultProvider,
+                    incognito = incognito,
                     viewModel = viewModel,
                     onChangeProvider = { showProviderPicker = true },
                 )
@@ -374,6 +378,7 @@ fun YouScreen(viewModel: AppViewModel) {
     if (showProviderPicker) {
         ProviderPickerDialog(
             selectedId = defaultProvider,
+            options = providerOptions(customProviders.any { !it.isCore && it.enabled }),
             onSelect = { provider ->
                 viewModel.setDefaultSearchProvider(provider)
                 showProviderPicker = false
@@ -512,6 +517,7 @@ private fun QuickPreferencesCard(
     update: UpdateUi,
     updateChannel: UpdateChannel,
     defaultProvider: String,
+    incognito: Boolean,
     viewModel: AppViewModel,
     onChangeProvider: () -> Unit,
 ) {
@@ -616,6 +622,14 @@ private fun QuickPreferencesCard(
                 checked = appearance.useDynamicColor && dynamicSupported,
                 enabled = dynamicSupported,
                 onCheckedChange = viewModel::setDynamicColor,
+            )
+            Spacer(Modifier.height(10.dp))
+            PreferenceSwitchRow(
+                title = "Incognito mode",
+                detail = "Search and watch without saving searches, watch history or resume points.",
+                checked = incognito,
+                enabled = true,
+                onCheckedChange = viewModel::setIncognito,
             )
             Spacer(Modifier.height(18.dp))
             QuickUpdatesSection(update = update, channel = updateChannel, viewModel = viewModel)

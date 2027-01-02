@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.reelweft.data.PROVIDER_OPTIONS
+import com.reelweft.data.ProviderOption
 import com.reelweft.data.normalizeProviderId
 import com.reelweft.ui.focusOutline
 import com.reelweft.ui.rememberInteractionMotion
@@ -35,6 +36,7 @@ fun ProviderPickerDialog(
     selectedId: String,
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit,
+    options: List<ProviderOption> = PROVIDER_OPTIONS,
 ) {
     val colors = MaterialTheme.colorScheme
     val current = normalizeProviderId(selectedId)
@@ -50,7 +52,7 @@ fun ProviderPickerDialog(
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
                 val rowShape = MaterialTheme.shapes.large
-                PROVIDER_OPTIONS.forEach { option ->
+                options.forEach { option ->
                     val interaction = remember { MutableInteractionSource() }
                     val motion = rememberInteractionMotion(
                         interactionSource = interaction,

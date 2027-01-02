@@ -103,6 +103,20 @@ data class PlaybackSource(
 data class RelayInfo(val sessionId: String, val url: String, val subtitleUrl: String?)
 
 @Immutable
+data class CustomProvider(
+    val manifestUrl: String,
+    val name: String,
+    val version: String?,
+    val description: String?,
+    val enabled: Boolean,
+    val isCore: Boolean,
+    val providesCatalog: Boolean,
+    val providesMeta: Boolean,
+    val providesStream: Boolean,
+    val types: List<String>,
+)
+
+@Immutable
 data class DownloadJobStatus(
     val jobId: String,
     val state: String,
@@ -213,6 +227,19 @@ fun parseRelay(json: JSONObject): RelayInfo = RelayInfo(
     sessionId = json.getString("sessionId"),
     url = json.getString("url"),
     subtitleUrl = json.nullableString("subtitleUrl"),
+)
+
+fun parseCustomProvider(json: JSONObject): CustomProvider = CustomProvider(
+    manifestUrl = json.optString("manifestUrl"),
+    name = json.optString("name", "Custom provider").ifBlank { "Custom provider" },
+    version = json.nullableString("version"),
+    description = json.nullableString("description"),
+    enabled = json.optBoolean("enabled", true),
+    isCore = json.optBoolean("isCore", false),
+    providesCatalog = json.optBoolean("providesCatalog", false),
+    providesMeta = json.optBoolean("providesMeta", false),
+    providesStream = json.optBoolean("providesStream", false),
+    types = json.optJSONArray("types")?.strings() ?: emptyList(),
 )
 
 fun parseDownloadJobStatus(json: JSONObject): DownloadJobStatus = DownloadJobStatus(

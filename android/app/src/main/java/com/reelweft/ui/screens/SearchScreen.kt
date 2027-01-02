@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -83,8 +84,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.reelweft.data.PROVIDER_OPTIONS
 import com.reelweft.data.providerLabel
+import com.reelweft.data.providerOptions
 import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.HeightSize
 import com.reelweft.ui.LocalNavDockClearance
@@ -106,8 +107,6 @@ import com.reelweft.ui.components.PosterCard
 import com.reelweft.ui.components.PosterGridSkeleton
 import com.reelweft.ui.rememberInteractionScale
 
-private val providers = PROVIDER_OPTIONS
-
 private enum class SearchPane { Suggestions, History, Loading, Error, Results, Empty }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -116,8 +115,13 @@ fun SearchScreen(viewModel: AppViewModel) {
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
     val suggestions by viewModel.searchSuggestions.collectAsStateWithLifecycle()
     val history by viewModel.searchHistory.collectAsStateWithLifecycle()
+    val incognito by viewModel.incognito.collectAsStateWithLifecycle()
+    val customProviders by viewModel.customProviders.collectAsStateWithLifecycle()
     val state by viewModel.search.collectAsStateWithLifecycle()
     val provider by viewModel.searchProvider.collectAsStateWithLifecycle()
+    val providers = remember(customProviders) {
+        providerOptions(customProviders.any { !it.isCore && it.enabled })
+    }
     val keyboard = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
@@ -157,7 +161,7 @@ fun SearchScreen(viewModel: AppViewModel) {
     }
     val pane = when {
         suggestions.isNotEmpty() -> SearchPane.Suggestions
-        query.isBlank() && history.isNotEmpty() -> SearchPane.History
+        query.isBlank() && history.isNotEmpty() && !incognito -> SearchPane.History
         state.loading && state.data.isEmpty() -> SearchPane.Loading
         state.error != null -> SearchPane.Error
         state.data.isNotEmpty() -> SearchPane.Results
@@ -184,7 +188,24 @@ fun SearchScreen(viewModel: AppViewModel) {
                 .fillMaxSize(),
         ) {
             Column(Modifier.padding(start = spacing.horizontal, end = spacing.horizontal, top = spacing.top)) {
-                Text("Search", color = colors.onBackground, style = titleStyle)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Search",
+                        color = colors.onBackground,
+                        style = titleStyle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    FocusFilterChip(
+                        selected = incognito,
+                        onClick = viewModel::toggleIncognito,
+                        label = if (incognito) "Incognito on" else "Incognito",
+                    )
+                }
                 Spacer(Modifier.height(if (compactHeight) 8.dp else 14.dp))
                 Row(
                     modifier = Modifier.widthIn(max = 900.dp).fillMaxWidth(),
@@ -269,6 +290,32 @@ fun SearchScreen(viewModel: AppViewModel) {
                         }
                     }
                     MaterialYouVoiceSearchButton(onClick = { startVoiceSearch() })
+                }
+                if (incognito) {
+                    Spacer(Modifier.height(8.dp))
+                    Surface(
+                        modifier = Modifier.widthIn(max = 900.dp).fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        color = colors.tertiaryContainer,
+                        contentColor = colors.onTertiaryContainer,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Rounded.VisibilityOff,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "Incognito is on. Searches and watch history won't be saved.",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -439,11 +486,11 @@ fun SearchScreen(viewModel: AppViewModel) {
                                     }
                                 }
                                 SearchPane.Empty -> EmptyState(
-                                    title = "Start a search",
-                                    body = if (provider == "all") {
-                                        "Enter a title to search across every provider. No account is needed."
-                                    } else {
-                                        "Enter a title to search the selected provider. No account is needed."
+                                    title = if (incognito) "Incognito search" else "Start a search",
+                                    body = when {
+                                        incognito -> "Search and play without saving searches, watch history or resume points. Turn incognito off from the button above."
+                                        provider == "all" -> "Enter a title to search across every provider. No account is needed."
+                                        else -> "Enter a title to search the selected provider. No account is needed."
                                     },
                                     modifier = Modifier
                                         .fillMaxSize()
