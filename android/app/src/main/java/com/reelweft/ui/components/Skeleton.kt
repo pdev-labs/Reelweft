@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.reelweft.ui.LocalNavDockClearance
 import com.reelweft.ui.adaptiveColumnCount
+import com.reelweft.ui.posterMinWidthDp
 import com.reelweft.ui.rememberAdaptiveSpacing
 import com.reelweft.ui.rememberWindowLayout
 
@@ -116,7 +117,7 @@ fun HomeLoadingSkeleton(modifier: Modifier = Modifier) {
         val columns = adaptiveColumnCount(
             availableWidthDp = maxWidth.value.toInt(),
             minItemWidthDp = when {
-                maxWidth < 600.dp -> 118
+                maxWidth < 600.dp -> 120
                 maxWidth < 840.dp -> 130
                 else -> 142
             },
@@ -167,11 +168,7 @@ fun PosterGridSkeleton(
     BoxWithConstraints(modifier.fillMaxSize()) {
         val columns = adaptiveColumnCount(
             availableWidthDp = (maxWidth - spacing.horizontal * 2f).value.toInt(),
-            minItemWidthDp = when (layout.widthSize) {
-                com.reelweft.ui.WidthSize.Compact -> 112
-                com.reelweft.ui.WidthSize.Medium -> 126
-                com.reelweft.ui.WidthSize.Expanded -> 138
-            },
+            minItemWidthDp = posterMinWidthDp(layout.widthSize),
             spacingDp = 14,
             maxColumns = 7,
         )

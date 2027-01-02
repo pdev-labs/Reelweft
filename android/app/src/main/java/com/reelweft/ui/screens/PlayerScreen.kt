@@ -1593,7 +1593,7 @@ private fun PlayerRecommendationsSection(
     BoxWithConstraints(modifier) {
     val columnCount = adaptiveColumnCount(
         availableWidthDp = (maxWidth - 32.dp).value.toInt(),
-        minItemWidthDp = if (maxWidth < 600.dp) 112 else 126,
+        minItemWidthDp = if (maxWidth < 600.dp) 120 else 126,
         spacingDp = 12,
         maxColumns = 7,
     )

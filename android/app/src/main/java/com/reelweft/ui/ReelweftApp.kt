@@ -27,6 +27,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -478,6 +480,7 @@ private fun TvNavigationRail(
             .fillMaxHeight()
             .width(railWidth)
             .background(colors.surfaceContainer)
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 8.dp, vertical = railPadding),
         verticalArrangement = Arrangement.spacedBy(if (compactHeight) 6.dp else 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -514,7 +517,7 @@ private fun TvNavigationRail(
                 interactionSource = interaction,
             ) {
                 Column(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {

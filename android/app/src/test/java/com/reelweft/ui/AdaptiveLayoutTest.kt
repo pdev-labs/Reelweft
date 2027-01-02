@@ -26,12 +26,12 @@ class AdaptiveLayoutTest {
 
     @Test
     fun columnCountNeverCollapsesPosterGridOnNarrowPhones() {
-        // 320dp phone with 16dp gutters leaves 288dp; two 112dp posters fit.
-        assertEquals(2, adaptiveColumnCount(288, 112, 14, 7))
-        // 280dp split-screen window still fits two narrow posters.
-        assertEquals(2, adaptiveColumnCount(248, 112, 14, 7))
+        // 320dp phone with 16dp gutters leaves 288dp; two 120dp posters fit.
+        assertEquals(2, adaptiveColumnCount(288, 120, 14, 7))
+        // 360dp phone leaves 328dp and still fits two comfortable posters.
+        assertEquals(2, adaptiveColumnCount(328, 120, 14, 7))
         // Large phone / small foldable grows to three.
-        assertEquals(3, adaptiveColumnCount(480, 112, 14, 7))
+        assertEquals(3, adaptiveColumnCount(480, 120, 14, 7))
     }
 
     @Test
@@ -53,7 +53,7 @@ class AdaptiveLayoutTest {
 
     @Test
     fun posterMinimumsGetDenserOnCompactAndWiderOnExpanded() {
-        assertEquals(112, posterMinWidthDp(WidthSize.Compact))
+        assertEquals(120, posterMinWidthDp(WidthSize.Compact))
         assertEquals(126, posterMinWidthDp(WidthSize.Medium))
         assertEquals(138, posterMinWidthDp(WidthSize.Expanded))
     }

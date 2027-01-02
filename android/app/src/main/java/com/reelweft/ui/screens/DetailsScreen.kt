@@ -198,6 +198,9 @@ private fun DetailsContent(state: DetailsUi, loaded: MediaDetails, viewModel: Ap
     val spacing = rememberAdaptiveSpacing()
     val expanded = layout.widthSize == WidthSize.Expanded
     val compact = layout.widthSize == WidthSize.Compact
+    // In a narrow split-pane (840-1039dp) the 160dp poster plus two action
+    // buttons would squeeze the title to a sliver, so use the stacked header.
+    val compactHeader = compact || (expanded && layout.widthDp < 1040)
     val gap = spacing.section / 2f
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         if (expanded) {
@@ -218,7 +221,7 @@ private fun DetailsContent(state: DetailsUi, loaded: MediaDetails, viewModel: Ap
                     ),
                     verticalArrangement = Arrangement.spacedBy(spacing.section),
                 ) {
-                    detailsHeaderItems(state, loaded, viewModel, wide = true, compact = false, showBack = true)
+                    detailsHeaderItems(state, loaded, viewModel, wide = true, compact = compactHeader, showBack = true)
                 }
                 LazyColumn(
                     modifier = Modifier
@@ -289,8 +292,8 @@ private fun LazyListScope.detailsHeaderItems(
     item(key = "title", contentType = "header") {
         val colors = MaterialTheme.colorScheme
         val posterWidth = when {
-            wide -> 160.dp
             compact -> 108.dp
+            wide -> 160.dp
             else -> 124.dp
         }
         val watchlist by viewModel.watchlist.collectAsStateWithLifecycle()

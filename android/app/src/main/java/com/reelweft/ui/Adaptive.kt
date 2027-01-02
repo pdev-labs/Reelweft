@@ -78,7 +78,7 @@ fun adaptiveColumnCount(
 
 /** Poster cards get slightly denser minimums on narrow phones and TVs. */
 fun posterMinWidthDp(widthSize: WidthSize): Int = when (widthSize) {
-    WidthSize.Compact -> 112
+    WidthSize.Compact -> 120
     WidthSize.Medium -> 126
     WidthSize.Expanded -> 138
 }
