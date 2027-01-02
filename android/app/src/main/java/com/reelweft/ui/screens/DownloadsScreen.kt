@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -61,6 +63,9 @@ import com.reelweft.download.DownloadState
 import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.LocalNavDockClearance
 import com.reelweft.ui.Motion
+import com.reelweft.ui.adaptiveColumnCount
+import com.reelweft.ui.rememberAdaptiveSpacing
+import com.reelweft.ui.rememberScreenTitleStyle
 import com.reelweft.ui.components.EmptyState
 import com.reelweft.ui.components.FocusButton
 import com.reelweft.ui.components.FocusOutlinedButton
@@ -74,6 +79,8 @@ import java.util.Locale
 fun DownloadsScreen(viewModel: AppViewModel) {
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val colors = MaterialTheme.colorScheme
+    val spacing = rememberAdaptiveSpacing()
+    val titleStyle = rememberScreenTitleStyle()
     val dockClearance = LocalNavDockClearance.current
     var deleteTarget by remember { mutableStateOf<DownloadItem?>(null) }
     var exportTarget by remember { mutableStateOf<DownloadItem?>(null) }
@@ -98,18 +105,27 @@ fun DownloadsScreen(viewModel: AppViewModel) {
     val freeBytes = remember(downloads) { deviceFreeBytes() }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 320.dp),
+        BoxWithConstraints(
             modifier = Modifier
-                .widthIn(max = 1120.dp)
+                .widthIn(max = 1240.dp)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 40.dp + dockClearance),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            val columns = adaptiveColumnCount(
+                availableWidthDp = (maxWidth - spacing.horizontal * 2).value.toInt(),
+                minItemWidthDp = 300,
+                spacingDp = 16,
+                maxColumns = 3,
+            )
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(columns),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = spacing.padding(bottomExtra = dockClearance),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
             item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
                 Column {
-                    Text("Downloads", color = colors.onBackground, style = MaterialTheme.typography.displaySmall)
+                    Text("Downloads", color = colors.onBackground, style = titleStyle)
                     Spacer(Modifier.height(2.dp))
                     Text(
                         "Videos saved in Reelweft for offline playback. Export a copy to Movies/Reelweft any time.",
@@ -202,6 +218,7 @@ fun DownloadsScreen(viewModel: AppViewModel) {
                         },
                     )
                 }
+            }
             }
         }
     }
@@ -355,7 +372,7 @@ private fun DownloadCard(
                     ) {
                         FocusButton(
                             onClick = onPlay,
-                            modifier = Modifier.weight(1f).height(46.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 46.dp),
                             shape = MaterialTheme.shapes.large,
                         ) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -364,7 +381,7 @@ private fun DownloadCard(
                         }
                         FocusOutlinedButton(
                             onClick = onVlc,
-                            modifier = Modifier.weight(1f).height(46.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 46.dp),
                             shape = MaterialTheme.shapes.large,
                         ) {
                             Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(17.dp))

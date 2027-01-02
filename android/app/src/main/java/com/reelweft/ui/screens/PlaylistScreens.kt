@@ -3,6 +3,7 @@ package com.reelweft.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -60,7 +62,11 @@ import com.reelweft.data.Playlist
 import com.reelweft.data.PlaylistItem
 import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.HomeTab
+import com.reelweft.ui.adaptiveColumnCount
 import com.reelweft.ui.components.EmptyState
+import com.reelweft.ui.posterMinWidthDp
+import com.reelweft.ui.rememberAdaptiveSpacing
+import com.reelweft.ui.rememberWindowLayout
 import com.reelweft.ui.components.FocusButton
 import com.reelweft.ui.components.FocusIconButton
 import com.reelweft.ui.components.FocusOutlinedButton
@@ -75,14 +81,15 @@ import java.util.Locale
 fun PlaylistsScreen(viewModel: AppViewModel) {
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val colors = MaterialTheme.colorScheme
+    val spacing = rememberAdaptiveSpacing()
     var showCreate by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<Playlist?>(null) }
     var deleteTarget by remember { mutableStateOf<Playlist?>(null) }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
-            modifier = Modifier.widthIn(max = 900.dp).fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 40.dp),
+            modifier = Modifier.widthIn(max = 960.dp).fillMaxSize(),
+            contentPadding = spacing.padding(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "header", contentType = "header") {
@@ -283,6 +290,9 @@ fun PlaylistDetailScreen(viewModel: AppViewModel, playlistId: String) {
     val openingKey by viewModel.playlistOpeningKey.collectAsStateWithLifecycle()
     val playlist = playlists.firstOrNull { it.id == playlistId }
     val colors = MaterialTheme.colorScheme
+    val layout = rememberWindowLayout()
+    val spacing = rememberAdaptiveSpacing()
+    val narrow = layout.widthDp < 420
     var renameOpen by remember { mutableStateOf(false) }
     var deleteOpen by remember { mutableStateOf(false) }
     var itemMenu by remember { mutableStateOf(false) }
@@ -298,10 +308,19 @@ fun PlaylistDetailScreen(viewModel: AppViewModel, playlistId: String) {
     }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        BoxWithConstraints(
+            modifier = Modifier.widthIn(max = 1240.dp).fillMaxSize(),
+        ) {
+        val columns = adaptiveColumnCount(
+            availableWidthDp = (maxWidth - spacing.horizontal * 2).value.toInt(),
+            minItemWidthDp = posterMinWidthDp(layout.widthSize),
+            spacingDp = 14,
+            maxColumns = 7,
+        )
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 146.dp),
-            modifier = Modifier.widthIn(max = 1120.dp).fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 40.dp),
+            columns = GridCells.Fixed(columns),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = spacing.padding(),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -362,23 +381,48 @@ fun PlaylistDetailScreen(viewModel: AppViewModel, playlistId: String) {
                         }
                     }
                     Spacer(Modifier.height(16.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        FocusButton(
-                            onClick = { viewModel.playPlaylist(playlist.id) },
-                            enabled = playlist.items.isNotEmpty() && openingKey == null,
-                            modifier = Modifier.height(50.dp),
+                    if (narrow) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (openingKey != null) "Opening…" else "Play all", fontWeight = FontWeight.Bold)
+                            FocusButton(
+                                onClick = { viewModel.playPlaylist(playlist.id) },
+                                enabled = playlist.items.isNotEmpty() && openingKey == null,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (openingKey != null) "Opening…" else "Play all", fontWeight = FontWeight.Bold)
+                            }
+                            FocusOutlinedButton(
+                                onClick = { viewModel.selectTab(HomeTab.SEARCH) },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Find titles in Search")
+                            }
                         }
-                        FocusOutlinedButton(
-                            onClick = { viewModel.selectTab(HomeTab.SEARCH) },
-                            modifier = Modifier.height(50.dp),
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Find titles in Search")
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            FocusButton(
+                                onClick = { viewModel.playPlaylist(playlist.id) },
+                                enabled = playlist.items.isNotEmpty() && openingKey == null,
+                                modifier = Modifier.heightIn(min = 50.dp),
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (openingKey != null) "Opening…" else "Play all", fontWeight = FontWeight.Bold)
+                            }
+                            FocusOutlinedButton(
+                                onClick = { viewModel.selectTab(HomeTab.SEARCH) },
+                                modifier = Modifier.heightIn(min = 50.dp),
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Find titles in Search")
+                            }
                         }
                     }
                 }
@@ -403,6 +447,7 @@ fun PlaylistDetailScreen(viewModel: AppViewModel, playlistId: String) {
                     )
                 }
             }
+        }
         }
     }
 

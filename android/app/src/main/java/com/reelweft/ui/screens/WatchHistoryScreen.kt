@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.HomeTab
+import com.reelweft.ui.rememberAdaptiveSpacing
+import com.reelweft.ui.rememberWindowLayout
 import com.reelweft.ui.components.EmptyState
 import com.reelweft.ui.components.FocusSurface
 import com.reelweft.ui.components.FocusTextButton
@@ -42,17 +44,21 @@ fun WatchHistoryScreen(viewModel: AppViewModel) {
     val history by viewModel.watchHistory.collectAsStateWithLifecycle()
     val resumingKey by viewModel.resumingWatchKey.collectAsStateWithLifecycle()
     val colors = MaterialTheme.colorScheme
+    val layout = rememberWindowLayout()
+    val spacing = rememberAdaptiveSpacing()
+    val narrow = layout.widthDp < 420
     var confirmClear by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             modifier = Modifier
-                .widthIn(max = 840.dp)
+                .widthIn(max = 920.dp)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 40.dp),
+            contentPadding = spacing.padding(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "header", contentType = "header") {
+                Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FocusSurface(
                         onClick = { viewModel.selectTab(HomeTab.YOU) },
@@ -77,9 +83,16 @@ fun WatchHistoryScreen(viewModel: AppViewModel) {
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
-                    if (history.isNotEmpty()) {
+                    if (history.isNotEmpty() && !narrow) {
                         FocusTextButton(onClick = { confirmClear = true }) { Text("Clear all") }
                     }
+                }
+                if (history.isNotEmpty() && narrow) {
+                    FocusTextButton(
+                        onClick = { confirmClear = true },
+                        modifier = Modifier.align(Alignment.End),
+                    ) { Text("Clear all") }
+                }
                 }
             }
 

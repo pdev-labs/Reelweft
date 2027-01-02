@@ -23,6 +23,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
@@ -141,6 +143,8 @@ import com.reelweft.player.PlaybackController
 import com.reelweft.ui.Motion
 import com.reelweft.ui.PlayerNavigation
 import com.reelweft.ui.PlayerRequest
+import com.reelweft.ui.adaptiveColumnCount
+import com.reelweft.ui.rememberWindowLayout
 import com.reelweft.ui.components.ErrorState
 import com.reelweft.ui.components.FocusButton
 import com.reelweft.ui.components.FocusFilledIconButton
@@ -205,6 +209,7 @@ fun PlayerScreen(
     val view = LocalView.current
     val activity = remember(context) { context.findActivity() }
     val configuration = LocalConfiguration.current
+    val windowLayout = rememberWindowLayout()
     val haptics = LocalHapticFeedback.current
     val player = playback.player
     val errorMessage by playback.error.collectAsStateWithLifecycle()
@@ -234,10 +239,14 @@ fun PlayerScreen(
 
     fun setFullscreen(next: Boolean) {
         fullscreen = next
-        activity?.requestedOrientation = if (next) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        // Phones return to portrait when leaving fullscreen, but tablets,
+        // foldables, TVs and resizable desktop windows keep their own
+        // orientation instead of being locked upright by the player.
+        activity?.requestedOrientation = when {
+            windowLayout.isTelevision -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            next -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            configuration.smallestScreenWidthDp >= 600 -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
         interactionTick++
     }
@@ -1208,6 +1217,7 @@ fun PlayerScreen(
             ) {
                 Surface(
                     modifier = Modifier
+                        .widthIn(max = 480.dp)
                         .fillMaxWidth()
                         .padding(horizontal = 24.dp),
                     shape = MaterialTheme.shapes.extraLarge,
@@ -1234,7 +1244,7 @@ fun PlayerScreen(
                         Spacer(Modifier.height(20.dp))
                         FocusButton(
                             onClick = onClose,
-                            modifier = Modifier.fillMaxWidth().height(50.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                         ) {
                             Text("Close player", fontWeight = FontWeight.Bold)
                         }
@@ -1244,19 +1254,26 @@ fun PlayerScreen(
         }
     }
         if (!fullscreen && !inPictureInPicture) {
-            PlayerTitleBlock(request = request, onTitleActions = onTitleActions)
-            PlayerRecommendationsSection(
-                modifier = Modifier.fillMaxWidth().weight(1f).navigationBarsPadding(),
-                seasons = request.seasons,
-                currentSeason = request.seasonNumber,
-                currentEpisode = request.episodeNumber,
-                onSelectEpisode = onSelectEpisode,
-                recommendations = recommendations,
-                loading = recommendationsLoading,
-                error = recommendationsError,
-                onOpen = onOpenRecommendation,
-                onActions = onTitleActions,
-            )
+            Box(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Column(Modifier.widthIn(max = 1120.dp).fillMaxSize()) {
+                    PlayerTitleBlock(request = request, onTitleActions = onTitleActions)
+                    PlayerRecommendationsSection(
+                        modifier = Modifier.fillMaxWidth().weight(1f).navigationBarsPadding(),
+                        seasons = request.seasons,
+                        currentSeason = request.seasonNumber,
+                        currentEpisode = request.episodeNumber,
+                        onSelectEpisode = onSelectEpisode,
+                        recommendations = recommendations,
+                        loading = recommendationsLoading,
+                        error = recommendationsError,
+                        onOpen = onOpenRecommendation,
+                        onActions = onTitleActions,
+                    )
+                }
+            }
         }
     }
 }
@@ -1573,9 +1590,16 @@ private fun PlayerRecommendationsSection(
 ) {
     val colors = MaterialTheme.colorScheme
     val skeletonBrush = rememberSkeletonBrush()
+    BoxWithConstraints(modifier) {
+    val columnCount = adaptiveColumnCount(
+        availableWidthDp = (maxWidth - 32.dp).value.toInt(),
+        minItemWidthDp = if (maxWidth < 600.dp) 112 else 126,
+        spacingDp = 12,
+        maxColumns = 7,
+    )
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 142.dp),
-        modifier = modifier,
+        columns = GridCells.Fixed(columnCount),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -1643,6 +1667,7 @@ private fun PlayerRecommendationsSection(
                 )
             }
         }
+    }
     }
 }
 

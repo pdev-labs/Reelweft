@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -199,6 +200,7 @@ internal fun ContinueWatchingCard(
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
+    val narrow = LocalConfiguration.current.screenWidthDp < 340
     val posterModel = rememberPosterModel(entry.posterUrl, context)
     val interaction = remember { MutableInteractionSource() }
     val motion = rememberInteractionMotion(
@@ -208,7 +210,7 @@ internal fun ContinueWatchingCard(
     )
     Surface(
         modifier = modifier
-            .width(280.dp)
+            .width(if (narrow) 248.dp else 280.dp)
             .graphicsLayer {
                 scaleX = motion.scale
                 scaleY = motion.scale

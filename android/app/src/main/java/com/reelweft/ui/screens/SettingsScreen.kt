@@ -18,11 +18,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -71,10 +74,14 @@ import com.reelweft.BuildConfig
 import com.reelweft.data.providerLabel
 import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.HomeTab
+import com.reelweft.ui.WidthSize
 import com.reelweft.ui.LocalNavDockClearance
 import com.reelweft.ui.Motion
+import com.reelweft.ui.rememberAdaptiveSpacing
 import com.reelweft.ui.rememberInteractionMotion
 import com.reelweft.ui.rememberIsTelevision
+import com.reelweft.ui.rememberScreenTitleStyle
+import com.reelweft.ui.rememberWindowLayout
 import com.reelweft.ui.UpdateUi
 import com.reelweft.ui.components.CreditsFooter
 import com.reelweft.ui.components.FocusButton
@@ -98,6 +105,10 @@ fun SettingsScreen(viewModel: AppViewModel) {
     val netMirrorUrl by viewModel.netMirrorUrl.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
+    val spacing = rememberAdaptiveSpacing()
+    val titleStyle = rememberScreenTitleStyle()
+    val layout = rememberWindowLayout()
+    val twoPane = layout.widthSize == WidthSize.Expanded
     val dockClearance = LocalNavDockClearance.current
     var confirmClearHistory by remember { mutableStateOf(false) }
     var showProviderPicker by remember { mutableStateOf(false) }
@@ -113,14 +124,16 @@ fun SettingsScreen(viewModel: AppViewModel) {
     }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(if (twoPane) 2 else 1),
             modifier = Modifier
-                .widthIn(max = 840.dp)
+                .widthIn(max = 1120.dp)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 40.dp + dockClearance),
+            contentPadding = spacing.padding(bottomExtra = dockClearance),
+            horizontalArrangement = Arrangement.spacedBy(spacing.section),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            item(key = "header", contentType = "header") {
+            item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
                 SettingsReveal(0) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val backInteraction = remember { MutableInteractionSource() }
@@ -150,8 +163,8 @@ fun SettingsScreen(viewModel: AppViewModel) {
                         )
                     }
                     Spacer(Modifier.width(14.dp))
-                    Column {
-                        Text("Settings", color = colors.onBackground, style = MaterialTheme.typography.displaySmall)
+                    Column(Modifier.weight(1f)) {
+                        Text("Settings", color = colors.onBackground, style = titleStyle)
                         Spacer(Modifier.height(2.dp))
                         Text("Theme, playback, search and providers.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
                     }
@@ -236,7 +249,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
                 }
             }
 
-            item(key = "development", contentType = "card") {
+            item(key = "development", span = { GridItemSpan(maxLineSpan) }, contentType = "card") {
                 SettingsReveal(7) {
                 Card(
                     shape = MaterialTheme.shapes.extraLarge,
@@ -255,7 +268,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
                 }
             }
 
-            item(key = "credits", contentType = "credits") {
+            item(key = "credits", span = { GridItemSpan(maxLineSpan) }, contentType = "credits") {
                 SettingsReveal(8) {
                 CreditsFooter(
                     onOpenProfile = {
@@ -350,6 +363,7 @@ private fun NetMirrorCard(
     onInfo: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val narrow = rememberWindowLayout().widthDp < 420
     Card(
         shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
@@ -421,23 +435,45 @@ private fun NetMirrorCard(
                 style = MaterialTheme.typography.bodySmall,
             )
             Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                FocusButton(
-                    onClick = onSave,
-                    enabled = text.isNotBlank() && text.trim() != savedUrl,
-                    modifier = Modifier.weight(1f).height(46.dp),
+            if (narrow) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("Save server", fontWeight = FontWeight.SemiBold)
+                    FocusButton(
+                        onClick = onSave,
+                        enabled = text.isNotBlank() && text.trim() != savedUrl,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                    ) {
+                        Text("Save server", fontWeight = FontWeight.SemiBold)
+                    }
+                    FocusOutlinedButton(
+                        onClick = onReset,
+                        enabled = savedUrl.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                    ) {
+                        Text("Use automatic")
+                    }
                 }
-                FocusOutlinedButton(
-                    onClick = onReset,
-                    enabled = savedUrl.isNotBlank(),
-                    modifier = Modifier.weight(1f).height(46.dp),
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("Use automatic")
+                    FocusButton(
+                        onClick = onSave,
+                        enabled = text.isNotBlank() && text.trim() != savedUrl,
+                        modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+                    ) {
+                        Text("Save server", fontWeight = FontWeight.SemiBold)
+                    }
+                    FocusOutlinedButton(
+                        onClick = onReset,
+                        enabled = savedUrl.isNotBlank(),
+                        modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+                    ) {
+                        Text("Use automatic")
+                    }
                 }
             }
         }
@@ -475,7 +511,7 @@ private fun DefaultProviderCard(provider: String, onChange: () -> Unit) {
             Spacer(Modifier.height(14.dp))
             FocusOutlinedButton(
                 onClick = onChange,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
                 Text("Change provider · ${providerLabel(provider)}", fontWeight = FontWeight.SemiBold)
             }

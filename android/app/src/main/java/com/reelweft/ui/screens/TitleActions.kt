@@ -112,35 +112,39 @@ private fun TitleActionSheet(
         contentColor = colors.onSurface,
         shape = MaterialTheme.shapes.extraLarge,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
-        ) {
-            Text(
-                item.title,
-                color = colors.onSurface,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val meta = listOfNotNull(item.year, if (item.mediaType == "series") "Series" else "Movie").joinToString(" · ")
-            if (meta.isNotBlank()) {
-                Spacer(Modifier.height(2.dp))
-                Text(meta, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+            ) {
+                Text(
+                    item.title,
+                    color = colors.onSurface,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val meta = listOfNotNull(item.year, if (item.mediaType == "series") "Series" else "Movie").joinToString(" · ")
+                if (meta.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(meta, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+                Spacer(Modifier.height(16.dp))
+                TitleMenuRow(Icons.Rounded.PlayArrow, "Play now", onPlay)
+                TitleMenuRow(
+                    icon = if (watchlisted) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                    label = if (watchlisted) "Remove from Watchlist" else "Add to Watchlist",
+                    onClick = onToggleWatchlist,
+                )
+                TitleMenuRow(Icons.Rounded.PlaylistAdd, "Add to playlist", onAddToPlaylist)
+                TitleMenuRow(Icons.Rounded.Info, "View details", onDetails)
+                TitleMenuRow(Icons.Rounded.Search, "Find similar titles", onFindSimilar)
             }
-            Spacer(Modifier.height(16.dp))
-            TitleMenuRow(Icons.Rounded.PlayArrow, "Play now", onPlay)
-            TitleMenuRow(
-                icon = if (watchlisted) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                label = if (watchlisted) "Remove from Watchlist" else "Add to Watchlist",
-                onClick = onToggleWatchlist,
-            )
-            TitleMenuRow(Icons.Rounded.PlaylistAdd, "Add to playlist", onAddToPlaylist)
-            TitleMenuRow(Icons.Rounded.Info, "View details", onDetails)
-            TitleMenuRow(Icons.Rounded.Search, "Find similar titles", onFindSimilar)
         }
     }
 }
@@ -187,18 +191,21 @@ private fun AddToPlaylistSheet(
         contentColor = colors.onSurface,
         shape = MaterialTheme.shapes.extraLarge,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
-        ) {
-            Text(
-                "Add to playlist",
-                color = colors.onSurface,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-            )
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+            ) {
+                Text(
+                    "Add to playlist",
+                    color = colors.onSurface,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
             Spacer(Modifier.height(2.dp))
             Text(
                 item.title,
@@ -216,11 +223,7 @@ private fun AddToPlaylistSheet(
                     modifier = Modifier.padding(vertical = 10.dp),
                 )
             } else {
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 280.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
+                Column {
                     playlists.forEach { playlist ->
                         val checked = playlist.items.any { it.key == itemKey }
                         FocusSurface(
@@ -272,13 +275,14 @@ private fun AddToPlaylistSheet(
                     if (onCreate(newName)) newName = ""
                 },
                 enabled = newName.isNotBlank(),
-                modifier = Modifier.fillMaxWidth().height(48.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
                 Text("Create and add", fontWeight = FontWeight.Bold)
             }
-            Spacer(Modifier.height(4.dp))
-            FocusTextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) {
-                Text("Done")
+                Spacer(Modifier.height(4.dp))
+                FocusTextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) {
+                    Text("Done")
+                }
             }
         }
     }

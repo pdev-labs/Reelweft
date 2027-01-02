@@ -85,6 +85,7 @@ import com.reelweft.ui.DetailsUi
 import com.reelweft.ui.Motion
 import com.reelweft.ui.PendingPlayback
 import com.reelweft.ui.WidthSize
+import com.reelweft.ui.rememberAdaptiveSpacing
 import com.reelweft.ui.components.DetailsLoadingSkeleton
 import com.reelweft.ui.components.ErrorState
 import com.reelweft.ui.components.FocusButton
@@ -94,13 +95,14 @@ import com.reelweft.ui.components.FocusFilterChip
 import com.reelweft.ui.components.FocusOutlinedButton
 import com.reelweft.ui.components.FocusSurface
 import com.reelweft.ui.components.formatBytes
-import com.reelweft.ui.rememberWidthSize
+import com.reelweft.ui.rememberWindowLayout
 
 @Composable
 fun DetailsScreen(viewModel: AppViewModel) {
     val state by viewModel.details.collectAsStateWithLifecycle()
     val pending by viewModel.pendingPlayback.collectAsStateWithLifecycle()
     val colors = MaterialTheme.colorScheme
+    val spacing = rememberAdaptiveSpacing()
 
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
@@ -127,7 +129,7 @@ fun DetailsScreen(viewModel: AppViewModel) {
                             modifier = Modifier
                                 .widthIn(max = 1280.dp)
                                 .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 14.dp),
+                                .padding(horizontal = spacing.horizontal, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
@@ -141,7 +143,7 @@ fun DetailsScreen(viewModel: AppViewModel) {
                             FocusButton(
                                 onClick = viewModel::playSelectedRelease,
                                 enabled = release != null && !state.resolving,
-                                modifier = Modifier.weight(1f).height(56.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 56.dp),
                                 shape = MaterialTheme.shapes.extraLarge,
                             ) {
                                 AnimatedContent(
@@ -159,7 +161,12 @@ fun DetailsScreen(viewModel: AppViewModel) {
                                                 modifier = Modifier.size(20.dp),
                                             )
                                             Spacer(Modifier.width(10.dp))
-                                            Text("Preparing stream…", style = MaterialTheme.typography.titleMedium)
+                                            Text(
+                                                "Preparing stream…",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
                                         }
                                     } else {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -168,6 +175,8 @@ fun DetailsScreen(viewModel: AppViewModel) {
                                             Text(
                                                 if (release != null) "Play · ${release.displayQuality}" else "Choose a source",
                                                 style = MaterialTheme.typography.titleMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         }
                                     }
@@ -185,8 +194,11 @@ fun DetailsScreen(viewModel: AppViewModel) {
 
 @Composable
 private fun DetailsContent(state: DetailsUi, loaded: MediaDetails, viewModel: AppViewModel) {
-    val widthSize = rememberWidthSize()
-    val expanded = widthSize == WidthSize.Expanded
+    val layout = rememberWindowLayout()
+    val spacing = rememberAdaptiveSpacing()
+    val expanded = layout.widthSize == WidthSize.Expanded
+    val compact = layout.widthSize == WidthSize.Compact
+    val gap = spacing.section / 2
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         if (expanded) {
             Row(
@@ -198,17 +210,27 @@ private fun DetailsContent(state: DetailsUi, loaded: MediaDetails, viewModel: Ap
                     modifier = Modifier
                         .weight(0.9f)
                         .fillMaxHeight(),
-                    contentPadding = PaddingValues(start = 24.dp, end = 12.dp, top = 12.dp, bottom = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    contentPadding = PaddingValues(
+                        start = spacing.horizontal,
+                        end = gap,
+                        top = spacing.top / 2,
+                        bottom = spacing.bottom,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(spacing.section),
                 ) {
-                    detailsHeaderItems(state, loaded, viewModel, wide = true, showBack = true)
+                    detailsHeaderItems(state, loaded, viewModel, wide = true, compact = false, showBack = true)
                 }
                 LazyColumn(
                     modifier = Modifier
                         .weight(1.1f)
                         .fillMaxHeight(),
-                    contentPadding = PaddingValues(start = 12.dp, end = 24.dp, top = 12.dp, bottom = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    contentPadding = PaddingValues(
+                        start = gap,
+                        end = spacing.horizontal,
+                        top = spacing.top / 2,
+                        bottom = spacing.bottom,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(spacing.section),
                 ) {
                     detailsEpisodeItems(state, loaded, viewModel)
                     detailsSourceItems(state, loaded, viewModel)
@@ -217,12 +239,17 @@ private fun DetailsContent(state: DetailsUi, loaded: MediaDetails, viewModel: Ap
         } else {
             LazyColumn(
                 modifier = Modifier
-                    .widthIn(max = 820.dp)
+                    .widthIn(max = if (compact) 820.dp else 920.dp)
                     .fillMaxSize(),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                contentPadding = PaddingValues(
+                    start = spacing.horizontal,
+                    end = spacing.horizontal,
+                    top = spacing.top / 2,
+                    bottom = spacing.bottom,
+                ),
+                verticalArrangement = Arrangement.spacedBy(spacing.section),
             ) {
-                detailsHeaderItems(state, loaded, viewModel, wide = false, showBack = true)
+                detailsHeaderItems(state, loaded, viewModel, wide = false, compact = compact, showBack = true)
                 detailsEpisodeItems(state, loaded, viewModel)
                 detailsSourceItems(state, loaded, viewModel)
             }
@@ -236,6 +263,7 @@ private fun LazyListScope.detailsHeaderItems(
     loaded: MediaDetails,
     viewModel: AppViewModel,
     wide: Boolean,
+    compact: Boolean,
     showBack: Boolean,
 ) {
     if (showBack) {
@@ -260,7 +288,11 @@ private fun LazyListScope.detailsHeaderItems(
     }
     item(key = "title", contentType = "header") {
         val colors = MaterialTheme.colorScheme
-        val posterWidth = if (wide) 160.dp else 124.dp
+        val posterWidth = when {
+            wide -> 160.dp
+            compact -> 108.dp
+            else -> 124.dp
+        }
         val watchlist by viewModel.watchlist.collectAsStateWithLifecycle()
         val saved = watchlist.any { it.provider == loaded.id.provider && it.mediaId == loaded.id.value }
         Row(
@@ -276,46 +308,87 @@ private fun LazyListScope.detailsHeaderItems(
                     .clip(MaterialTheme.shapes.large)
                     .background(colors.surfaceVariant),
             )
-            Spacer(Modifier.width(18.dp))
+            Spacer(Modifier.width(if (compact) 14.dp else 18.dp))
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.Top) {
+                if (!compact) {
+                    Row(verticalAlignment = Alignment.Top) {
+                        Text(
+                            loaded.title,
+                            color = colors.onSurface,
+                            style = MaterialTheme.typography.headlineSmall,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        FocusSurface(
+                            onClick = { viewModel.openTitleActions(loaded.toCatalogItem()) },
+                            shape = CircleShape,
+                            color = colors.surfaceContainerHigh,
+                            contentColor = colors.onSurface,
+                            pressedScale = 0.9f,
+                            focusedScale = 1.08f,
+                        ) {
+                            Icon(
+                                Icons.Rounded.MoreVert,
+                                contentDescription = "More actions for ${loaded.title}",
+                                modifier = Modifier.padding(10.dp).size(22.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        FocusSurface(
+                            onClick = { viewModel.toggleWatchlist(loaded) },
+                            shape = CircleShape,
+                            color = if (saved) colors.primaryContainer else colors.surfaceContainerHigh,
+                            contentColor = if (saved) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                            pressedScale = 0.9f,
+                            focusedScale = 1.08f,
+                        ) {
+                            Icon(
+                                if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                contentDescription = if (saved) "Remove from Watchlist" else "Add to Watchlist",
+                                modifier = Modifier.padding(10.dp).size(22.dp),
+                            )
+                        }
+                    }
+                } else {
                     Text(
                         loaded.title,
                         color = colors.onSurface,
-                        style = MaterialTheme.typography.headlineSmall,
-                        maxLines = 4,
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 5,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
                     )
-                    Spacer(Modifier.width(8.dp))
-                    FocusSurface(
-                        onClick = { viewModel.openTitleActions(loaded.toCatalogItem()) },
-                        shape = CircleShape,
-                        color = colors.surfaceContainerHigh,
-                        contentColor = colors.onSurface,
-                        pressedScale = 0.9f,
-                        focusedScale = 1.08f,
-                    ) {
-                        Icon(
-                            Icons.Rounded.MoreVert,
-                            contentDescription = "More actions for ${loaded.title}",
-                            modifier = Modifier.padding(10.dp).size(22.dp),
-                        )
-                    }
-                    Spacer(Modifier.width(6.dp))
-                    FocusSurface(
-                        onClick = { viewModel.toggleWatchlist(loaded) },
-                        shape = CircleShape,
-                        color = if (saved) colors.primaryContainer else colors.surfaceContainerHigh,
-                        contentColor = if (saved) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                        pressedScale = 0.9f,
-                        focusedScale = 1.08f,
-                    ) {
-                        Icon(
-                            if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                            contentDescription = if (saved) "Remove from Watchlist" else "Add to Watchlist",
-                            modifier = Modifier.padding(10.dp).size(22.dp),
-                        )
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FocusSurface(
+                            onClick = { viewModel.openTitleActions(loaded.toCatalogItem()) },
+                            shape = CircleShape,
+                            color = colors.surfaceContainerHigh,
+                            contentColor = colors.onSurface,
+                            pressedScale = 0.9f,
+                            focusedScale = 1.08f,
+                        ) {
+                            Icon(
+                                Icons.Rounded.MoreVert,
+                                contentDescription = "More actions for ${loaded.title}",
+                                modifier = Modifier.padding(9.dp).size(20.dp),
+                            )
+                        }
+                        FocusSurface(
+                            onClick = { viewModel.toggleWatchlist(loaded) },
+                            shape = CircleShape,
+                            color = if (saved) colors.primaryContainer else colors.surfaceContainerHigh,
+                            contentColor = if (saved) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                            pressedScale = 0.9f,
+                            focusedScale = 1.08f,
+                        ) {
+                            Icon(
+                                if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                contentDescription = if (saved) "Remove from Watchlist" else "Add to Watchlist",
+                                modifier = Modifier.padding(9.dp).size(20.dp),
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -523,6 +596,7 @@ private fun ReleaseRow(release: Release, selected: Boolean, onClick: () -> Unit)
 @Composable
 private fun PendingPlaybackSheet(pending: PendingPlayback, viewModel: AppViewModel) {
     val colors = MaterialTheme.colorScheme
+    val narrow = rememberWindowLayout().widthDp < 420
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = viewModel::cancelPendingPlayback,
@@ -537,6 +611,7 @@ private fun PendingPlaybackSheet(pending: PendingPlayback, viewModel: AppViewMod
                     .widthIn(max = 680.dp)
                     .fillMaxWidth()
                     .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
             ) {
                 Text("Ready to play", color = colors.onSurface, style = MaterialTheme.typography.headlineSmall)
@@ -559,7 +634,7 @@ private fun PendingPlaybackSheet(pending: PendingPlayback, viewModel: AppViewMod
                 Spacer(Modifier.height(18.dp))
                 Text("Subtitles", color = colors.onSurface, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(4.dp))
-                Column(Modifier.heightIn(max = 230.dp).verticalScroll(rememberScrollState())) {
+                Column {
                     CaptionChoice("Off", selected = pending.selectedCaption == -1) { viewModel.chooseCaption(-1) }
                     pending.captions.forEachIndexed { index, caption ->
                         CaptionChoice(caption.name, selected = pending.selectedCaption == index) { viewModel.chooseCaption(index) }
@@ -578,28 +653,52 @@ private fun PendingPlaybackSheet(pending: PendingPlayback, viewModel: AppViewMod
                     }
                 }
                 Spacer(Modifier.height(18.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    FocusOutlinedButton(
-                        onClick = viewModel::openInExternalPlayer,
-                        modifier = Modifier.weight(1f).height(50.dp),
+                if (narrow) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Another app", maxLines = 1)
+                        FocusOutlinedButton(
+                            onClick = viewModel::openInExternalPlayer,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                        ) {
+                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Another app", maxLines = 1)
+                        }
+                        FocusFilledTonalButton(
+                            onClick = viewModel::downloadPendingPlayback,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Download", maxLines = 1)
+                        }
                     }
-                    FocusFilledTonalButton(
-                        onClick = viewModel::downloadPendingPlayback,
-                        modifier = Modifier.weight(1f).height(50.dp),
-                    ) {
-                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Download", maxLines = 1)
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        FocusOutlinedButton(
+                            onClick = viewModel::openInExternalPlayer,
+                            modifier = Modifier.weight(1f).heightIn(min = 50.dp),
+                        ) {
+                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Another app", maxLines = 1)
+                        }
+                        FocusFilledTonalButton(
+                            onClick = viewModel::downloadPendingPlayback,
+                            modifier = Modifier.weight(1f).heightIn(min = 50.dp),
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Download", maxLines = 1)
+                        }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
                 FocusButton(
                     onClick = viewModel::confirmPlayback,
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 ) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(4.dp))

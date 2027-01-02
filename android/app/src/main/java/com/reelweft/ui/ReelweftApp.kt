@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -93,6 +94,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -147,8 +149,9 @@ fun ReelweftApp(
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { }
-    val widthSize = rememberWidthSize()
-    val isTv = rememberIsTelevision()
+    val windowLayout = rememberWindowLayout()
+    val widthSize = windowLayout.widthSize
+    val isTv = windowLayout.isTelevision
     val useRail = isTv || widthSize != WidthSize.Compact
     val tabScreen = screen is Screen.Home || screen is Screen.Search ||
         screen is Screen.Downloads || screen is Screen.You
@@ -266,6 +269,7 @@ fun ReelweftApp(
                                     selectedTab = activeTab,
                                     onSelect = viewModel::selectTab,
                                     requestInitialFocus = isTv,
+                                    windowLayout = windowLayout,
                                 )
                             }
                             Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -395,9 +399,17 @@ fun ReelweftApp(
                                 onExpand = { viewModel.expandPlayer() },
                                 onClose = { viewModel.closePlayer() },
                                 modifier = (if (miniPlayerVideoOnly) {
-                                    Modifier.width(208.dp)
+                                    Modifier.width(
+                                        when {
+                                            windowLayout.widthDp < 360 -> 184.dp
+                                            widthSize == WidthSize.Compact -> 208.dp
+                                            else -> 280.dp
+                                        },
+                                    )
                                 } else {
-                                    Modifier.widthIn(max = 620.dp)
+                                    Modifier.widthIn(
+                                        max = if (widthSize == WidthSize.Expanded) 720.dp else 620.dp,
+                                    )
                                 }).miniPlayerSwipeToDismiss { viewModel.closePlayer() },
                             )
                         }
@@ -433,9 +445,29 @@ private fun TvNavigationRail(
     onSelect: (HomeTab) -> Unit,
     modifier: Modifier = Modifier,
     requestInitialFocus: Boolean = false,
+    windowLayout: WindowLayout = WindowLayout(
+        widthSize = WidthSize.Expanded,
+        heightSize = HeightSize.Medium,
+        widthDp = 960,
+        heightDp = 720,
+        isLandscape = true,
+        isTelevision = false,
+    ),
 ) {
     val colors = MaterialTheme.colorScheme
     val selectedRequester = remember { FocusRequester() }
+    val compactHeight = windowLayout.heightSize == HeightSize.Compact
+    val railWidth = when {
+        compactHeight -> 80.dp
+        windowLayout.isTelevision -> 96.dp
+        else -> 88.dp
+    }
+    val itemHeight = when {
+        compactHeight -> 56.dp
+        windowLayout.isTelevision -> 68.dp
+        else -> 64.dp
+    }
+    val railPadding = if (compactHeight) 8.dp else 16.dp
     LaunchedEffect(requestInitialFocus) {
         if (requestInitialFocus) {
             runCatching { selectedRequester.requestFocus() }
@@ -444,10 +476,10 @@ private fun TvNavigationRail(
     Column(
         modifier = modifier
             .fillMaxHeight()
-            .width(96.dp)
+            .width(railWidth)
             .background(colors.surfaceContainer)
-            .padding(horizontal = 8.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 8.dp, vertical = railPadding),
+        verticalArrangement = Arrangement.spacedBy(if (compactHeight) 6.dp else 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         destinations.forEach { destination ->
@@ -469,7 +501,7 @@ private fun TvNavigationRail(
                 onClick = { onSelect(destination.tab) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(68.dp)
+                    .heightIn(min = itemHeight)
                     .graphicsLayer {
                         scaleX = motion.scale
                         scaleY = motion.scale
@@ -764,6 +796,8 @@ private fun MiniPlayerWithTitle(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val narrow = LocalConfiguration.current.screenWidthDp < 360
+    val videoWidth = if (narrow) 96.dp else 118.dp
     FocusSurface(
         onClick = onExpand,
         modifier = modifier.fillMaxWidth(),
@@ -781,7 +815,7 @@ private fun MiniPlayerWithTitle(
         ) {
             Box(
                 modifier = Modifier
-                    .width(118.dp)
+                    .width(videoWidth)
                     .aspectRatio(16f / 9f)
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color.Black),

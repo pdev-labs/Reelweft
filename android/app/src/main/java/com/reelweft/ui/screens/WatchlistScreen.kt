@@ -2,6 +2,7 @@ package com.reelweft.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -30,21 +31,36 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.HomeTab
+import com.reelweft.ui.adaptiveColumnCount
 import com.reelweft.ui.components.EmptyState
+import com.reelweft.ui.posterMinWidthDp
+import com.reelweft.ui.rememberAdaptiveSpacing
+import com.reelweft.ui.rememberWindowLayout
 import com.reelweft.ui.components.FocusSurface
 
 @Composable
 fun WatchlistScreen(viewModel: AppViewModel) {
     val watchlist by viewModel.watchlist.collectAsStateWithLifecycle()
     val colors = MaterialTheme.colorScheme
+    val layout = rememberWindowLayout()
+    val spacing = rememberAdaptiveSpacing()
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 146.dp),
+        BoxWithConstraints(
             modifier = Modifier
-                .widthIn(max = 1120.dp)
+                .widthIn(max = 1240.dp)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 40.dp),
+        ) {
+        val columns = adaptiveColumnCount(
+            availableWidthDp = (maxWidth - spacing.horizontal * 2).value.toInt(),
+            minItemWidthDp = posterMinWidthDp(layout.widthSize),
+            spacingDp = 14,
+            maxColumns = 7,
+        )
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(columns),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = spacing.padding(),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -99,6 +115,7 @@ fun WatchlistScreen(viewModel: AppViewModel) {
                     )
                 }
             }
+        }
         }
     }
 }

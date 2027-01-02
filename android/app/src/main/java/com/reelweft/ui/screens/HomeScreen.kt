@@ -16,6 +16,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -74,6 +75,7 @@ import com.reelweft.ui.HomeTab
 import com.reelweft.ui.LocalNavDockClearance
 import com.reelweft.ui.Motion
 import com.reelweft.ui.UpdateUi
+import com.reelweft.ui.HeightSize
 import com.reelweft.ui.WidthSize
 import com.reelweft.ui.components.ErrorState
 import com.reelweft.ui.components.FocusButton
@@ -83,8 +85,12 @@ import com.reelweft.ui.components.HomeLoadingSkeleton
 import com.reelweft.ui.components.MaterialYouPullToRefreshBox
 import com.reelweft.ui.components.PosterCard
 import com.reelweft.ui.components.SkeletonPosterCard
+import com.reelweft.ui.adaptiveColumnCount
+import com.reelweft.ui.posterMinWidthDp
+import com.reelweft.ui.rememberAdaptiveSpacing
 import com.reelweft.ui.rememberInteractionScale
-import com.reelweft.ui.rememberWidthSize
+import com.reelweft.ui.rememberScreenTitleStyle
+import com.reelweft.ui.rememberWindowLayout
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -93,10 +99,17 @@ fun HomeScreen(viewModel: AppViewModel) {
     val recommendations by viewModel.homeRecommendations.collectAsStateWithLifecycle()
     val update by viewModel.updateUi.collectAsStateWithLifecycle()
     val colors = MaterialTheme.colorScheme
-    val widthSize = rememberWidthSize()
-    val wideHero = widthSize != WidthSize.Compact
+    val windowLayout = rememberWindowLayout()
+    val spacing = rememberAdaptiveSpacing()
+    val titleStyle = rememberScreenTitleStyle()
     val dockClearance = LocalNavDockClearance.current
     val picks = remember(state.data) { state.data.drop(1) }
+    val heroAspect = when {
+        windowLayout.heightSize == HeightSize.Compact -> 2.6f
+        windowLayout.widthSize == WidthSize.Compact -> 16f / 11f
+        windowLayout.widthSize == WidthSize.Medium -> 2.15f
+        else -> 2.4f
+    }
 
     MaterialYouPullToRefreshBox(
         isRefreshing = state.loading && state.data.isNotEmpty(),
@@ -104,21 +117,30 @@ fun HomeScreen(viewModel: AppViewModel) {
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
     ) {
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 146.dp),
+        BoxWithConstraints(
             modifier = Modifier
-                .widthIn(max = 1120.dp)
+                .widthIn(max = 1240.dp)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 36.dp + dockClearance),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
+            val columns = adaptiveColumnCount(
+                availableWidthDp = (maxWidth - spacing.horizontal * 2).value.toInt(),
+                minItemWidthDp = posterMinWidthDp(windowLayout.widthSize),
+                spacingDp = 14,
+                maxColumns = 7,
+            )
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(columns),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = spacing.padding(bottomExtra = dockClearance),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
             item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
                 Column {
                     Text(
                         "Reelweft",
                         color = colors.onBackground,
-                        style = MaterialTheme.typography.displaySmall,
+                        style = titleStyle,
                     )
                     Spacer(Modifier.height(2.dp))
                     Text("Every story, woven in.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
@@ -175,7 +197,7 @@ fun HomeScreen(viewModel: AppViewModel) {
                     ) {
                         FeaturedHero(
                             item = featured,
-                            wide = wideHero,
+                            aspectRatio = heroAspect,
                             onClick = { viewModel.openDetails(featured) },
                             onLongClick = { viewModel.openTitleActions(featured) },
                             onMenuClick = { viewModel.openTitleActions(featured) },
@@ -201,9 +223,9 @@ fun HomeScreen(viewModel: AppViewModel) {
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                                 Spacer(Modifier.height(12.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                    repeat(3) {
-                                        SkeletonPosterCard(modifier = Modifier.width(146.dp))
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    lazyRowItems(items = List(3) { it }) {
+                                        SkeletonPosterCard(modifier = Modifier.width(138.dp))
                                     }
                                 }
                             }
@@ -261,6 +283,7 @@ fun HomeScreen(viewModel: AppViewModel) {
                     }
                 }
             }
+            }
         }
     }
 }
@@ -268,6 +291,8 @@ fun HomeScreen(viewModel: AppViewModel) {
 @Composable
 private fun RecommendationRow(row: HomeRecommendationRow, viewModel: AppViewModel) {
     val colors = MaterialTheme.colorScheme
+    val windowLayout = rememberWindowLayout()
+    val cardWidth = if (windowLayout.widthSize == WidthSize.Compact) 134 else 148
     Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         Text(
             row.title,
@@ -288,7 +313,7 @@ private fun RecommendationRow(row: HomeRecommendationRow, viewModel: AppViewMode
                     onClick = { viewModel.openDetails(item) },
                     onLongClick = { viewModel.openTitleActions(item) },
                     onMenuClick = { viewModel.openTitleActions(item) },
-                    cardWidth = 148,
+                    cardWidth = cardWidth,
                     sourceLabel = if (item.id.provider == "moviebox") null else com.reelweft.data.providerLabel(item.id.provider),
                 )
             }
@@ -367,7 +392,7 @@ private fun UpdateBanner(info: com.reelweft.update.UpdateInfo, onView: () -> Uni
 @Composable
 private fun FeaturedHero(
     item: CatalogItem,
-    wide: Boolean,
+    aspectRatio: Float,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
@@ -410,7 +435,10 @@ private fun FeaturedHero(
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = if (focused) BorderStroke(3.dp, colors.primary) else null,
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(if (wide) 2.15f else 16f / 11f)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val heroHeight = maxOf(maxWidth / aspectRatio, 216.dp)
+            val compactHero = maxWidth < 360.dp
+            Box(Modifier.fillMaxWidth().height(heroHeight)) {
             if (imageModel != null) {
                 AsyncImage(
                     model = imageModel,
@@ -451,7 +479,7 @@ private fun FeaturedHero(
                 }
             }
             Column(
-                modifier = Modifier.align(Alignment.BottomStart).padding(22.dp),
+                modifier = Modifier.align(Alignment.BottomStart).padding(if (compactHero) 16.dp else 22.dp),
             ) {
                 Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.42f)) {
                     Text(
@@ -462,22 +490,23 @@ private fun FeaturedHero(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     )
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(if (compactHero) 8.dp else 10.dp))
                 Text(
                     item.title,
                     color = Color.White,
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = if (compactHero) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 val meta = listOfNotNull(item.year, if (item.mediaType == "series") "Series" else "Movie").joinToString(" · ")
                 Text(meta, color = Color.White.copy(alpha = 0.78f), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(if (compactHero) 12.dp else 16.dp))
                 FocusButton(onClick = onClick) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("View details", fontWeight = FontWeight.Bold)
                 }
+            }
             }
         }
     }

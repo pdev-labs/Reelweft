@@ -44,6 +44,9 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.reelweft.ui.LocalNavDockClearance
+import com.reelweft.ui.adaptiveColumnCount
+import com.reelweft.ui.rememberAdaptiveSpacing
+import com.reelweft.ui.rememberWindowLayout
 
 @Composable
 fun rememberSkeletonBrush(): Brush {
@@ -107,9 +110,19 @@ fun SkeletonPosterCard(
 @Composable
 fun HomeLoadingSkeleton(modifier: Modifier = Modifier) {
     val brush = rememberSkeletonBrush()
+    val layout = rememberWindowLayout()
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val wide = maxWidth >= 600.dp
-        val columns = (maxWidth / 154.dp).toInt().coerceIn(2, 6)
+        val columns = adaptiveColumnCount(
+            availableWidthDp = maxWidth.value.toInt(),
+            minItemWidthDp = when {
+                maxWidth < 600.dp -> 118
+                maxWidth < 840.dp -> 130
+                else -> 142
+            },
+            spacingDp = 14,
+            maxColumns = if (layout.widthSize == com.reelweft.ui.WidthSize.Expanded) 7 else 6,
+        )
         Column(Modifier.fillMaxWidth()) {
             SkeletonBox(
                 modifier = Modifier.fillMaxWidth().aspectRatio(if (wide) 2.15f else 16f / 11f),
@@ -147,30 +160,53 @@ fun PosterGridSkeleton(
     modifier: Modifier = Modifier,
 ) {
     val brush = rememberSkeletonBrush()
+    val spacing = rememberAdaptiveSpacing()
+    val layout = rememberWindowLayout()
     val dockClearance = LocalNavDockClearance.current
     val placeholders = remember { (0 until 12).toList() }
-    Column(modifier.fillMaxSize()) {
-        if (label.isNotBlank()) {
-            Text(
-                label,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp),
-            )
-        }
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(138.dp),
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 36.dp + dockClearance),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            userScrollEnabled = false,
-        ) {
-            items(placeholders) { index ->
-                SkeletonPosterCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    brush = brush,
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val columns = adaptiveColumnCount(
+            availableWidthDp = (maxWidth - spacing.horizontal * 2).value.toInt(),
+            minItemWidthDp = when (layout.widthSize) {
+                com.reelweft.ui.WidthSize.Compact -> 112
+                com.reelweft.ui.WidthSize.Medium -> 126
+                com.reelweft.ui.WidthSize.Expanded -> 138
+            },
+            spacingDp = 14,
+            maxColumns = 7,
+        )
+        Column(Modifier.fillMaxSize()) {
+            if (label.isNotBlank()) {
+                Text(
+                    label,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(
+                        start = spacing.horizontal,
+                        end = spacing.horizontal,
+                        top = if (layout.heightDp < 480) 8.dp else 14.dp,
+                    ),
                 )
+            }
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(columns),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = spacing.horizontal,
+                    end = spacing.horizontal,
+                    top = 12.dp,
+                    bottom = spacing.bottom + dockClearance,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                userScrollEnabled = false,
+            ) {
+                items(placeholders) { _ ->
+                    SkeletonPosterCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        brush = brush,
+                    )
+                }
             }
         }
     }
@@ -179,13 +215,21 @@ fun PosterGridSkeleton(
 @Composable
 fun DetailsLoadingSkeleton(modifier: Modifier = Modifier) {
     val brush = rememberSkeletonBrush()
+    val spacing = rememberAdaptiveSpacing()
+    val layout = rememberWindowLayout()
+    val compact = layout.widthSize == com.reelweft.ui.WidthSize.Compact
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .widthIn(max = 1120.dp)
-                .fillMaxWidth()
+                .fillMaxSize(),
+        ) {
+        val posterWidth = if (compact) 108.dp else 124.dp
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 20.dp),
+                .padding(horizontal = spacing.horizontal, vertical = spacing.top / 2),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SkeletonBox(Modifier.size(44.dp), brush = brush, shape = CircleShape)
@@ -199,11 +243,11 @@ fun DetailsLoadingSkeleton(modifier: Modifier = Modifier) {
             Spacer(Modifier.height(22.dp))
             Row {
                 SkeletonBox(
-                    modifier = Modifier.width(124.dp).height(186.dp),
+                    modifier = Modifier.width(posterWidth).height(posterWidth * 1.5f),
                     brush = brush,
                     shape = MaterialTheme.shapes.large,
                 )
-                Spacer(Modifier.width(18.dp))
+                Spacer(Modifier.width(if (compact) 14.dp else 18.dp))
                 Column(Modifier.weight(1f)) {
                     SkeletonBox(
                         Modifier.fillMaxWidth(0.92f).height(26.dp),
@@ -226,7 +270,7 @@ fun DetailsLoadingSkeleton(modifier: Modifier = Modifier) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         repeat(3) {
                             SkeletonBox(
-                                Modifier.width(66.dp).height(28.dp),
+                                Modifier.weight(1f).height(28.dp),
                                 brush = brush,
                                 shape = CircleShape,
                             )
@@ -268,6 +312,7 @@ fun DetailsLoadingSkeleton(modifier: Modifier = Modifier) {
                 )
                 Spacer(Modifier.height(10.dp))
             }
+        }
         }
     }
 }

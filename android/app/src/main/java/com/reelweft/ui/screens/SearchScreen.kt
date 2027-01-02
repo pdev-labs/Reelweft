@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -85,9 +86,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reelweft.data.PROVIDER_OPTIONS
 import com.reelweft.data.providerLabel
 import com.reelweft.ui.AppViewModel
+import com.reelweft.ui.HeightSize
 import com.reelweft.ui.LocalNavDockClearance
 import com.reelweft.ui.Motion
-import com.reelweft.ui.rememberIsTelevision
+import com.reelweft.ui.adaptiveColumnCount
+import com.reelweft.ui.posterMinWidthDp
+import com.reelweft.ui.rememberAdaptiveSpacing
+import com.reelweft.ui.rememberScreenTitleStyle
+import com.reelweft.ui.rememberWindowLayout
 import com.reelweft.ui.components.EmptyState
 import com.reelweft.ui.components.ErrorState
 import com.reelweft.ui.components.FocusFilterChip
@@ -116,7 +122,11 @@ fun SearchScreen(viewModel: AppViewModel) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val dockClearance = LocalNavDockClearance.current
-    val isTv = rememberIsTelevision()
+    val windowLayout = rememberWindowLayout()
+    val spacing = rememberAdaptiveSpacing()
+    val titleStyle = rememberScreenTitleStyle()
+    val isTv = windowLayout.isTelevision
+    val compactHeight = windowLayout.heightSize == HeightSize.Compact
     val focusManager = LocalFocusManager.current
     val providerFocus = remember { FocusRequester() }
     val suggestionFocus = remember { FocusRequester() }
@@ -170,14 +180,14 @@ fun SearchScreen(viewModel: AppViewModel) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
-                .widthIn(max = 1120.dp)
+                .widthIn(max = 1240.dp)
                 .fillMaxSize(),
         ) {
-            Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp)) {
-                Text("Search", color = colors.onBackground, style = MaterialTheme.typography.displaySmall)
-                Spacer(Modifier.height(14.dp))
+            Column(Modifier.padding(start = spacing.horizontal, end = spacing.horizontal, top = spacing.top)) {
+                Text("Search", color = colors.onBackground, style = titleStyle)
+                Spacer(Modifier.height(if (compactHeight) 8.dp else 14.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.widthIn(max = 900.dp).fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -281,9 +291,15 @@ fun SearchScreen(viewModel: AppViewModel) {
                     modifier = Modifier.fillMaxSize(),
                 ) { current ->
                     if (current == SearchPane.Suggestions) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                         LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 36.dp + dockClearance),
+                            modifier = Modifier.widthIn(max = 840.dp).fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = spacing.horizontal,
+                                end = spacing.horizontal,
+                                top = 12.dp,
+                                bottom = spacing.bottom + dockClearance,
+                            ),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             item(key = "suggestions-label", contentType = "header") {
@@ -331,10 +347,11 @@ fun SearchScreen(viewModel: AppViewModel) {
                                 )
                             }
                         }
+                        }
                     } else {
                         Column(Modifier.fillMaxSize()) {
-                            Column(Modifier.padding(start = 20.dp, end = 20.dp)) {
-                                Spacer(Modifier.height(12.dp))
+                            Column(Modifier.padding(start = spacing.horizontal, end = spacing.horizontal)) {
+                                Spacer(Modifier.height(if (compactHeight) 8.dp else 12.dp))
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(providers.size) { index ->
                                         val option = providers[index]
@@ -383,28 +400,41 @@ fun SearchScreen(viewModel: AppViewModel) {
                                         .padding(top = 28.dp),
                                 )
                                 SearchPane.Results -> {
-                                    Spacer(Modifier.height(10.dp))
-                                    LazyVerticalGrid(
-                                        columns = GridCells.Adaptive(138.dp),
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 36.dp + dockClearance),
-                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                                    ) {
-                                        lazyGridItems(
-                                            items = state.data,
-                                            key = { it.id.provider + ":" + it.id.value },
-                                            contentType = { "poster" },
-                                        ) { item ->
-                                            PosterCard(
-                                                item = item,
-                                                onClick = { viewModel.openDetails(item) },
-                                                onLongClick = { viewModel.openTitleActions(item) },
-                                                onMenuClick = { viewModel.openTitleActions(item) },
-                                                modifier = Modifier.animateItem(),
-                                                cardWidth = null,
-                                                sourceLabel = if (provider == "all") providerLabel(item.id.provider) else null,
-                                            )
+                                    Spacer(Modifier.height(if (compactHeight) 6.dp else 10.dp))
+                                    BoxWithConstraints(Modifier.fillMaxSize()) {
+                                        val columns = adaptiveColumnCount(
+                                            availableWidthDp = (maxWidth - spacing.horizontal * 2).value.toInt(),
+                                            minItemWidthDp = posterMinWidthDp(windowLayout.widthSize),
+                                            spacingDp = 14,
+                                            maxColumns = 7,
+                                        )
+                                        LazyVerticalGrid(
+                                            columns = GridCells.Fixed(columns),
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentPadding = PaddingValues(
+                                                start = spacing.horizontal,
+                                                end = spacing.horizontal,
+                                                top = if (compactHeight) 6.dp else 10.dp,
+                                                bottom = spacing.bottom + dockClearance,
+                                            ),
+                                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                                        ) {
+                                            lazyGridItems(
+                                                items = state.data,
+                                                key = { it.id.provider + ":" + it.id.value },
+                                                contentType = { "poster" },
+                                            ) { item ->
+                                                PosterCard(
+                                                    item = item,
+                                                    onClick = { viewModel.openDetails(item) },
+                                                    onLongClick = { viewModel.openTitleActions(item) },
+                                                    onMenuClick = { viewModel.openTitleActions(item) },
+                                                    modifier = Modifier.animateItem(),
+                                                    cardWidth = null,
+                                                    sourceLabel = if (provider == "all") providerLabel(item.id.provider) else null,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -474,10 +504,17 @@ private fun HistoryPanel(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val spacing = rememberAdaptiveSpacing()
     val dockClearance = LocalNavDockClearance.current
+    Box(modifier, contentAlignment = Alignment.TopCenter) {
     LazyColumn(
-        modifier = modifier,
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 36.dp + dockClearance),
+        modifier = Modifier.widthIn(max = 840.dp).fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = spacing.horizontal,
+            end = spacing.horizontal,
+            top = 4.dp,
+            bottom = spacing.bottom + dockClearance,
+        ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item(key = "history-header", contentType = "header") {
@@ -515,6 +552,7 @@ private fun HistoryPanel(
                 },
             )
         }
+    }
     }
 }
 

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -69,6 +70,9 @@ import com.reelweft.download.DownloadState
 import com.reelweft.ui.AppViewModel
 import com.reelweft.ui.HomeTab
 import com.reelweft.ui.LocalNavDockClearance
+import com.reelweft.ui.rememberAdaptiveSpacing
+import com.reelweft.ui.rememberScreenTitleStyle
+import com.reelweft.ui.rememberWindowLayout
 import com.reelweft.ui.rememberInteractionMotion
 import com.reelweft.ui.UpdateUi
 import com.reelweft.ui.components.CreditsFooter
@@ -98,6 +102,8 @@ fun YouScreen(viewModel: AppViewModel) {
     val resumingKey by viewModel.resumingWatchKey.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
+    val spacing = rememberAdaptiveSpacing()
+    val titleStyle = rememberScreenTitleStyle()
     val dockClearance = LocalNavDockClearance.current
     var showProviderPicker by remember { mutableStateOf(false) }
     var confirmClearHistory by remember { mutableStateOf(false) }
@@ -117,15 +123,15 @@ fun YouScreen(viewModel: AppViewModel) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             modifier = Modifier
-                .widthIn(max = 1040.dp)
+                .widthIn(max = 1120.dp)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 40.dp + dockClearance),
+            contentPadding = spacing.padding(bottomExtra = dockClearance),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             item(key = "header", contentType = "header") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("You", color = colors.onBackground, style = MaterialTheme.typography.displaySmall)
+                        Text("You", color = colors.onBackground, style = titleStyle)
                         Spacer(Modifier.height(2.dp))
                         Text(
                             "Your watch history, saved titles and preferences.",
@@ -510,6 +516,9 @@ private fun QuickPreferencesCard(
     onChangeProvider: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val layout = rememberWindowLayout()
+    val compactHeader = layout.widthDp < 420
+    val cardPadding = if (layout.widthDp < 360) 16.dp else 20.dp
     val dynamicSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val modes = listOf(ThemeMode.SYSTEM to "System", ThemeMode.LIGHT to "Light", ThemeMode.DARK to "Dark")
 
@@ -518,25 +527,52 @@ private fun QuickPreferencesCard(
         colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
-        Column(Modifier.fillMaxWidth().padding(20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(shape = CircleShape, color = colors.primaryContainer) {
-                    Icon(
-                        Icons.Rounded.Tune,
-                        contentDescription = null,
-                        tint = colors.onPrimaryContainer,
-                        modifier = Modifier.padding(10.dp).size(22.dp),
-                    )
+        Column(Modifier.fillMaxWidth().padding(cardPadding)) {
+            if (compactHeader) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(shape = CircleShape, color = colors.primaryContainer) {
+                        Icon(
+                            Icons.Rounded.Tune,
+                            contentDescription = null,
+                            tint = colors.onPrimaryContainer,
+                            modifier = Modifier.padding(10.dp).size(22.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Quick preferences", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
+                        Text("Common controls, also available in Settings", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Quick preferences", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
-                    Text("Common controls, also available in Settings", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                }
-                FocusTextButton(onClick = viewModel::openSettings) {
+                Spacer(Modifier.height(4.dp))
+                FocusTextButton(
+                    onClick = viewModel::openSettings,
+                    modifier = Modifier.align(Alignment.End),
+                ) {
                     Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("All settings")
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(shape = CircleShape, color = colors.primaryContainer) {
+                        Icon(
+                            Icons.Rounded.Tune,
+                            contentDescription = null,
+                            tint = colors.onPrimaryContainer,
+                            modifier = Modifier.padding(10.dp).size(22.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Quick preferences", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
+                        Text("Common controls, also available in Settings", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    }
+                    FocusTextButton(onClick = viewModel::openSettings) {
+                        Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("All settings")
+                    }
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -544,7 +580,7 @@ private fun QuickPreferencesCard(
             Spacer(Modifier.height(8.dp))
             FocusOutlinedButton(
                 onClick = onChangeProvider,
-                modifier = Modifier.fillMaxWidth().height(46.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
             ) {
                 Text("Change provider · ${providerLabel(defaultProvider)}", fontWeight = FontWeight.SemiBold)
             }
@@ -698,7 +734,7 @@ private fun QuickUpdatesSection(
             if (update.info == null) viewModel.checkForUpdates(manual = true) else viewModel.downloadOrInstallUpdate()
         },
         enabled = !busy,
-        modifier = Modifier.fillMaxWidth().height(50.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
     ) {
         if (update.checking || update.installing) {
             CircularProgressIndicator(
@@ -726,7 +762,7 @@ private fun QuickUpdatesSection(
     FocusOutlinedButton(
         onClick = { viewModel.checkForUpdates(manual = true) },
         enabled = !busy,
-        modifier = Modifier.fillMaxWidth().height(46.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
     ) {
         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
