@@ -35,7 +35,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items as lazyGridItems
 import androidx.compose.foundation.lazy.items as lazyListItems
 import androidx.compose.foundation.lazy.itemsIndexed as lazyListItemsIndexed
@@ -58,6 +60,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,6 +87,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.reelweft.data.ALL_PROVIDER
 import com.reelweft.data.providerLabel
 import com.reelweft.data.providerOptions
 import com.reelweft.ui.AppViewModel
@@ -105,6 +109,7 @@ import com.reelweft.ui.components.MaterialYouVoiceSearchButton
 import com.reelweft.ui.components.VoiceSearchDialog
 import com.reelweft.ui.components.PosterCard
 import com.reelweft.ui.components.PosterGridSkeleton
+import com.reelweft.ui.components.WavyCircularProgressIndicator
 import com.reelweft.ui.rememberInteractionScale
 
 private enum class SearchPane { Suggestions, History, Loading, Error, Results, Empty }
@@ -120,7 +125,7 @@ fun SearchScreen(viewModel: AppViewModel) {
     val state by viewModel.search.collectAsStateWithLifecycle()
     val provider by viewModel.searchProvider.collectAsStateWithLifecycle()
     val providers = remember(customProviders) {
-        providerOptions(customProviders.any { !it.isCore && it.enabled })
+        providerOptions(customProviders)
     }
     val keyboard = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
@@ -137,6 +142,14 @@ fun SearchScreen(viewModel: AppViewModel) {
     var lastPane by remember { mutableStateOf<SearchPane?>(null) }
     var showClearHistory by remember { mutableStateOf(false) }
     var showVoiceDialog by remember { mutableStateOf(false) }
+    val gridState = rememberLazyGridState()
+    val shouldLoadMore by remember {
+        derivedStateOf {
+            val info = gridState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: return@derivedStateOf false
+            info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - 6
+        }
+    }
     val submit = {
         keyboard?.hide()
         viewModel.submitSearch()
@@ -169,6 +182,27 @@ fun SearchScreen(viewModel: AppViewModel) {
         else -> SearchPane.Empty
     }
 
+    LaunchedEffect(query.trim(), provider, pane) {
+        if (pane == SearchPane.Results &&
+            (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0)
+        ) {
+            gridState.scrollToItem(0)
+        }
+    }
+    LaunchedEffect(
+        shouldLoadMore,
+        pane,
+        state.loadingMore,
+        state.loadMoreError,
+        state.loading,
+        state.data.size,
+    ) {
+        if (pane == SearchPane.Results && shouldLoadMore && !state.loading &&
+            !state.loadingMore && state.loadMoreError == null && state.data.isNotEmpty()
+        ) {
+            viewModel.loadMoreSearch()
+        }
+    }
     LaunchedEffect(pane, isTv) {
         val previous = lastPane
         if (isTv && previous != null && previous != pane &&
@@ -431,10 +465,10 @@ fun SearchScreen(viewModel: AppViewModel) {
                                     modifier = Modifier.fillMaxSize(),
                                 )
                                 SearchPane.Loading -> PosterGridSkeleton(
-                                    label = if (provider == "all") {
+                                    label = if (provider == ALL_PROVIDER) {
                                         "Searching all providers…"
                                     } else {
-                                        "Searching ${providerLabel(provider)}…"
+                                        "Searching ${providerLabel(provider, customProviders)}…"
                                     },
                                     modifier = Modifier.fillMaxSize(),
                                 )
@@ -457,6 +491,7 @@ fun SearchScreen(viewModel: AppViewModel) {
                                         )
                                         LazyVerticalGrid(
                                             columns = GridCells.Fixed(columns),
+                                            state = gridState,
                                             modifier = Modifier.fillMaxSize(),
                                             contentPadding = PaddingValues(
                                                 start = spacing.horizontal,
@@ -472,6 +507,11 @@ fun SearchScreen(viewModel: AppViewModel) {
                                                 key = { it.id.provider + ":" + it.id.value },
                                                 contentType = { "poster" },
                                             ) { item ->
+                                                val sourceLabel = item.sourceLabel ?: if (provider == ALL_PROVIDER) {
+                                                    if (item.id.provider == "moviebox") null else providerLabel(item.id.provider, customProviders)
+                                                } else {
+                                                    null
+                                                }
                                                 PosterCard(
                                                     item = item,
                                                     onClick = { viewModel.openDetails(item) },
@@ -479,7 +519,19 @@ fun SearchScreen(viewModel: AppViewModel) {
                                                     onMenuClick = { viewModel.openTitleActions(item) },
                                                     modifier = Modifier.animateItem(),
                                                     cardWidth = null,
-                                                    sourceLabel = if (provider == "all") providerLabel(item.id.provider) else null,
+                                                    sourceLabel = sourceLabel,
+                                                )
+                                            }
+                                            item(
+                                                key = "search-footer",
+                                                span = { GridItemSpan(maxLineSpan) },
+                                                contentType = "footer",
+                                            ) {
+                                                SearchFeedFooter(
+                                                    loadingMore = state.loadingMore,
+                                                    loadMoreError = state.loadMoreError,
+                                                    exhausted = state.exhausted,
+                                                    onRetry = viewModel::retrySearchMore,
                                                 )
                                             }
                                         }
@@ -489,7 +541,7 @@ fun SearchScreen(viewModel: AppViewModel) {
                                     title = if (incognito) "Incognito search" else "Start a search",
                                     body = when {
                                         incognito -> "Search and play without saving searches, watch history or resume points. Turn incognito off from the button above."
-                                        provider == "all" -> "Enter a title to search across every provider. No account is needed."
+                                        provider == ALL_PROVIDER -> "Enter a title to search across every provider. No account is needed."
                                         else -> "Enter a title to search the selected provider. No account is needed."
                                     },
                                     modifier = Modifier
@@ -539,6 +591,39 @@ fun SearchScreen(viewModel: AppViewModel) {
                 viewModel.submitSearch()
             },
         )
+    }
+}
+
+@Composable
+private fun SearchFeedFooter(
+    loadingMore: Boolean,
+    loadMoreError: String?,
+    exhausted: Boolean,
+    onRetry: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    androidx.compose.foundation.layout.Box(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            loadingMore -> Row(verticalAlignment = Alignment.CenterVertically) {
+                WavyCircularProgressIndicator(modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(10.dp))
+                Text("Loading more results…", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            }
+            loadMoreError != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(loadMoreError, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(4.dp))
+                FocusTextButton(onClick = onRetry) { Text("Try again") }
+            }
+            exhausted -> Text(
+                "No more results for this search",
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            else -> Spacer(Modifier.height(2.dp))
+        }
     }
 }
 

@@ -1,6 +1,8 @@
 package com.reelweft.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -21,7 +23,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,8 +34,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items as lazyRowItems
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowForward
@@ -42,7 +46,6 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,12 +53,21 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -67,16 +79,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import coil.imageLoader
 import coil.request.ImageRequest
 import com.reelweft.data.CatalogItem
+import com.reelweft.data.CustomProvider
 import com.reelweft.data.HomeRecommendationRow
+import com.reelweft.data.providerLabel
 import com.reelweft.ui.AppViewModel
+import com.reelweft.ui.HeightSize
 import com.reelweft.ui.HomeTab
+import com.reelweft.ui.HomeUi
 import com.reelweft.ui.LocalNavDockClearance
 import com.reelweft.ui.Motion
-import com.reelweft.ui.UpdateUi
-import com.reelweft.ui.HeightSize
 import com.reelweft.ui.WidthSize
+import com.reelweft.ui.adaptiveColumnCount
 import com.reelweft.ui.components.ErrorState
 import com.reelweft.ui.components.FocusButton
 import com.reelweft.ui.components.FocusSurface
@@ -85,13 +101,15 @@ import com.reelweft.ui.components.HomeLoadingSkeleton
 import com.reelweft.ui.components.MaterialYouPullToRefreshBox
 import com.reelweft.ui.components.PosterCard
 import com.reelweft.ui.components.SkeletonPosterCard
+import com.reelweft.ui.components.WavyCircularProgressIndicator
 import com.reelweft.ui.components.rememberSkeletonPhase
-import com.reelweft.ui.adaptiveColumnCount
 import com.reelweft.ui.posterMinWidthDp
 import com.reelweft.ui.rememberAdaptiveSpacing
 import com.reelweft.ui.rememberInteractionScale
 import com.reelweft.ui.rememberScreenTitleStyle
 import com.reelweft.ui.rememberWindowLayout
+import kotlinx.coroutines.delay
+import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -99,202 +117,355 @@ fun HomeScreen(viewModel: AppViewModel) {
     val state by viewModel.home.collectAsStateWithLifecycle()
     val recommendations by viewModel.homeRecommendations.collectAsStateWithLifecycle()
     val update by viewModel.updateUi.collectAsStateWithLifecycle()
+    val customProviders by viewModel.customProviders.collectAsStateWithLifecycle()
     val colors = MaterialTheme.colorScheme
     val windowLayout = rememberWindowLayout()
     val spacing = rememberAdaptiveSpacing()
     val titleStyle = rememberScreenTitleStyle()
     val dockClearance = LocalNavDockClearance.current
-    val picks = remember(state.data) { state.data.drop(1) }
+    val compactHeight = windowLayout.heightSize == HeightSize.Compact
+    val featuredIds = remember(state.featured) {
+        state.featured.map { "${it.id.provider}:${it.id.value}" }.toSet()
+    }
+    val picks = remember(state.items, featuredIds) {
+        state.items.filterNot { "${it.id.provider}:${it.id.value}" in featuredIds }
+    }
     val heroAspect = when {
         windowLayout.heightSize == HeightSize.Compact -> 2.6f
         windowLayout.widthSize == WidthSize.Compact -> 16f / 11f
         windowLayout.widthSize == WidthSize.Medium -> 2.15f
         else -> 2.4f
     }
-
-    MaterialYouPullToRefreshBox(
-        isRefreshing = state.loading && state.data.isNotEmpty(),
-        onRefresh = viewModel::loadHome,
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter,
+    val gridState = rememberLazyGridState()
+    val shouldLoadMore by remember {
+        derivedStateOf {
+            val info = gridState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: return@derivedStateOf false
+            info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - 8
+        }
+    }
+    LaunchedEffect(state.shuffleSeed) {
+        if (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0) {
+            gridState.scrollToItem(0)
+        }
+    }
+    LaunchedEffect(
+        shouldLoadMore,
+        state.loadingMore,
+        state.loadMoreError,
+        state.loading,
+        state.items.size,
+        state.shuffleSeed,
     ) {
-        BoxWithConstraints(
+        if (shouldLoadMore && !state.loading && !state.loadingMore &&
+            state.loadMoreError == null && state.items.isNotEmpty()
+        ) {
+            viewModel.loadMoreHome()
+        }
+    }
+
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
             modifier = Modifier
                 .widthIn(max = 1240.dp)
                 .fillMaxSize(),
         ) {
-            val columns = adaptiveColumnCount(
-                availableWidthDp = (maxWidth - spacing.horizontal * 2f).value.toInt(),
-                minItemWidthDp = posterMinWidthDp(windowLayout.widthSize),
-                spacingDp = 14,
-                maxColumns = 7,
-            )
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(columns),
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = spacing.padding(bottomExtra = dockClearance),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+            Column(
+                modifier = Modifier.padding(
+                    start = spacing.horizontal,
+                    end = spacing.horizontal,
+                    top = spacing.top,
+                ),
             ) {
-            item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
-                Column {
-                    Text(
-                        "Reelweft",
-                        color = colors.onBackground,
-                        style = titleStyle,
+                Text(
+                    "Reelweft",
+                    color = colors.onBackground,
+                    style = titleStyle,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text("Every story, woven in.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.height(if (compactHeight) 8.dp else 12.dp))
+                SearchPrompt(onClick = { viewModel.selectTab(HomeTab.SEARCH) })
+                AnimatedVisibility(
+                    visible = update.info != null,
+                    enter = fadeIn(tween(Motion.Medium)) + expandVertically(tween(Motion.Medium)),
+                    exit = fadeOut(tween(Motion.Fast)) + shrinkVertically(tween(Motion.Medium)),
+                ) {
+                    update.info?.let { info ->
+                        Spacer(Modifier.height(10.dp))
+                        UpdateBanner(info = info, onView = { viewModel.selectTab(HomeTab.YOU) })
+                    }
+                }
+            }
+            Spacer(Modifier.height(if (compactHeight) 8.dp else 12.dp))
+
+            MaterialYouPullToRefreshBox(
+                isRefreshing = state.loading && state.items.isNotEmpty(),
+                onRefresh = viewModel::loadHome,
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .widthIn(max = 1240.dp)
+                        .fillMaxSize(),
+                ) {
+                    val columns = adaptiveColumnCount(
+                        availableWidthDp = (maxWidth - spacing.horizontal * 2f).value.toInt(),
+                        minItemWidthDp = posterMinWidthDp(windowLayout.widthSize),
+                        spacingDp = 14,
+                        maxColumns = 7,
                     )
-                    Spacer(Modifier.height(2.dp))
-                    Text("Every story, woven in.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
-                }
-            }
-
-            item(key = "search", span = { GridItemSpan(maxLineSpan) }, contentType = "action") {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    SearchPrompt(onClick = { viewModel.selectTab(HomeTab.SEARCH) })
-                    AnimatedVisibility(
-                        visible = update.info != null,
-                        enter = fadeIn(tween(Motion.Medium)) + expandVertically(tween(Motion.Medium)),
-                        exit = fadeOut(tween(Motion.Fast)) + shrinkVertically(tween(Motion.Medium)),
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(columns),
+                        state = gridState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = spacing.horizontal,
+                            end = spacing.horizontal,
+                            top = if (compactHeight) 4.dp else 8.dp,
+                            bottom = spacing.bottom + dockClearance,
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
                     ) {
-                        update.info?.let { info ->
-                            UpdateBanner(info = info, onView = { viewModel.selectTab(HomeTab.YOU) })
-                        }
-                    }
-                }
-            }
-
-            when {
-                state.loading && state.data.isEmpty() -> item(
-                    key = "loading",
-                    span = { GridItemSpan(maxLineSpan) },
-                    contentType = "state",
-                ) {
-                    HomeLoadingSkeleton()
-                }
-                state.error != null && state.data.isEmpty() -> item(
-                    key = "error",
-                    span = { GridItemSpan(maxLineSpan) },
-                    contentType = "state",
-                ) {
-                    ErrorState(state.error!!, viewModel::loadHome)
-                }
-                state.data.isEmpty() -> item(
-                    key = "empty",
-                    span = { GridItemSpan(maxLineSpan) },
-                    contentType = "state",
-                ) {
-                    Column {
-                        Text("No titles in this feed", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
-                        Spacer(Modifier.height(6.dp))
-                        Text("Use Search to find a title.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
-                    }
-                }
-                else -> {
-                    val featured = state.data.first()
-                    item(
-                        key = "hero:${featured.id.provider}:${featured.id.value}",
-                        span = { GridItemSpan(maxLineSpan) },
-                        contentType = "hero",
-                    ) {
-                        FeaturedHero(
-                            item = featured,
-                            aspectRatio = heroAspect,
-                            onClick = { viewModel.openDetails(featured) },
-                            onLongClick = { viewModel.openTitleActions(featured) },
-                            onMenuClick = { viewModel.openTitleActions(featured) },
-                            modifier = Modifier.animateItem(),
-                        )
-                    }
-                    if (recommendations.loading && recommendations.data.isEmpty()) {
-                        item(
-                            key = "recommendations-loading",
-                            span = { GridItemSpan(maxLineSpan) },
-                            contentType = "recommendations",
-                        ) {
-                            Column {
-                                val skeletonPhase = rememberSkeletonPhase()
-                                Text(
-                                    "Recommended for you",
-                                    color = colors.onSurface,
-                                    style = MaterialTheme.typography.titleLarge,
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    "Picked from what you watch and save",
-                                    color = colors.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                                Spacer(Modifier.height(12.dp))
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                    lazyRowItems(items = List(3) { it }) {
-                                        SkeletonPosterCard(
-                                            modifier = Modifier.width(138.dp),
-                                            phase = skeletonPhase,
+                        when {
+                            state.loading && state.items.isEmpty() -> item(
+                                key = "loading",
+                                span = { GridItemSpan(maxLineSpan) },
+                                contentType = "state",
+                            ) {
+                                HomeLoadingSkeleton()
+                            }
+                            state.error != null && state.items.isEmpty() -> item(
+                                key = "error",
+                                span = { GridItemSpan(maxLineSpan) },
+                                contentType = "state",
+                            ) {
+                                ErrorState(state.error!!, viewModel::loadHome)
+                            }
+                            state.items.isEmpty() -> item(
+                                key = "empty",
+                                span = { GridItemSpan(maxLineSpan) },
+                                contentType = "state",
+                            ) {
+                                Column {
+                                    Text("No titles in this feed", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
+                                    Spacer(Modifier.height(6.dp))
+                                    Text("Pull down to refresh or use Search to find a title.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                                }
+                            }
+                            else -> {
+                                if (state.featured.isNotEmpty()) {
+                                    item(
+                                        key = "featured:${state.shuffleSeed}",
+                                        span = { GridItemSpan(maxLineSpan) },
+                                        contentType = "featured",
+                                    ) {
+                                        FeaturedCarousel(
+                                            items = state.featured,
+                                            aspectRatio = heroAspect,
+                                            onClick = { viewModel.openDetails(it) },
+                                            onLongClick = { viewModel.openTitleActions(it) },
+                                            onMenuClick = { viewModel.openTitleActions(it) },
                                         )
                                     }
                                 }
+                                if (state.error != null) {
+                                    item(
+                                        key = "refresh-error:${state.shuffleSeed}",
+                                        span = { GridItemSpan(maxLineSpan) },
+                                        contentType = "state",
+                                    ) {
+                                        InlineFeedMessage(
+                                            message = state.error.orEmpty(),
+                                            actionLabel = "Try again",
+                                            onAction = viewModel::loadHome,
+                                        )
+                                    }
+                                }
+                                if (recommendations.loading && recommendations.data.isEmpty()) {
+                                    item(
+                                        key = "recommendations-loading",
+                                        span = { GridItemSpan(maxLineSpan) },
+                                        contentType = "recommendations",
+                                    ) {
+                                        Column {
+                                            val skeletonPhase = rememberSkeletonPhase()
+                                            Text(
+                                                "Recommended for you",
+                                                color = colors.onSurface,
+                                                style = MaterialTheme.typography.titleLarge,
+                                            )
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(
+                                                "Picked from what you watch and save",
+                                                color = colors.onSurfaceVariant,
+                                                style = MaterialTheme.typography.bodySmall,
+                                            )
+                                            Spacer(Modifier.height(12.dp))
+                                            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                                lazyRowItems(items = List(3) { it }) {
+                                                    SkeletonPosterCard(
+                                                        modifier = Modifier.width(138.dp),
+                                                        phase = skeletonPhase,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else if (recommendations.data.isNotEmpty()) {
+                                    item(
+                                        key = "recommendations-header",
+                                        span = { GridItemSpan(maxLineSpan) },
+                                        contentType = "header",
+                                    ) {
+                                        Column {
+                                            Text(
+                                                "Recommended for you",
+                                                color = colors.onSurface,
+                                                style = MaterialTheme.typography.titleLarge,
+                                            )
+                                            Spacer(Modifier.height(2.dp))
+                                            Text(
+                                                "Picked from what you watch and save",
+                                                color = colors.onSurfaceVariant,
+                                                style = MaterialTheme.typography.bodySmall,
+                                            )
+                                        }
+                                    }
+                                    recommendations.data.forEach { row ->
+                                        item(
+                                            key = "recommendation:${row.key}",
+                                            span = { GridItemSpan(maxLineSpan) },
+                                            contentType = "recommendation-row",
+                                        ) {
+                                            RecommendationRow(
+                                                row = row,
+                                                viewModel = viewModel,
+                                                customProviders = customProviders,
+                                            )
+                                        }
+                                    }
+                                }
+                                item(
+                                    key = "top-picks-title",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                    contentType = "header",
+                                ) {
+                                    Column {
+                                        Text(
+                                            "Mixed for you",
+                                            color = colors.onSurface,
+                                            style = MaterialTheme.typography.titleLarge,
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            "Fresh picks woven from MovieBox and your enabled add-ons",
+                                            color = colors.onSurfaceVariant,
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
+                                }
+                                itemsIndexed(
+                                    items = picks,
+                                    key = { index, item -> "pick:$index:${item.id.provider}:${item.id.value}" },
+                                    contentType = { _, _ -> "poster" },
+                                ) { _, item ->
+                                    PosterCard(
+                                        item = item,
+                                        onClick = { viewModel.openDetails(item) },
+                                        onLongClick = { viewModel.openTitleActions(item) },
+                                        onMenuClick = { viewModel.openTitleActions(item) },
+                                        modifier = Modifier.animateItem(),
+                                        cardWidth = null,
+                                        sourceLabel = item.sourceLabel
+                                            ?: if (item.id.provider == "moviebox") null else providerLabel(item.id.provider, customProviders),
+                                    )
+                                }
+                                item(
+                                    key = "home-feed-footer",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                    contentType = "footer",
+                                ) {
+                                    HomeFeedFooter(
+                                        state = state,
+                                        onRetry = viewModel::retryHomeMore,
+                                    )
+                                }
                             }
                         }
-                    } else if (recommendations.data.isNotEmpty()) {
-                        item(
-                            key = "recommendations-header",
-                            span = { GridItemSpan(maxLineSpan) },
-                            contentType = "header",
-                        ) {
-                            Column {
-                                Text(
-                                    "Recommended for you",
-                                    color = colors.onSurface,
-                                    style = MaterialTheme.typography.titleLarge,
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    "Picked from what you watch and save",
-                                    color = colors.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                        }
-                        recommendations.data.forEach { row ->
-                            item(
-                                key = "recommendation:${row.key}",
-                                span = { GridItemSpan(maxLineSpan) },
-                                contentType = "recommendation-row",
-                            ) {
-                                RecommendationRow(row = row, viewModel = viewModel)
-                            }
-                        }
-                    }
-                    item(
-                        key = "top-picks-title",
-                        span = { GridItemSpan(maxLineSpan) },
-                        contentType = "header",
-                    ) {
-                        Text("More titles", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
-                    }
-                    items(
-                        items = picks,
-                        key = { it.id.provider + ":" + it.id.value },
-                        contentType = { "poster" },
-                    ) { item ->
-                        PosterCard(
-                            item = item,
-                            onClick = { viewModel.openDetails(item) },
-                            onLongClick = { viewModel.openTitleActions(item) },
-                            onMenuClick = { viewModel.openTitleActions(item) },
-                            modifier = Modifier.animateItem(),
-                            cardWidth = null,
-                        )
                     }
                 }
-            }
             }
         }
     }
 }
 
 @Composable
-private fun RecommendationRow(row: HomeRecommendationRow, viewModel: AppViewModel) {
+private fun HomeFeedFooter(state: HomeUi, onRetry: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            state.loadingMore -> Row(verticalAlignment = Alignment.CenterVertically) {
+                WavyCircularProgressIndicator(modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(10.dp))
+                Text("Loading more titles…", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            }
+            state.loadMoreError != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    state.loadMoreError,
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(4.dp))
+                FocusTextButton(onClick = onRetry) { Text("Try again") }
+            }
+            state.sourcesExhausted -> Text(
+                "Shuffling more titles…",
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            else -> Spacer(Modifier.height(2.dp))
+        }
+    }
+}
+
+@Composable
+private fun InlineFeedMessage(message: String, actionLabel: String, onAction: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = colors.errorContainer.copy(alpha = 0.6f),
+        contentColor = colors.onErrorContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                message,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            FocusTextButton(onClick = onAction) {
+                Text(actionLabel, color = colors.onErrorContainer, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecommendationRow(
+    row: HomeRecommendationRow,
+    viewModel: AppViewModel,
+    customProviders: List<CustomProvider>,
+) {
     val colors = MaterialTheme.colorScheme
     val windowLayout = rememberWindowLayout()
     val cardWidth = if (windowLayout.widthSize == WidthSize.Compact) 134 else 148
@@ -319,7 +490,8 @@ private fun RecommendationRow(row: HomeRecommendationRow, viewModel: AppViewMode
                     onLongClick = { viewModel.openTitleActions(item) },
                     onMenuClick = { viewModel.openTitleActions(item) },
                     cardWidth = cardWidth,
-                    sourceLabel = if (item.id.provider == "moviebox") null else com.reelweft.data.providerLabel(item.id.provider),
+                    sourceLabel = item.sourceLabel
+                        ?: if (item.id.provider == "moviebox") null else providerLabel(item.id.provider, customProviders),
                 )
             }
         }
@@ -329,6 +501,7 @@ private fun RecommendationRow(row: HomeRecommendationRow, viewModel: AppViewMode
 @Composable
 private fun SearchPrompt(onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val compactHeight = rememberWindowLayout().heightSize == HeightSize.Compact
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
     val scale = rememberInteractionScale(interactionSource, pressedScale = 0.97f, focusedScale = 1.025f)
@@ -352,7 +525,7 @@ private fun SearchPrompt(onClick: () -> Unit) {
                     role = Role.Button,
                     onClick = onClick,
                 )
-                .padding(horizontal = 20.dp, vertical = 18.dp),
+                .padding(horizontal = 20.dp, vertical = if (compactHeight) 14.dp else 18.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.primary, modifier = Modifier.size(24.dp))
@@ -395,13 +568,129 @@ private fun UpdateBanner(info: com.reelweft.update.UpdateInfo, onView: () -> Uni
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FeaturedHero(
+private fun FeaturedCarousel(
+    items: List<CatalogItem>,
+    aspectRatio: Float,
+    onClick: (CatalogItem) -> Unit,
+    onLongClick: (CatalogItem) -> Unit,
+    onMenuClick: (CatalogItem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (items.isEmpty()) return
+    val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val count = items.size
+    val pagerState = rememberPagerState(
+        initialPage = if (count > 1) 5000 - (5000 % count) else 0,
+        pageCount = { if (count > 1) 10000 else 1 },
+    )
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var lifecycleActive by remember { mutableStateOf(true) }
+    var hasFocus by remember { mutableStateOf(false) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> lifecycleActive = true
+                Lifecycle.Event.ON_STOP -> lifecycleActive = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        lifecycleActive = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val currentIndex = pagerState.currentPage % count
+    val paused = pagerState.isScrollInProgress || hasFocus
+    val nextPoster = items[(currentIndex + 1) % count].posterUrl
+    LaunchedEffect(nextPoster, context) {
+        if (!nextPoster.isNullOrBlank()) {
+            runCatching {
+                context.imageLoader.enqueue(
+                    ImageRequest.Builder(context)
+                        .data(nextPoster)
+                        .size(1200)
+                        .build(),
+                )
+            }
+        }
+    }
+    LaunchedEffect(count, lifecycleActive, paused) {
+        if (count <= 1 || !lifecycleActive || paused) return@LaunchedEffect
+        while (true) {
+            delay(4500)
+            if (!pagerState.isScrollInProgress && !hasFocus) {
+                pagerState.animateScrollToPage(
+                    page = pagerState.currentPage + 1,
+                    animationSpec = tween(
+                        durationMillis = 680,
+                        easing = FastOutSlowInEasing,
+                    ),
+                )
+            }
+        }
+    }
+
+    Column(modifier.fillMaxWidth()) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { hasFocus = it.hasFocus },
+            beyondViewportPageCount = 1,
+            pageSpacing = 10.dp,
+        ) { page ->
+            val item = items[page % count]
+            FeaturedCard(
+                item = item,
+                aspectRatio = aspectRatio,
+                onClick = { onClick(item) },
+                onLongClick = { onLongClick(item) },
+                onMenuClick = { onMenuClick(item) },
+                modifier = Modifier.graphicsLayer {
+                    val offset = ((pagerState.currentPage - page) +
+                        pagerState.currentPageOffsetFraction)
+                    val distance = abs(offset).coerceIn(0f, 1f)
+                    alpha = 1f - distance * 0.38f
+                    val scale = 1f - distance * 0.065f
+                    scaleX = scale
+                    scaleY = scale
+                },
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            repeat(count) { index ->
+                val selected = index == currentIndex
+                val dotWidth by animateDpAsState(
+                    targetValue = if (selected) 24.dp else 8.dp,
+                    animationSpec = tween(Motion.Medium),
+                    label = "featured-dot-$index",
+                )
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 3.dp)
+                        .size(width = dotWidth, height = 8.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) colors.primary else colors.outlineVariant),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FeaturedCard(
     item: CatalogItem,
     aspectRatio: Float,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onMenuClick: () -> Unit,
     modifier: Modifier = Modifier,
-    onLongClick: (() -> Unit)? = null,
-    onMenuClick: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -444,28 +733,27 @@ private fun FeaturedHero(
             val heroHeight = maxOf(maxWidth / aspectRatio, 216.dp)
             val compactHero = maxWidth < 360.dp
             Box(Modifier.fillMaxWidth().height(heroHeight)) {
-            if (imageModel != null) {
-                AsyncImage(
-                    model = imageModel,
-                    contentDescription = item.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
+                if (imageModel != null) {
+                    AsyncImage(
+                        model = imageModel,
+                        contentDescription = item.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Box(
+                        Modifier.fillMaxSize().background(colors.surfaceVariant),
+                    )
+                }
                 Box(
-                    Modifier.fillMaxSize().background(colors.surfaceVariant),
-                )
-            }
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.05f),
-                        0.45f to Color.Black.copy(alpha = 0.28f),
-                        1f to Color.Black.copy(alpha = 0.88f),
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = 0.05f),
+                            0.45f to Color.Black.copy(alpha = 0.28f),
+                            1f to Color.Black.copy(alpha = 0.88f),
+                        ),
                     ),
-                ),
-            )
-            if (onMenuClick != null) {
+                )
                 FocusSurface(
                     onClick = onMenuClick,
                     modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
@@ -482,36 +770,46 @@ private fun FeaturedHero(
                         modifier = Modifier.padding(8.dp).size(22.dp),
                     )
                 }
-            }
-            Column(
-                modifier = Modifier.align(Alignment.BottomStart).padding(if (compactHero) 16.dp else 22.dp),
-            ) {
-                Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.42f)) {
+                Column(
+                    modifier = Modifier.align(Alignment.BottomStart).padding(if (compactHero) 16.dp else 22.dp),
+                ) {
+                    val source = item.sourceLabel?.takeIf { it.isNotBlank() }
+                    Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.42f)) {
+                        Text(
+                            source?.uppercase()?.let { "FEATURED · $it" } ?: "FEATURED",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(if (compactHero) 8.dp else 10.dp))
                     Text(
-                        "FEATURED",
+                        item.title,
                         color = Color.White,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        style = if (compactHero) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    val meta = listOfNotNull(
+                        item.year,
+                        if (item.mediaType == "series") "Series" else "Movie",
+                    ).joinToString(" · ")
+                    Text(
+                        meta,
+                        color = Color.White.copy(alpha = 0.78f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                    Spacer(Modifier.height(if (compactHero) 12.dp else 16.dp))
+                    FocusButton(onClick = onClick) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("View details", fontWeight = FontWeight.Bold)
+                    }
                 }
-                Spacer(Modifier.height(if (compactHero) 8.dp else 10.dp))
-                Text(
-                    item.title,
-                    color = Color.White,
-                    style = if (compactHero) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val meta = listOfNotNull(item.year, if (item.mediaType == "series") "Series" else "Movie").joinToString(" · ")
-                Text(meta, color = Color.White.copy(alpha = 0.78f), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
-                Spacer(Modifier.height(if (compactHero) 12.dp else 16.dp))
-                FocusButton(onClick = onClick) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("View details", fontWeight = FontWeight.Bold)
-                }
-            }
             }
         }
     }

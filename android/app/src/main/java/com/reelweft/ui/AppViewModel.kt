@@ -16,6 +16,7 @@ import com.reelweft.data.CustomProvider
 import com.reelweft.data.Episode
 import com.reelweft.data.EpisodeNavigator
 import com.reelweft.data.EpisodeQueue
+import com.reelweft.data.HomeFeedStore
 import com.reelweft.data.HomeRecommendationRow
 import com.reelweft.data.MAX_PLAYLISTS
 import com.reelweft.data.MediaDetails
@@ -66,8 +67,11 @@ import com.reelweft.ui.theme.AppearanceSettings
 import com.reelweft.ui.theme.MiniPlayerStyle
 import com.reelweft.ui.theme.AppearanceStore
 import com.reelweft.ui.theme.ThemeMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -106,7 +110,43 @@ data class LoadState<T>(
     val data: T,
     val loading: Boolean = false,
     val error: String? = null,
+    val loadingMore: Boolean = false,
+    val loadMoreError: String? = null,
+    val page: Int = 0,
+    val exhausted: Boolean = false,
 )
+
+data class HomeUi(
+    val items: List<CatalogItem> = emptyList(),
+    val featured: List<CatalogItem> = emptyList(),
+    val loading: Boolean = false,
+    val loadingMore: Boolean = false,
+    val error: String? = null,
+    val loadMoreError: String? = null,
+    val nextPage: Int = 1,
+    val shuffleSeed: Long = 0L,
+    val sourcesExhausted: Boolean = false,
+    val reshuffleRound: Int = 0,
+)
+
+private data class HomePageResult(
+    val moviebox: List<CatalogItem> = emptyList(),
+    val addons: List<CatalogItem> = emptyList(),
+    val error: String? = null,
+    val failed: Boolean = false,
+)
+
+private fun <T> List<T>.shuffledWith(seed: Long): List<T> {
+    val copy = toMutableList()
+    val random = java.util.Random(seed)
+    for (index in copy.lastIndex downTo 1) {
+        val swap = random.nextInt(index + 1)
+        val value = copy[index]
+        copy[index] = copy[swap]
+        copy[swap] = value
+    }
+    return copy
+}
 
 data class PlayerRequest(
     val title: String,
@@ -212,6 +252,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val providerStore = SearchProviderStore(application)
     private val initialSearchProvider = providerStore.load()
     private val netMirrorUrlStore = NetMirrorUrlStore(application)
+    private val homeFeedStore = HomeFeedStore(application)
 
     val appearance = MutableStateFlow(appearanceStore.load())
     val updateChannel = MutableStateFlow(updateChannelStore.load())
@@ -219,7 +260,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val incognito = MutableStateFlow(false)
     val screen = MutableStateFlow<Screen>(Screen.Home)
     val activeTab = MutableStateFlow(HomeTab.HOME)
-    val home = MutableStateFlow(LoadState<List<CatalogItem>>(emptyList()))
+    val home = MutableStateFlow(HomeUi())
     val homeRecommendations = MutableStateFlow<LoadState<List<HomeRecommendationRow>>>(LoadState(emptyList()))
     val search = MutableStateFlow(LoadState<List<CatalogItem>>(emptyList()))
     val searchQuery = MutableStateFlow("")
@@ -264,7 +305,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var recommendationJob: kotlinx.coroutines.Job? = null
     private var homeRecommendationJob: kotlinx.coroutines.Job? = null
     private var searchJob: kotlinx.coroutines.Job? = null
+    private var searchMoreJob: kotlinx.coroutines.Job? = null
     private var suggestJob: kotlinx.coroutines.Job? = null
+    private var homeJob: kotlinx.coroutines.Job? = null
+    private var homeLoadMoreJob: kotlinx.coroutines.Job? = null
+    private val homePool = mutableListOf<CatalogItem>()
+    private val homeSeenIds = mutableSetOf<String>()
+    private val homeSeenTitles = mutableSetOf<String>()
+    private var homeSeed = 0L
+    private var homeNextPage = 1
+    private var homeSourcesExhausted = false
+    private var homeReshuffleRound = 0
     private var detailJob: kotlinx.coroutines.Job? = null
     private var releasesJob: kotlinx.coroutines.Job? = null
 
@@ -306,6 +357,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 .distinctUntilChanged()
                 .collect { seeds -> loadHomeRecommendations(seeds) }
         }
+        restoreCachedHome()
         loadCustomProviders()
         loadHome()
         checkForUpdates(manual = false)
@@ -332,68 +384,80 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             runCatching { repository.listAddons() }
                 .onSuccess { refreshCustomProviders(it) }
-                .onFailure { refreshCustomProviders(emptyList()) }
         }
     }
 
     private fun refreshCustomProviders(items: List<CustomProvider>) {
         customProviders.value = items
-        val hasEnabledCustom = items.any { !it.isCore && it.enabled }
-        if (!hasEnabledCustom) {
-            if (defaultSearchProvider.value == "addons") {
-                defaultSearchProvider.value = ALL_PROVIDER
-                providerStore.save(ALL_PROVIDER)
-            }
-            if (searchProvider.value == "addons") {
-                searchProvider.value = ALL_PROVIDER
-                if (searchQuery.value.isNotBlank()) {
-                    submitSearch()
-                }
-            }
+        val enabled = items.filter { !it.isCore && it.enabled }
+        val default = normalizeProviderId(defaultSearchProvider.value, enabled)
+        if (default != defaultSearchProvider.value) {
+            defaultSearchProvider.value = default
+            providerStore.save(default)
+        }
+        val active = normalizeProviderId(searchProvider.value, enabled)
+        if (active != searchProvider.value) {
+            searchProvider.value = active
         }
     }
 
-    fun addCustomProvider(
+    fun saveCustomProvider(
+        editingId: String?,
         manifestUrl: String,
         name: String,
-        onDone: (Boolean) -> Unit = {},
+        onDone: (String?) -> Unit = {},
     ) {
         if (customProviderBusy.value) return
         customProviderBusy.value = true
         viewModelScope.launch {
-            var ok = false
+            var error: String? = null
             try {
-                val items = repository.addAddon(
-                    manifestUrl.trim(),
-                    name.trim().takeIf { it.isNotEmpty() },
-                )
+                val cleanUrl = manifestUrl.trim()
+                val cleanName = name.trim().takeIf { it.isNotEmpty() }
+                val items = if (editingId.isNullOrBlank()) {
+                    repository.addAddon(cleanUrl, cleanName)
+                } else {
+                    repository.updateAddon(editingId, cleanUrl, cleanName)
+                }
                 refreshCustomProviders(items)
-                emit("Provider added")
-                ok = true
+                emit(if (editingId.isNullOrBlank()) "Provider added" else "Provider updated")
+                if (searchQuery.value.isNotBlank()) submitSearch()
+                loadHome()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                emit(friendly(e))
+                error = friendly(e)
+                emit(error)
             } finally {
                 customProviderBusy.value = false
-                onDone(ok)
+                onDone(error)
             }
         }
     }
 
-    fun setCustomProviderEnabled(manifestUrl: String, enabled: Boolean) {
+    fun setCustomProviderEnabled(id: String, manifestUrl: String, enabled: Boolean) {
         viewModelScope.launch {
             try {
-                refreshCustomProviders(repository.setAddonEnabled(manifestUrl, enabled))
+                refreshCustomProviders(repository.setAddonEnabled(id, manifestUrl, enabled))
+                if (searchQuery.value.isNotBlank()) submitSearch()
+                loadHome()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 emit(friendly(e))
             }
         }
     }
 
-    fun removeCustomProvider(manifestUrl: String) {
+    fun removeCustomProvider(id: String, manifestUrl: String) {
         viewModelScope.launch {
             try {
-                refreshCustomProviders(repository.removeAddon(manifestUrl))
+                refreshCustomProviders(repository.removeAddon(id, manifestUrl))
                 emit("Provider removed")
+                if (searchQuery.value.isNotBlank()) submitSearch()
+                loadHome()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 emit(friendly(e))
             }
@@ -494,7 +558,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setDefaultSearchProvider(providerId: String) {
-        val normalized = normalizeProviderId(providerId)
+        val normalized = normalizeProviderId(providerId, customProviders.value)
         val changed = defaultSearchProvider.value != normalized
         providerStore.save(normalized)
         defaultSearchProvider.value = normalized
@@ -502,18 +566,256 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (changed && searchQuery.value.isNotBlank()) submitSearch()
     }
 
-    fun loadHome() {
-        if (home.value.loading) return
-        home.value = home.value.copy(loading = true, error = null)
-        refreshHomeRecommendations()
-        viewModelScope.launch {
+    private fun newHomeSeed(): Long =
+        System.nanoTime() xor System.currentTimeMillis() xor
+            (Math.random() * 1_000_000_000_000.0).toLong()
+
+    private fun homeItemId(item: CatalogItem): String =
+        "${item.id.provider}:${item.id.value}"
+
+    private fun homeTitleKey(item: CatalogItem): String? {
+        val title = item.title.trim().lowercase()
+        if (title.isEmpty()) return null
+        return "${item.mediaType}|$title|${item.year.orEmpty()}"
+    }
+
+    private fun addHomePoolItems(items: List<CatalogItem>): List<CatalogItem> {
+        val added = ArrayList<CatalogItem>()
+        for (item in items) {
+            val idKey = homeItemId(item)
+            if (!homeSeenIds.add(idKey)) continue
+            val titleKey = homeTitleKey(item)
+            if (titleKey != null && !homeSeenTitles.add(titleKey)) continue
+            homePool.add(item)
+            added.add(item)
+        }
+        return added
+    }
+
+    private fun mixHomeSources(
+        moviebox: List<CatalogItem>,
+        addons: List<CatalogItem>,
+        seed: Long,
+        page: Int,
+    ): List<CatalogItem> {
+        val combined = ArrayList<CatalogItem>(moviebox.size + addons.size)
+        combined.addAll(moviebox)
+        combined.addAll(addons)
+        return combined.shuffledWith(seed xor (page.toLong() * 0x9E3779B97F4A7C15L))
+    }
+
+    private fun selectFeatured(pool: List<CatalogItem>, seed: Long): List<CatalogItem> {
+        if (pool.isEmpty()) return emptyList()
+        val withPoster = pool.filter { !it.posterUrl.isNullOrBlank() }
+        val source = if (withPoster.size >= 5) withPoster else pool
+        return source.shuffledWith(seed xor 0x7F4A7C15L).take(6)
+    }
+
+    private fun restoreCachedHome() {
+        val cached = runCatching { homeFeedStore.load() }.getOrDefault(emptyList())
+        if (cached.isEmpty()) return
+        val seed = newHomeSeed()
+        homeSeed = seed
+        homePool.clear()
+        homeSeenIds.clear()
+        homeSeenTitles.clear()
+        val added = addHomePoolItems(cached)
+        if (added.isEmpty()) return
+        val shuffled = added.shuffledWith(seed)
+        home.value = HomeUi(
+            items = shuffled,
+            featured = selectFeatured(shuffled, seed),
+            shuffleSeed = seed,
+            nextPage = 1,
+        )
+        homeNextPage = 1
+        homeSourcesExhausted = false
+        homeReshuffleRound = 0
+    }
+
+    private fun cacheHome() {
+        val snapshot = homePool.toList()
+        if (snapshot.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { homeFeedStore.save(snapshot) }
+        }
+    }
+
+    private suspend fun fetchHomePage(page: Int): HomePageResult = coroutineScope {
+        val movieboxDeferred = async<Result<List<CatalogItem>>> {
             try {
-                val items = repository.home(tabId = "2", page = 1)
-                home.value = LoadState(items)
+                Result.success(repository.home(tabId = "2", page = page))
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                home.value = home.value.copy(loading = false, error = friendly(e))
+                Result.failure(e)
             }
         }
+        val addonsDeferred = async<Result<List<CatalogItem>>> {
+            try {
+                Result.success(repository.homeAddons(page))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+        val movieboxResult = movieboxDeferred.await()
+        val addonsResult = addonsDeferred.await()
+        val error = movieboxResult.exceptionOrNull() ?: addonsResult.exceptionOrNull()
+        HomePageResult(
+            moviebox = movieboxResult.getOrElse { emptyList() },
+            addons = addonsResult.getOrElse { emptyList() },
+            error = error?.let { friendly(it) },
+            failed = movieboxResult.isFailure || addonsResult.isFailure,
+        )
+    }
+
+    fun loadHome() {
+        if (home.value.loading) return
+        homeJob?.cancel()
+        homeLoadMoreJob?.cancel()
+        val seed = newHomeSeed()
+        home.value = home.value.copy(
+            loading = true,
+            error = null,
+            loadingMore = false,
+            loadMoreError = null,
+        )
+        refreshHomeRecommendations()
+        homeJob = viewModelScope.launch {
+            val result = fetchHomePage(1)
+            if (result.moviebox.isEmpty() && result.addons.isEmpty()) {
+                home.value = home.value.copy(
+                    loading = false,
+                    loadingMore = false,
+                    error = result.error ?: if (result.failed) {
+                        "Couldn't load the home feed. Check your connection and try again."
+                    } else {
+                        null
+                    },
+                )
+                return@launch
+            }
+            homeSeed = seed
+            homePool.clear()
+            homeSeenIds.clear()
+            homeSeenTitles.clear()
+            homeNextPage = 1
+            homeSourcesExhausted = false
+            homeReshuffleRound = 0
+            val mixed = mixHomeSources(result.moviebox, result.addons, seed, 1)
+            val added = addHomePoolItems(mixed)
+            if (added.isEmpty()) {
+                home.value = home.value.copy(
+                    loading = false,
+                    loadingMore = false,
+                    error = result.error ?: "No new titles came back from the feed. Try again.",
+                )
+                return@launch
+            }
+            homeNextPage = 2
+            val featured = selectFeatured(homePool, seed)
+            home.value = HomeUi(
+                items = added,
+                featured = featured,
+                loading = false,
+                loadingMore = false,
+                error = null,
+                loadMoreError = null,
+                nextPage = homeNextPage,
+                shuffleSeed = seed,
+                sourcesExhausted = false,
+                reshuffleRound = 0,
+            )
+            cacheHome()
+            if (added.size < 12 && !result.failed) {
+                maybeLoadMoreHome()
+            }
+        }
+    }
+
+    private fun maybeLoadMoreHome() {
+        val current = home.value
+        if (current.loading || current.loadingMore) return
+        if (current.items.isEmpty() || homePool.isEmpty()) return
+        if (current.loadMoreError != null || homeSourcesExhausted) return
+        loadMoreHome()
+    }
+
+    fun loadMoreHome() {
+        val current = home.value
+        if (current.loading || current.loadingMore) return
+        if (current.items.isEmpty() || homePool.isEmpty()) return
+        if (current.loadMoreError != null) return
+        if (homeSourcesExhausted) {
+            appendHomeReshuffle()
+            return
+        }
+        homeLoadMoreJob?.cancel()
+        home.value = current.copy(loadingMore = true, loadMoreError = null)
+        homeLoadMoreJob = viewModelScope.launch {
+            val page = homeNextPage
+            val result = fetchHomePage(page)
+            val mixed = mixHomeSources(result.moviebox, result.addons, homeSeed, page)
+            val added = addHomePoolItems(mixed)
+            if (added.isNotEmpty()) {
+                homeNextPage = page + 1
+                home.value = home.value.copy(
+                    items = home.value.items + added,
+                    loadingMore = false,
+                    loadMoreError = null,
+                    nextPage = homeNextPage,
+                    sourcesExhausted = false,
+                )
+                cacheHome()
+                return@launch
+            }
+            if (result.failed) {
+                home.value = home.value.copy(
+                    loadingMore = false,
+                    loadMoreError = result.error
+                        ?: "Couldn't load more titles. Check your connection and try again.",
+                )
+                return@launch
+            }
+            homeSourcesExhausted = true
+            home.value = home.value.copy(
+                loadingMore = false,
+                sourcesExhausted = true,
+                loadMoreError = null,
+            )
+            appendHomeReshuffle()
+        }
+    }
+
+    fun retryHomeMore() {
+        if (home.value.loadingMore) return
+        home.value = home.value.copy(loadMoreError = null)
+        loadMoreHome()
+    }
+
+    private fun appendHomeReshuffle() {
+        val current = home.value
+        if (homePool.isEmpty()) {
+            home.value = current.copy(loadingMore = false)
+            return
+        }
+        homeReshuffleRound += 1
+        val shuffled = homePool.shuffledWith(homeSeed + homeReshuffleRound * 104729L)
+        val lastId = current.items.lastOrNull()?.let(::homeItemId)
+        val ordered = if (shuffled.size > 1 && homeItemId(shuffled.first()) == lastId) {
+            shuffled.drop(1) + shuffled.first()
+        } else {
+            shuffled
+        }
+        home.value = current.copy(
+            items = current.items + ordered,
+            loadingMore = false,
+            loadMoreError = null,
+            sourcesExhausted = true,
+            reshuffleRound = homeReshuffleRound,
+        )
     }
 
     fun openDetails(item: CatalogItem) {
@@ -621,6 +923,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             searchSuggestions.value = emptyList()
             if (clean.isEmpty()) {
                 searchJob?.cancel()
+                searchMoreJob?.cancel()
                 search.value = LoadState(emptyList())
             }
             return
@@ -650,6 +953,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun clearSearch() {
         suggestJob?.cancel()
         searchJob?.cancel()
+        searchMoreJob?.cancel()
         searchQuery.value = ""
         searchSuggestions.value = emptyList()
         search.value = LoadState(emptyList())
@@ -669,6 +973,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val clean = query.trim()
         searchQuery.value = query
         if (clean.isEmpty()) {
+            searchJob?.cancel()
+            searchMoreJob?.cancel()
             search.value = LoadState(emptyList())
             return
         }
@@ -676,19 +982,97 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             searchHistory.value = historyStore.add(clean)
         }
         searchJob?.cancel()
-        search.value = search.value.copy(loading = true, error = null)
+        searchMoreJob?.cancel()
+        val activeProvider = normalizeProviderId(searchProvider.value, customProviders.value)
+        searchProvider.value = activeProvider
+        search.value = search.value.copy(
+            loading = true,
+            error = null,
+            loadingMore = false,
+            loadMoreError = null,
+            exhausted = false,
+        )
         searchJob = viewModelScope.launch {
             try {
-                val results = repository.search(searchProvider.value, clean, 1)
-                search.value = LoadState(results)
+                val results = repository.search(activeProvider, clean, 1)
+                if (searchQuery.value.trim() != clean ||
+                    normalizeProviderId(searchProvider.value, customProviders.value) != activeProvider
+                ) {
+                    return@launch
+                }
+                search.value = LoadState(results, page = 1, exhausted = results.isEmpty())
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 search.value = search.value.copy(loading = false, error = friendly(e))
             }
         }
     }
 
+    fun loadMoreSearch() {
+        val current = search.value
+        val clean = searchQuery.value.trim()
+        if (clean.isEmpty() || current.loading || current.loadingMore ||
+            current.exhausted || current.data.isEmpty() || current.loadMoreError != null
+        ) {
+            return
+        }
+        val provider = normalizeProviderId(searchProvider.value, customProviders.value)
+        val nextPage = current.page + 1
+        searchMoreJob?.cancel()
+        search.value = current.copy(loadingMore = true, loadMoreError = null)
+        searchMoreJob = viewModelScope.launch {
+            try {
+                val results = repository.search(provider, clean, nextPage)
+                val latest = search.value
+                if (searchQuery.value.trim() != clean ||
+                    normalizeProviderId(searchProvider.value, customProviders.value) != provider
+                ) {
+                    return@launch
+                }
+                val known = latest.data.map { "${it.id.provider}:${it.id.value}" }.toHashSet()
+                val fresh = results.filter { known.add("${it.id.provider}:${it.id.value}") }
+                if (fresh.isEmpty()) {
+                    search.value = latest.copy(
+                        loadingMore = false,
+                        loadMoreError = null,
+                        page = nextPage,
+                        exhausted = true,
+                    )
+                } else {
+                    search.value = latest.copy(
+                        data = latest.data + fresh,
+                        loadingMore = false,
+                        loadMoreError = null,
+                        page = nextPage,
+                        exhausted = false,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (searchQuery.value.trim() == clean &&
+                    normalizeProviderId(searchProvider.value, customProviders.value) == provider
+                ) {
+                    search.value = search.value.copy(
+                        loadingMore = false,
+                        loadMoreError = friendly(e),
+                    )
+                }
+            }
+        }
+    }
+
+    fun retrySearchMore() {
+        if (search.value.loadingMore) return
+        search.value = search.value.copy(loadMoreError = null)
+        loadMoreSearch()
+    }
+
     fun selectProvider(provider: String) {
-        searchProvider.value = normalizeProviderId(provider)
+        val normalized = normalizeProviderId(provider, customProviders.value)
+        if (searchProvider.value == normalized) return
+        searchProvider.value = normalized
         if (searchQuery.value.isNotBlank()) submitSearch()
     }
 

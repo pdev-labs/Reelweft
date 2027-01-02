@@ -129,6 +129,7 @@ pub fn moviebox_subject_json_to_catalog_item(s: &serde_json::Value) -> Option<Ca
         year,
         poster_url,
         season_count,
+        source_label: None,
     })
 }
 

@@ -9,6 +9,7 @@ import org.json.JSONObject
 
 interface ReelweftRepository {
     suspend fun home(tabId: String = "2", page: Int = 1): List<CatalogItem>
+    suspend fun homeAddons(page: Int = 1): List<CatalogItem>
     suspend fun search(provider: String, query: String, page: Int = 1): List<CatalogItem>
     suspend fun suggest(query: String): List<String>
     suspend fun setNetMirrorBase(baseUrl: String?): String
@@ -40,8 +41,9 @@ interface ReelweftRepository {
     suspend fun saveSubtitle(url: String, headers: List<Pair<String, String>>, destination: String)
     suspend fun listAddons(): List<CustomProvider>
     suspend fun addAddon(manifestUrl: String, name: String?): List<CustomProvider>
-    suspend fun setAddonEnabled(manifestUrl: String, enabled: Boolean): List<CustomProvider>
-    suspend fun removeAddon(manifestUrl: String): List<CustomProvider>
+    suspend fun updateAddon(id: String, manifestUrl: String, name: String?): List<CustomProvider>
+    suspend fun setAddonEnabled(id: String, manifestUrl: String, enabled: Boolean): List<CustomProvider>
+    suspend fun removeAddon(id: String, manifestUrl: String): List<CustomProvider>
 }
 
 class NativeReelweftRepository(context: Context) : ReelweftRepository {
@@ -55,6 +57,11 @@ class NativeReelweftRepository(context: Context) : ReelweftRepository {
 
     override suspend fun home(tabId: String, page: Int): List<CatalogItem> {
         val data = call("home", JSONObject().put("tabId", tabId).put("page", page))
+        return toObjectList(data).map(::parseCatalogItem)
+    }
+
+    override suspend fun homeAddons(page: Int): List<CatalogItem> {
+        val data = call("homeAddons", JSONObject().put("page", page))
         return toObjectList(data).map(::parseCatalogItem)
     }
 
@@ -200,46 +207,54 @@ class NativeReelweftRepository(context: Context) : ReelweftRepository {
     }
 
     override suspend fun listAddons(): List<CustomProvider> {
-        val data = call("addons")
-        return data.optJSONArray("items")?.let { array ->
-            (0 until array.length()).mapNotNull { index ->
-                array.optJSONObject(index)?.let(::parseCustomProvider)
-            }
-        } ?: emptyList()
+        return parseAddonList(call("addons"))
     }
 
     override suspend fun addAddon(manifestUrl: String, name: String?): List<CustomProvider> {
         val args = JSONObject()
             .put("manifestUrl", manifestUrl)
             .put("name", name?.takeIf { it.isNotBlank() } ?: JSONObject.NULL)
-        val data = call("addAddon", args)
-        return data.optJSONArray("items")?.let { array ->
-            (0 until array.length()).mapNotNull { index ->
-                array.optJSONObject(index)?.let(::parseCustomProvider)
-            }
-        } ?: emptyList()
+        return parseAddonList(call("addAddon", args))
     }
 
-    override suspend fun setAddonEnabled(manifestUrl: String, enabled: Boolean): List<CustomProvider> {
+    override suspend fun updateAddon(id: String, manifestUrl: String, name: String?): List<CustomProvider> {
+        val args = JSONObject()
+            .put("id", id)
+            .put("manifestUrl", manifestUrl)
+            .put("name", name?.takeIf { it.isNotBlank() } ?: JSONObject.NULL)
+        val data = call("updateAddon", args)
+        return parseAddonList(data)
+    }
+
+    override suspend fun setAddonEnabled(
+        id: String,
+        manifestUrl: String,
+        enabled: Boolean,
+    ): List<CustomProvider> {
         val data = call(
             "setAddonEnabled",
-            JSONObject().put("manifestUrl", manifestUrl).put("enabled", enabled),
+            JSONObject()
+                .put("id", id)
+                .put("manifestUrl", manifestUrl)
+                .put("enabled", enabled),
         )
-        return data.optJSONArray("items")?.let { array ->
-            (0 until array.length()).mapNotNull { index ->
-                array.optJSONObject(index)?.let(::parseCustomProvider)
-            }
-        } ?: emptyList()
+        return parseAddonList(data)
     }
 
-    override suspend fun removeAddon(manifestUrl: String): List<CustomProvider> {
-        val data = call("removeAddon", JSONObject().put("manifestUrl", manifestUrl))
-        return data.optJSONArray("items")?.let { array ->
+    override suspend fun removeAddon(id: String, manifestUrl: String): List<CustomProvider> {
+        val data = call(
+            "removeAddon",
+            JSONObject().put("id", id).put("manifestUrl", manifestUrl),
+        )
+        return parseAddonList(data)
+    }
+
+    private fun parseAddonList(data: JSONObject): List<CustomProvider> =
+        data.optJSONArray("items")?.let { array ->
             (0 until array.length()).mapNotNull { index ->
                 array.optJSONObject(index)?.let(::parseCustomProvider)
             }
         } ?: emptyList()
-    }
 
     private fun headersToJson(headers: List<Pair<String, String>>): JSONArray =
         JSONArray().apply {

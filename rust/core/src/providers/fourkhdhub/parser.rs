@@ -84,6 +84,7 @@ pub fn parse_search(base: &Url, html: &str) -> Result<Vec<CatalogItem>, FourKHdH
             year,
             poster_url,
             season_count: parse_season_count(&meta_text),
+            source_label: None,
         });
     }
     Ok(items)

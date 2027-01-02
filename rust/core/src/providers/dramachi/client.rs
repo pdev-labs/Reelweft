@@ -163,6 +163,7 @@ impl DramachiClient {
                 year: item.year.filter(|y| !y.trim().is_empty()),
                 poster_url,
                 season_count: None,
+                source_label: None,
             });
         }
 

@@ -44,7 +44,22 @@ pub fn meta_to_catalog_item(item: &MetaItem) -> CatalogItem {
         year,
         poster_url,
         season_count: None,
+        source_label: None,
     }
+}
+
+/// Same as [meta_to_catalog_item] but records which custom add-on supplied the
+/// result, so Search and Home can show the provider's chosen name on cards.
+pub fn meta_to_catalog_item_with_source(
+    item: &MetaItem,
+    source_label: Option<&str>,
+) -> CatalogItem {
+    let mut catalog = meta_to_catalog_item(item);
+    catalog.source_label = source_label
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    catalog
 }
 
 pub fn meta_detail_to_media_details(detail: &MetaDetail) -> MediaDetails {

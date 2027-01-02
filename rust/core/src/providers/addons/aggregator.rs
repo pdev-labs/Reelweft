@@ -228,8 +228,10 @@ mod tests {
 
         let addons = vec![
             InstalledAddon {
+                id: "addon-http".to_string(),
                 manifest_url: format!("http://{addr1}/manifest.json"),
                 name: "HTTP Addon".to_string(),
+                display_name: None,
                 version: Some("1.0.0".to_string()),
                 description: None,
                 enabled: true,
@@ -242,8 +244,10 @@ mod tests {
                 stream_id_prefixes: Vec::new(),
             },
             InstalledAddon {
+                id: "addon-p2p".to_string(),
                 manifest_url: format!("http://{addr2}/manifest.json"),
                 name: "P2P Addon".to_string(),
+                display_name: None,
                 version: Some("1.0.0".to_string()),
                 description: None,
                 enabled: true,

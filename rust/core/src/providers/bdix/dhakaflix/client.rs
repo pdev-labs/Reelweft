@@ -198,6 +198,7 @@ impl DhakaFlixClient {
                                                         media_type: MediaType::Movie,
                                                         poster_url: None,
                                                         season_count: None,
+                                                        source_label: None,
                                                     },
                                                     quality,
                                                 ));

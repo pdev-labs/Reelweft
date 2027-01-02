@@ -15,6 +15,7 @@ data class CatalogItem(
     val year: String?,
     val posterUrl: String?,
     val seasonCount: Int?,
+    val sourceLabel: String? = null,
 )
 
 @Immutable
@@ -104,8 +105,11 @@ data class RelayInfo(val sessionId: String, val url: String, val subtitleUrl: St
 
 @Immutable
 data class CustomProvider(
+    val id: String,
     val manifestUrl: String,
     val name: String,
+    val displayName: String?,
+    val displayLabel: String,
     val version: String?,
     val description: String?,
     val enabled: Boolean,
@@ -152,6 +156,7 @@ fun parseCatalogItem(json: JSONObject): CatalogItem = CatalogItem(
     year = json.nullableString("year"),
     posterUrl = json.nullableString("poster_url"),
     seasonCount = json.nullableInt("season_count"),
+    sourceLabel = json.nullableString("source_label"),
 )
 
 fun parseDetails(json: JSONObject): MediaDetails = MediaDetails(
@@ -229,18 +234,30 @@ fun parseRelay(json: JSONObject): RelayInfo = RelayInfo(
     subtitleUrl = json.nullableString("subtitleUrl"),
 )
 
-fun parseCustomProvider(json: JSONObject): CustomProvider = CustomProvider(
-    manifestUrl = json.optString("manifestUrl"),
-    name = json.optString("name", "Custom provider").ifBlank { "Custom provider" },
-    version = json.nullableString("version"),
-    description = json.nullableString("description"),
-    enabled = json.optBoolean("enabled", true),
-    isCore = json.optBoolean("isCore", false),
-    providesCatalog = json.optBoolean("providesCatalog", false),
-    providesMeta = json.optBoolean("providesMeta", false),
-    providesStream = json.optBoolean("providesStream", false),
-    types = json.optJSONArray("types")?.strings() ?: emptyList(),
-)
+fun parseCustomProvider(json: JSONObject): CustomProvider {
+    val manifestUrl = json.optString("manifestUrl")
+    val manifestName = json.optString("name", "Custom provider").ifBlank { "Custom provider" }
+    val displayName = json.nullableString("displayName")
+    val isCore = json.optBoolean("isCore", false)
+    val displayLabel = json.optString("displayLabel").trim().takeIf { it.isNotEmpty() }
+        ?: if (isCore) manifestName else displayName?.takeIf { it.isNotBlank() } ?: "Custom providers"
+    val id = json.optString("id").trim().ifBlank { manifestUrl }
+    return CustomProvider(
+        id = id,
+        manifestUrl = manifestUrl,
+        name = manifestName,
+        displayName = displayName,
+        displayLabel = displayLabel,
+        version = json.nullableString("version"),
+        description = json.nullableString("description"),
+        enabled = json.optBoolean("enabled", true),
+        isCore = isCore,
+        providesCatalog = json.optBoolean("providesCatalog", false),
+        providesMeta = json.optBoolean("providesMeta", false),
+        providesStream = json.optBoolean("providesStream", false),
+        types = json.optJSONArray("types")?.strings() ?: emptyList(),
+    )
+}
 
 fun parseDownloadJobStatus(json: JSONObject): DownloadJobStatus = DownloadJobStatus(
     jobId = json.optString("jobId"),

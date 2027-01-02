@@ -133,13 +133,34 @@ impl MovieBoxService {
         page: usize,
     ) -> Result<Vec<CatalogItem>, ProviderError> {
         let mut futures = Vec::new();
-        for provider in ProviderKind::ENABLED {
+        for provider in ProviderKind::ENABLED
+            .iter()
+            .copied()
+            .chain(std::iter::once(ProviderKind::Addons))
+        {
             let Some(adapter) = self.providers.get(&provider) else {
                 continue;
             };
             let adapter = Arc::clone(adapter);
             let query = query.to_string();
-            futures.push(async move { (provider, adapter.search(&query, page).await) });
+            futures.push(async move {
+                let result = if provider == ProviderKind::Addons {
+                    match tokio::time::timeout(
+                        std::time::Duration::from_secs(10),
+                        adapter.search(&query, page),
+                    )
+                    .await
+                    {
+                        Ok(result) => result,
+                        Err(_) => Err(ProviderError::Unavailable(
+                            "Custom provider search timed out".to_string(),
+                        )),
+                    }
+                } else {
+                    adapter.search(&query, page).await
+                };
+                (provider, result)
+            });
         }
         let results = futures::future::join_all(futures).await;
         let mut items = Vec::new();
@@ -172,6 +193,14 @@ impl MovieBoxService {
                 ProviderError::Unavailable("No searchable providers are available".to_string())
             }))
         }
+    }
+
+    pub async fn search_addon(
+        &self,
+        addon_id: &str,
+        query: &str,
+    ) -> Result<Vec<CatalogItem>, ProviderError> {
+        self.addon_client.search_specific(addon_id, query).await
     }
 
     pub async fn episode_streams(
@@ -324,6 +353,55 @@ impl MovieBoxService {
             .await
             .map_err(|e| e.to_string())?;
         Ok(crate::providers::moviebox::adapt::moviebox_homepage_json_to_catalog(&payload))
+    }
+
+    /// Home feed catalogs from enabled Stremio-compatible add-ons, including
+    /// Cinemeta. Each page requests a skip offset where the add-on supports it.
+    pub async fn home_addons(&self, page: usize) -> Vec<CatalogItem> {
+        let addons = self.addon_client.resolve_addons().await;
+        let targets = crate::providers::addons::models::curated_catalog_presets(&addons);
+        if targets.is_empty() {
+            return Vec::new();
+        }
+        let extra = if page > 1 {
+            Some(format!("skip={}", (page - 1).saturating_mul(20)))
+        } else {
+            None
+        };
+        let futures = targets.into_iter().map(|target| {
+            let extra = extra.clone();
+            let source_label = target.addon_name.clone();
+            async move {
+                match tokio::time::timeout(
+                    std::time::Duration::from_secs(7),
+                    self.fetch_addon_catalog(
+                        &target.manifest_url,
+                        &target.r#type,
+                        &target.catalog_id,
+                        extra.as_deref(),
+                    ),
+                )
+                .await
+                {
+                    Ok(Ok(mut items)) => {
+                        for item in &mut items {
+                            if item.source_label.is_none() {
+                                item.source_label = Some(source_label.clone());
+                            }
+                        }
+                        items
+                    }
+                    _ => Vec::new(),
+                }
+            }
+        });
+        let results = futures::future::join_all(futures).await;
+        let mut seen = std::collections::HashSet::new();
+        results
+            .into_iter()
+            .flatten()
+            .filter(|item| seen.insert((item.id.provider, item.id.value.clone())))
+            .collect()
     }
 
     pub async fn get_ext_captions(
@@ -1037,6 +1115,7 @@ mod tests {
                     media_type: crate::providers::models::MediaType::Movie,
                     poster_url: None,
                     season_count: None,
+                    source_label: None,
                 }])
             }
 
@@ -1161,6 +1240,7 @@ mod tests {
                     media_type: crate::providers::models::MediaType::Movie,
                     poster_url: None,
                     season_count: None,
+                    source_label: None,
                 }])
             }
 

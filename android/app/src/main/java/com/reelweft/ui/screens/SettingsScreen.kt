@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
@@ -71,6 +72,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -125,6 +127,8 @@ fun SettingsScreen(viewModel: AppViewModel) {
     var showProviderPicker by remember { mutableStateOf(false) }
     var infoGuide by remember { mutableStateOf<SettingsGuide?>(null) }
     var netMirrorText by remember { mutableStateOf(netMirrorUrl) }
+    var showProviderEditor by remember { mutableStateOf(false) }
+    var editingProvider by remember { mutableStateOf<CustomProvider?>(null) }
     val isTv = rememberIsTelevision()
     val initialFocus = remember { FocusRequester() }
     LaunchedEffect(netMirrorUrl) {
@@ -195,7 +199,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
             }
             item(key = "default-provider", contentType = "card") {
                 SettingsReveal(3) {
-                    DefaultProviderCard(defaultProvider, { showProviderPicker = true }) {
+                    DefaultProviderCard(defaultProvider, customProviders, { showProviderPicker = true }) {
                         infoGuide = SettingsGuide.DefaultProvider
                     }
                 }
@@ -225,9 +229,20 @@ fun SettingsScreen(viewModel: AppViewModel) {
                         onNetMirrorInfo = { infoGuide = SettingsGuide.NetMirror },
                         providers = customProviders,
                         providerBusy = customProviderBusy,
-                        onAddProvider = viewModel::addCustomProvider,
-                        onToggleProvider = viewModel::setCustomProviderEnabled,
-                        onRemoveProvider = viewModel::removeCustomProvider,
+                        onAddProvider = {
+                            editingProvider = null
+                            showProviderEditor = true
+                        },
+                        onEditProvider = { provider ->
+                            editingProvider = provider
+                            showProviderEditor = true
+                        },
+                        onToggleProvider = { provider, enabled ->
+                            viewModel.setCustomProviderEnabled(provider.id, provider.manifestUrl, enabled)
+                        },
+                        onRemoveProvider = { provider ->
+                            viewModel.removeCustomProvider(provider.id, provider.manifestUrl)
+                        },
                         onAdvancedInfo = { infoGuide = SettingsGuide.Advanced },
                         onCustomProvidersInfo = { infoGuide = SettingsGuide.CustomProviders },
                     )
@@ -367,12 +382,35 @@ fun SettingsScreen(viewModel: AppViewModel) {
     if (showProviderPicker) {
         ProviderPickerDialog(
             selectedId = defaultProvider,
-            options = providerOptions(customProviders.any { !it.isCore && it.enabled }),
+            options = providerOptions(customProviders),
             onSelect = { provider ->
                 viewModel.setDefaultSearchProvider(provider)
                 showProviderPicker = false
             },
             onDismiss = { showProviderPicker = false },
+        )
+    }
+
+    if (showProviderEditor) {
+        CustomProviderEditorDialog(
+            editing = editingProvider,
+            providers = customProviders,
+            busy = customProviderBusy,
+            onSave = { url, name, onDone ->
+                viewModel.saveCustomProvider(editingProvider?.id, url, name) { error ->
+                    onDone(error)
+                    if (error == null) {
+                        showProviderEditor = false
+                        editingProvider = null
+                    }
+                }
+            },
+            onDismiss = {
+                if (!customProviderBusy) {
+                    showProviderEditor = false
+                    editingProvider = null
+                }
+            },
         )
     }
 
@@ -502,7 +540,12 @@ private fun NetMirrorCard(
 }
 
 @Composable
-private fun DefaultProviderCard(provider: String, onChange: () -> Unit, onInfo: () -> Unit) {
+private fun DefaultProviderCard(
+    provider: String,
+    customProviders: List<CustomProvider>,
+    onChange: () -> Unit,
+    onInfo: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     Card(
         shape = MaterialTheme.shapes.extraLarge,
@@ -523,7 +566,7 @@ private fun DefaultProviderCard(provider: String, onChange: () -> Unit, onInfo: 
                 Column(Modifier.weight(1f)) {
                     Text("Default search provider", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "Search opens with ${providerLabel(provider)} selected. You can still switch chips for a single search.",
+                        "Search opens with ${providerLabel(provider, customProviders)} selected. You can still switch chips for a single search.",
                         color = colors.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -539,7 +582,7 @@ private fun DefaultProviderCard(provider: String, onChange: () -> Unit, onInfo: 
                 onClick = onChange,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
-                Text("Change provider · ${providerLabel(provider)}", fontWeight = FontWeight.SemiBold)
+                Text("Change provider · ${providerLabel(provider, customProviders)}", fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -765,9 +808,10 @@ private fun AdvancedSection(
     onNetMirrorInfo: () -> Unit,
     providers: List<CustomProvider>,
     providerBusy: Boolean,
-    onAddProvider: (String, String, (Boolean) -> Unit) -> Unit,
-    onToggleProvider: (String, Boolean) -> Unit,
-    onRemoveProvider: (String) -> Unit,
+    onAddProvider: () -> Unit,
+    onEditProvider: (CustomProvider) -> Unit,
+    onToggleProvider: (CustomProvider, Boolean) -> Unit,
+    onRemoveProvider: (CustomProvider) -> Unit,
     onAdvancedInfo: () -> Unit,
     onCustomProvidersInfo: () -> Unit,
 ) {
@@ -842,6 +886,7 @@ private fun AdvancedSection(
             providers = providers,
             busy = providerBusy,
             onAdd = onAddProvider,
+            onEdit = onEditProvider,
             onToggle = onToggleProvider,
             onRemove = onRemoveProvider,
             onInfo = onCustomProvidersInfo,
@@ -853,17 +898,14 @@ private fun AdvancedSection(
 private fun CustomProvidersCard(
     providers: List<CustomProvider>,
     busy: Boolean,
-    onAdd: (String, String, (Boolean) -> Unit) -> Unit,
-    onToggle: (String, Boolean) -> Unit,
-    onRemove: (String) -> Unit,
+    onAdd: () -> Unit,
+    onEdit: (CustomProvider) -> Unit,
+    onToggle: (CustomProvider, Boolean) -> Unit,
+    onRemove: (CustomProvider) -> Unit,
     onInfo: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val custom = providers.filter { !it.isCore }
-    var name by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
-    var saving by remember { mutableStateOf(false) }
-    val working = saving || busy
 
     Card(
         shape = MaterialTheme.shapes.extraLarge,
@@ -884,7 +926,7 @@ private fun CustomProvidersCard(
                 Column(Modifier.weight(1f)) {
                     Text("Custom providers", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "Add Stremio-compatible add-ons for search and streams.",
+                        "Add Stremio-compatible add-ons for search, catalogs and streams.",
                         color = colors.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -895,61 +937,39 @@ private fun CustomProvidersCard(
                     onClick = onInfo,
                 )
             }
-            Spacer(Modifier.height(16.dp))
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text("Provider name (optional)") },
-                placeholder = { Text("Uses the manifest name") },
-                singleLine = true,
+            Spacer(Modifier.height(14.dp))
+            Surface(
                 shape = MaterialTheme.shapes.large,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-                value = url,
-                onValueChange = { url = it },
-                label = { Text("Base URL or manifest URL") },
-                placeholder = { Text("https://example.com/manifest.json") },
-                singleLine = true,
-                shape = MaterialTheme.shapes.large,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Paste a Stremio add-on base URL, manifest URL or stremio:// install link. Reelweft checks the manifest and reads the name, types and resources. If /manifest.json is missing, it is added for you. Keep any configured path you were given.",
-                color = colors.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-            )
+                color = colors.surfaceContainerHigh,
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        "How it works",
+                        color = colors.onSurface,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "1. Tap Add provider and paste the add-on link (it usually ends in /manifest.json).\n" +
+                            "2. Give it a name to show in Search, or leave the name empty to show as Custom providers.\n" +
+                            "3. Turn it on. It gets its own chip in Search and the All search includes it too.",
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
             Spacer(Modifier.height(12.dp))
             FocusButton(
-                onClick = {
-                    if (!working) {
-                        saving = true
-                        onAdd(url.trim(), name.trim()) { ok ->
-                            saving = false
-                            if (ok) {
-                                name = ""
-                                url = ""
-                            }
-                        }
-                    }
-                },
-                enabled = url.isNotBlank() && !working,
+                onClick = onAdd,
+                enabled = !busy,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
             ) {
-                if (working) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                }
-                Text(
-                    if (working) "Checking provider…" else "Add provider",
-                    fontWeight = FontWeight.SemiBold,
-                )
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Add provider", fontWeight = FontWeight.SemiBold)
             }
             if (custom.isNotEmpty()) {
                 Spacer(Modifier.height(18.dp))
@@ -971,13 +991,25 @@ private fun CustomProvidersCard(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text(
-                                            provider.name,
+                                            provider.displayLabel.ifBlank { "Custom providers" },
                                             color = if (provider.enabled) colors.onSurface else colors.onSurfaceVariant,
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 2,
                                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                         )
+                                        if (!provider.displayName.isNullOrBlank() &&
+                                            provider.name.isNotBlank() &&
+                                            provider.name != provider.displayLabel
+                                        ) {
+                                            Text(
+                                                "Add-on: ${provider.name}",
+                                                color = colors.onSurfaceVariant,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                            )
+                                        }
                                         val details = listOfNotNull(
                                             provider.version?.takeIf { it.isNotBlank() }?.let { "v$it" },
                                             provider.description?.takeIf { it.isNotBlank() },
@@ -995,7 +1027,8 @@ private fun CustomProvidersCard(
                                     Spacer(Modifier.width(8.dp))
                                     FocusSwitch(
                                         checked = provider.enabled,
-                                        onCheckedChange = { onToggle(provider.manifestUrl, it) },
+                                        onCheckedChange = { onToggle(provider, it) },
+                                        enabled = !busy,
                                     )
                                 }
                                 val capabilityLabels = buildList {
@@ -1016,23 +1049,34 @@ private fun CustomProvidersCard(
                                     )
                                 }
                                 Spacer(Modifier.height(6.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        provider.manifestUrl,
-                                        color = colors.onSurfaceVariant,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    FocusTextButton(onClick = { onRemove(provider.manifestUrl) }) {
-                                        Icon(
-                                            Icons.Rounded.Delete,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        Spacer(Modifier.width(4.dp))
+                                Text(
+                                    provider.manifestUrl,
+                                    color = colors.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    FocusOutlinedButton(
+                                        onClick = { onEdit(provider) },
+                                        enabled = !busy,
+                                        modifier = Modifier.weight(1f).heightIn(min = 42.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Edit")
+                                    }
+                                    FocusOutlinedButton(
+                                        onClick = { onRemove(provider) },
+                                        enabled = !busy,
+                                        modifier = Modifier.weight(1f).heightIn(min = 42.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
                                         Text("Remove")
                                     }
                                 }
@@ -1047,7 +1091,7 @@ private fun CustomProvidersCard(
                     color = colors.surfaceContainerHigh,
                 ) {
                     Text(
-                        "No custom providers yet. Tap the info button for steps to find an add-on address. Cinemeta metadata is built in and stays enabled. Added providers appear under Custom providers in Search after you turn one on.",
+                        "No custom providers yet. Tap Add provider to add one. Its name becomes a chip in Search, and the All search includes enabled add-ons too. Cinemeta metadata is built in and stays enabled.",
                         color = colors.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -1056,6 +1100,205 @@ private fun CustomProvidersCard(
             }
         }
     }
+}
+
+private fun normalizeAddonLink(raw: String): String {
+    var link = raw.trim()
+    if (link.startsWith("stremio://", ignoreCase = true)) {
+        link = "https://" + link.substring("stremio://".length)
+    } else if (!link.startsWith("http://", ignoreCase = true) &&
+        !link.startsWith("https://", ignoreCase = true)
+    ) {
+        link = "https://$link"
+    }
+    val cutIndex = link.indexOfFirst { it == '?' || it == '#' }
+    val cut = if (cutIndex >= 0) cutIndex else link.length
+    val base = link.substring(0, cut).trimEnd('/')
+    val suffix = link.substring(cut)
+    val withManifest = if (base.endsWith("/manifest.json", ignoreCase = true)) {
+        base
+    } else {
+        "$base/manifest.json"
+    }
+    return withManifest + suffix
+}
+
+@Composable
+private fun CustomProviderEditorDialog(
+    editing: CustomProvider?,
+    providers: List<CustomProvider>,
+    busy: Boolean,
+    onSave: (String, String, (String?) -> Unit) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val clipboard = LocalClipboardManager.current
+    val editingKey = editing?.id
+    var name by remember(editingKey) { mutableStateOf(editing?.displayName.orEmpty()) }
+    var link by remember(editingKey) { mutableStateOf(editing?.manifestUrl.orEmpty()) }
+    var error by remember(editingKey) { mutableStateOf<String?>(null) }
+    var saving by remember(editingKey) { mutableStateOf(false) }
+    val working = saving || busy
+    val pasteFromClipboard = {
+        val pasted = clipboard.getText()?.text?.trim().orEmpty()
+        if (pasted.isEmpty()) {
+            error = "Clipboard is empty. Copy the add-on link first."
+        } else {
+            link = pasted
+            error = null
+        }
+    }
+    val submit = {
+        if (!working) {
+            val rawLink = link.trim()
+            val duplicate = if (rawLink.isNotBlank()) {
+                val normalized = normalizeAddonLink(rawLink)
+                providers.firstOrNull { provider ->
+                    !provider.isCore && provider.id != editing?.id &&
+                        normalizeAddonLink(provider.manifestUrl) == normalized
+                }
+            } else {
+                null
+            }
+            when {
+                rawLink.isEmpty() -> error = "Paste the add-on link first."
+                rawLink.any { it.isWhitespace() } -> error = "A link cannot contain spaces."
+                !rawLink.startsWith("http://", true) &&
+                    !rawLink.startsWith("https://", true) &&
+                    !rawLink.startsWith("stremio://", true) &&
+                    !rawLink.contains(".") ->
+                    error = "Enter a valid add-on link, like https://addon.example.com/manifest.json"
+                duplicate != null ->
+                    error = "That link is already added as \"${duplicate.displayLabel}\". Use Edit on that provider instead."
+                else -> {
+                    error = null
+                    saving = true
+                    onSave(rawLink, name.trim()) { resultError ->
+                        saving = false
+                        error = resultError
+                    }
+                }
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!working) onDismiss() },
+        title = {
+            Text(if (editing == null) "Add custom provider" else "Edit provider")
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = {
+                        name = it
+                        error = null
+                    },
+                    label = { Text("Provider name (optional)") },
+                    placeholder = { Text("Custom providers") },
+                    singleLine = true,
+                    enabled = !working,
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    "Leave this empty to show as Custom providers. Type a name to show that name in Search and the provider picker.",
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = link,
+                    onValueChange = {
+                        link = it
+                        error = null
+                    },
+                    label = { Text("Add-on link") },
+                    placeholder = { Text("https://addon.example.com/manifest.json") },
+                    singleLine = true,
+                    enabled = !working,
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(4.dp))
+                FocusOutlinedButton(
+                    onClick = pasteFromClipboard,
+                    enabled = !working,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                ) {
+                    Text("Paste from clipboard")
+                }
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = colors.surfaceContainerHigh,
+                ) {
+                    Text(
+                        "1. Open the add-on page and choose Install or Copy link.\n" +
+                            "2. Copy the link that ends in /manifest.json. stremio:// links work too.\n" +
+                            "3. Paste it above and tap ${if (editing == null) "Add provider" else "Save changes"}. Reelweft checks the manifest before saving.",
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    )
+                }
+                Text(
+                    "Example: https://addon.example.com/manifest.json. Replace it with the link from the add-on you trust.",
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                )
+                if (error != null) {
+                    Text(
+                        error!!,
+                        color = colors.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            FocusButton(
+                onClick = submit,
+                enabled = !working && link.isNotBlank(),
+            ) {
+                if (working) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = colors.onPrimary,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(
+                    when {
+                        working && editing == null -> "Checking link…"
+                        working -> "Saving…"
+                        editing == null -> "Add provider"
+                        else -> "Save changes"
+                    },
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        },
+        dismissButton = {
+            FocusTextButton(
+                onClick = onDismiss,
+                enabled = !working,
+            ) {
+                Text("Cancel")
+            }
+        },
+    )
 }
 
 private enum class SettingsGuide {
@@ -1127,11 +1370,11 @@ private fun SettingsGuideDialog(
                 ),
                 GuideSection(
                     "All and single providers",
-                    "All searches the built-in providers together, takes the first results from each, and still shows the rest if one provider is down. Picking one provider searches only that source.",
+                    "All searches the built-in providers and every enabled custom provider together, takes the first results from each, and still shows the rest if one source is down. Picking one provider searches only that source.",
                 ),
                 GuideSection(
                     "Custom providers",
-                    "After you add and enable a custom provider in Advanced settings, Custom providers appears in this list and in the Search chips. The All chip covers the built-in providers only.",
+                    "Every enabled custom provider appears in this list and as its own chip in Search. The chip shows the name you gave it, or Custom providers when the name is empty. If you turn off or remove the selected provider, Search falls back to All.",
                 ),
             )
         }
@@ -1165,7 +1408,7 @@ private fun SettingsGuideDialog(
                 ),
                 GuideSection(
                     "Getting back to normal",
-                    "Set NetMirror server to Use automatic, or turn off or remove a custom provider. Reelweft does not check whether a custom source is legal, safe or still online. Each card has its own info button with steps for finding an address.",
+                    "Set NetMirror server to Use automatic, or turn off or remove a custom provider. A removed or disabled custom provider also disappears from the Search chips, and Search falls back to All if it was selected. Reelweft does not check whether a custom source is legal, safe or still online. Each card has its own info button with steps for finding an address.",
                 ),
             )
         }
@@ -1213,21 +1456,25 @@ private fun SettingsGuideDialog(
                 ),
                 GuideSection(
                     "Add it in Reelweft",
-                    "1. Under Advanced, open Custom providers. Type a name if you want a shorter label. This field is optional; the manifest name is used when it is empty.\n\n" +
-                        "2. Paste the URL and tap Add provider. Reelweft downloads the manifest and reads what the add-on can do. If the address is unreachable, not valid JSON, or missing a manifest name, Reelweft shows an error and saves nothing.\n\n" +
-                        "3. After it is added, the provider appears under Added providers with its capabilities and a switch. Turn the switch on to use it. Turn it off to keep it installed but skip it.",
+                    "1. Under Advanced, open Custom providers and tap Add provider.\n\n" +
+                        "2. Type a name if you want a shorter label for the Search chip. This is optional: leave it empty and the provider shows as Custom providers.\n\n" +
+                        "3. Paste the add-on link into Add-on link. You can use the Paste from clipboard button instead of long-pressing the field. Tap Add provider. Reelweft downloads the manifest and reads what the add-on can do. If the address is unreachable, not valid JSON, or missing a manifest name, Reelweft shows an error and saves nothing.",
+                ),
+                GuideSection(
+                    "Edit an existing provider",
+                    "Tap Edit on any added provider. Changing only the name keeps the same provider and its on or off switch. Changing the link checks the new manifest again while keeping the provider in the same place. If the link is already used by another provider, Reelweft asks you to edit that one instead. Save changes to apply it.",
                 ),
                 GuideSection(
                     "Use it in Search",
-                    "In Search, enabled custom providers are searched from the Custom providers chip. The All chip covers the built-in providers only, so choose Custom providers when you want add-on results. You can also pick Custom providers as the default search provider.",
+                    "Each enabled custom provider gets its own chip in Search, labelled with the name you entered or Custom providers when the name is empty. The All chip now searches built-in providers and enabled custom providers together. You can also pick any enabled custom provider as your default search provider, and result cards show the provider's chosen name as the source.",
                 ),
                 GuideSection(
                     "What it can supply",
-                    "Catalog resources supply search results, metadata resources supply details and episodes, and stream resources supply playback links. Reelweft only plays direct HTTP or HTTPS video links. Torrents, magnet links and local file links are skipped. Cinemeta metadata is built in and stays enabled so IMDb-style titles can load details.",
+                    "Catalog resources supply search results and Home rows, metadata resources supply details and episodes, and stream resources supply playback links. Reelweft only plays direct HTTP or HTTPS video links. Torrents, magnet links and local file links are skipped. Cinemeta metadata is built in and stays enabled so IMDb-style titles can load details.",
                 ),
                 GuideSection(
                     "Remove, privacy and safety",
-                    "Remove deletes the saved address from Reelweft. Use it if an add-on stops working or you no longer trust it. Configured manifest links can contain personal settings or tokens, so treat them like a password and do not post them publicly. A custom provider can see your IP address, search terms and playback requests, and Reelweft cannot check its content or availability.",
+                    "Remove deletes the saved address from Reelweft. Use it if an add-on stops working or you no longer trust it. Turning a provider off keeps it saved but skips it in Search and Home; if it was the selected provider, Search switches to All. Configured manifest links can contain personal settings or tokens, so treat them like a password and do not post them publicly. A custom provider can see your IP address, search terms and playback requests, and Reelweft cannot check its content or availability.",
                 ),
             )
         }

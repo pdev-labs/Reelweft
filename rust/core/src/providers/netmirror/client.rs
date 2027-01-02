@@ -351,6 +351,7 @@ impl NetMirrorClient {
                 year: None,
                 poster_url: poster_for_template(template, id, ott),
                 season_count: None,
+                source_label: None,
             });
         }
         Ok(items)

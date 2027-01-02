@@ -105,6 +105,9 @@ pub struct CatalogItem {
     pub year: Option<String>,
     pub poster_url: Option<String>,
     pub season_count: Option<usize>,
+    /// Display name of the custom add-on that supplied this item, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_label: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

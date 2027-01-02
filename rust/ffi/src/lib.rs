@@ -109,6 +109,13 @@ struct HomeArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct PageArgs {
+    #[serde(default = "one")]
+    page: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct DetailsArgs {
     provider: String,
     id: String,
@@ -180,7 +187,19 @@ struct AddAddonArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct UpdateAddonArgs {
+    id: String,
+    manifest_url: String,
+    #[serde(default)]
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct SetAddonEnabledArgs {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
     manifest_url: String,
     enabled: bool,
 }
@@ -188,6 +207,9 @@ struct SetAddonEnabledArgs {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RemoveAddonArgs {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
     manifest_url: String,
 }
 
@@ -485,8 +507,11 @@ fn provider_error(e: ProviderError, p: ProviderKind) -> String {
 
 fn addon_json(addon: &InstalledAddon) -> Value {
     json!({
+        "id": addon.id.clone(),
         "manifestUrl": addon.manifest_url.clone(),
         "name": addon.name.clone(),
+        "displayName": addon.display_name.clone(),
+        "displayLabel": addon.display_label(),
         "version": addon.version.clone(),
         "description": addon.description.clone(),
         "enabled": addon.enabled,
@@ -496,6 +521,25 @@ fn addon_json(addon: &InstalledAddon) -> Value {
         "providesStream": addon.provides_stream,
         "types": addon.types.clone(),
     })
+}
+
+fn addon_matches(item: &InstalledAddon, id: &str, manifest_url: &str) -> bool {
+    let wanted_id = id.trim();
+    if !wanted_id.is_empty() && item.id.eq_ignore_ascii_case(wanted_id) {
+        return true;
+    }
+    let raw = manifest_url.trim();
+    if !raw.is_empty() {
+        let normalized =
+            reelweft_core::providers::addons::AddonClient::normalize_manifest_url(raw);
+        let item_url = reelweft_core::providers::addons::AddonClient::normalize_manifest_url(
+            &item.manifest_url,
+        );
+        if item_url == normalized {
+            return true;
+        }
+    }
+    false
 }
 
 fn addon_list_json(list: &[InstalledAddon]) -> Value {
@@ -520,10 +564,13 @@ async fn add_addon_value(a: AddAddonArgs) -> Result<Value, String> {
     }
     let manifest = service().fetch_addon_manifest(&normalized).await?;
     let mut installed = InstalledAddon::from_manifest(normalized.clone(), &manifest);
-    if let Some(custom) = a.name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        installed.name = custom.to_string();
-    }
-    let list = tokio::task::spawn_blocking(move || {
+    installed.display_name = a
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let list = tokio::task::spawn_blocking(move || -> Result<Vec<InstalledAddon>, String> {
         let mut list = reelweft_core::config::load_addons();
         let existing_index = list.iter().position(|existing| {
             reelweft_core::providers::addons::AddonClient::normalize_manifest_url(
@@ -531,65 +578,146 @@ async fn add_addon_value(a: AddAddonArgs) -> Result<Value, String> {
             ) == normalized
         });
         if let Some(index) = existing_index {
+            if list[index].is_core() {
+                return Err("Cinemeta is built in and stays enabled.".to_string());
+            }
+            if !list[index].id.trim().is_empty() {
+                installed.id = list[index].id.clone();
+            }
+            installed.enabled = true;
             list[index] = installed;
-            list[index].enabled = true;
         } else {
             list.push(installed);
         }
         reelweft_core::config::save_addons(&list);
-        list
+        Ok(list)
     })
     .await
-    .map_err(|e| format!("Could not save provider: {e}"))?;
+    .map_err(|e| format!("Could not save provider: {e}"))??;
+    Ok(addon_list_json(&list))
+}
+
+async fn update_addon_value(a: UpdateAddonArgs) -> Result<Value, String> {
+    let id = a.id.trim().to_string();
+    if id.is_empty() {
+        return Err("That provider is missing an id.".to_string());
+    }
+    let raw = a.manifest_url.trim();
+    if raw.is_empty() {
+        return Err("Enter a base URL or manifest URL.".to_string());
+    }
+    let normalized = reelweft_core::providers::addons::AddonClient::normalize_manifest_url(raw);
+    if !reelweft_core::net::is_http_url(&normalized) {
+        return Err("Use an http:// or https:// address.".to_string());
+    }
+    let lookup_id = id.clone();
+    let existing = tokio::task::spawn_blocking(move || {
+        reelweft_core::config::load_addons()
+            .into_iter()
+            .find(|item| item.id.eq_ignore_ascii_case(&lookup_id))
+    })
+    .await
+    .map_err(|e| format!("Could not read providers: {e}"))?
+    .ok_or_else(|| "That provider is not installed.".to_string())?;
+    if existing.is_core() {
+        return Err("Cinemeta is built in and cannot be edited.".to_string());
+    }
+    let display_name = a
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let current_url = reelweft_core::providers::addons::AddonClient::normalize_manifest_url(
+        &existing.manifest_url,
+    );
+    let mut updated = existing.clone();
+    if normalized != current_url {
+        let manifest = service().fetch_addon_manifest(&normalized).await?;
+        let mut fresh = InstalledAddon::from_manifest(normalized.clone(), &manifest);
+        fresh.id = existing.id.clone();
+        fresh.enabled = existing.enabled;
+        updated = fresh;
+    }
+    updated.manifest_url = normalized.clone();
+    updated.display_name = display_name;
+    let list = tokio::task::spawn_blocking(move || -> Result<Vec<InstalledAddon>, String> {
+        let mut list = reelweft_core::config::load_addons();
+        let updated_url = reelweft_core::providers::addons::AddonClient::normalize_manifest_url(
+            &updated.manifest_url,
+        );
+        if let Some(other) = list.iter().find(|item| {
+            !item.id.eq_ignore_ascii_case(&updated.id)
+                && reelweft_core::providers::addons::AddonClient::normalize_manifest_url(
+                    &item.manifest_url,
+                ) == updated_url
+        }) {
+            return Err(format!(
+                "Another provider already uses that link: {}",
+                other.display_label()
+            ));
+        }
+        let Some(index) = list
+            .iter()
+            .position(|item| item.id.eq_ignore_ascii_case(&updated.id))
+        else {
+            return Err("That provider is not installed.".to_string());
+        };
+        list[index] = updated;
+        reelweft_core::config::save_addons(&list);
+        Ok(list)
+    })
+    .await
+    .map_err(|e| format!("Could not save provider: {e}"))??;
     Ok(addon_list_json(&list))
 }
 
 async fn set_addon_enabled_value(a: SetAddonEnabledArgs) -> Result<Value, String> {
-    let normalized =
-        reelweft_core::providers::addons::AddonClient::normalize_manifest_url(&a.manifest_url);
+    let id = a.id;
+    let manifest_url = a.manifest_url;
     let enabled = a.enabled;
-    let list = tokio::task::spawn_blocking(move || -> Result<Vec<InstalledAddon>, String> {
-        let mut list = reelweft_core::config::load_addons();
-        let Some(item) = list.iter_mut().find(|item| {
-            reelweft_core::providers::addons::AddonClient::normalize_manifest_url(
-                &item.manifest_url,
-            ) == normalized
-        }) else {
-            return Err("That provider is not installed.".to_string());
-        };
-        if item.is_core() && !enabled {
-            return Err("Cinemeta is built in and stays enabled.".to_string());
-        }
-        item.enabled = enabled;
-        reelweft_core::config::save_addons(&list);
-        Ok(list)
-    })
+    let list = tokio::task::spawn_blocking(
+        move || -> Result<Vec<InstalledAddon>, String> {
+            let mut list = reelweft_core::config::load_addons();
+            let Some(item) = list
+                .iter_mut()
+                .find(|item| addon_matches(item, &id, &manifest_url))
+            else {
+                return Err("That provider is not installed.".to_string());
+            };
+            if item.is_core() && !enabled {
+                return Err("Cinemeta is built in and stays enabled.".to_string());
+            }
+            item.enabled = enabled;
+            reelweft_core::config::save_addons(&list);
+            Ok(list)
+        },
+    )
     .await
     .map_err(|e| format!("Could not save providers: {e}"))??;
     Ok(addon_list_json(&list))
 }
 
 async fn remove_addon_value(a: RemoveAddonArgs) -> Result<Value, String> {
-    let normalized =
-        reelweft_core::providers::addons::AddonClient::normalize_manifest_url(&a.manifest_url);
-    let list = tokio::task::spawn_blocking(move || -> Result<Vec<InstalledAddon>, String> {
-        let mut list = reelweft_core::config::load_addons();
-        let target = list.iter().find(|item| {
-            reelweft_core::providers::addons::AddonClient::normalize_manifest_url(
-                &item.manifest_url,
-            ) == normalized
-        });
-        if target.is_some_and(|item| item.is_core()) {
-            return Err("Cinemeta is built in and cannot be removed.".to_string());
-        }
-        list.retain(|item| {
-            reelweft_core::providers::addons::AddonClient::normalize_manifest_url(
-                &item.manifest_url,
-            ) != normalized
-        });
-        reelweft_core::config::save_addons(&list);
-        Ok(list)
-    })
+    let id = a.id;
+    let manifest_url = a.manifest_url;
+    let list = tokio::task::spawn_blocking(
+        move || -> Result<Vec<InstalledAddon>, String> {
+            let mut list = reelweft_core::config::load_addons();
+            let Some(index) = list
+                .iter()
+                .position(|item| addon_matches(item, &id, &manifest_url))
+            else {
+                return Err("That provider is not installed.".to_string());
+            };
+            if list[index].is_core() {
+                return Err("Cinemeta is built in and cannot be removed.".to_string());
+            }
+            list.remove(index);
+            reelweft_core::config::save_addons(&list);
+            Ok(list)
+        },
+    )
     .await
     .map_err(|e| format!("Could not save providers: {e}"))??;
     Ok(addon_list_json(&list))
@@ -642,13 +770,28 @@ async fn handle_call_blocking(method: String, args: String) -> String {
             },
             Err(e) => Err(e),
         },
+        "homeAddons" => match parse_args::<PageArgs>(&args) {
+            Ok(a) => serde_json::to_value(json!({ "items": service().home_addons(a.page).await }))
+                .map_err(|e| e.to_string()),
+            Err(e) => Err(e),
+        },
         "search" => match parse_args::<SearchArgs>(&args) {
             Ok(a) => {
-                let search = if a.provider.trim().eq_ignore_ascii_case("all") {
+                let trimmed_provider = a.provider.trim();
+                let addon_id = trimmed_provider
+                    .get(..6)
+                    .filter(|prefix| prefix.eq_ignore_ascii_case("addon:"))
+                    .map(|_| &trimmed_provider[6..]);
+                let search = if trimmed_provider.eq_ignore_ascii_case("all") {
                     service()
                         .search_all_typed(&a.query, a.page)
                         .await
                         .map_err(|e| format!("Could not search any provider. {e}"))
+                } else if let Some(addon_id) = addon_id {
+                    service()
+                        .search_addon(addon_id, &a.query)
+                        .await
+                        .map_err(|e| provider_error(e, ProviderKind::Addons))
                 } else {
                     match provider(&a.provider) {
                         Ok(p) => service()
@@ -752,6 +895,10 @@ async fn handle_call_blocking(method: String, args: String) -> String {
         "addons" => list_addons_value().await,
         "addAddon" => match parse_args::<AddAddonArgs>(&args) {
             Ok(a) => add_addon_value(a).await,
+            Err(e) => Err(e),
+        },
+        "updateAddon" => match parse_args::<UpdateAddonArgs>(&args) {
+            Ok(a) => update_addon_value(a).await,
             Err(e) => Err(e),
         },
         "setAddonEnabled" => match parse_args::<SetAddonEnabledArgs>(&args) {

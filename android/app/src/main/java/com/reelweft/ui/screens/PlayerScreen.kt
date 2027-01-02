@@ -1663,7 +1663,7 @@ private fun PlayerRecommendationsSection(
                     onMenuClick = { onActions(item) },
                     modifier = Modifier.fillMaxWidth(),
                     cardWidth = null,
-                    sourceLabel = providerLabel(item.id.provider),
+                    sourceLabel = item.sourceLabel ?: providerLabel(item.id.provider),
                 )
             }
         }

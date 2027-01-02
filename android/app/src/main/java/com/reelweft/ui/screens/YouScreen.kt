@@ -62,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reelweft.BuildConfig
+import com.reelweft.data.CustomProvider
 import com.reelweft.data.Playlist
 import com.reelweft.data.continueWatchingEntries
 import com.reelweft.data.providerLabel
@@ -176,6 +177,7 @@ fun YouScreen(viewModel: AppViewModel) {
                     update = update,
                     updateChannel = updateChannel,
                     defaultProvider = defaultProvider,
+                    customProviders = customProviders,
                     incognito = incognito,
                     viewModel = viewModel,
                     onChangeProvider = { showProviderPicker = true },
@@ -378,7 +380,7 @@ fun YouScreen(viewModel: AppViewModel) {
     if (showProviderPicker) {
         ProviderPickerDialog(
             selectedId = defaultProvider,
-            options = providerOptions(customProviders.any { !it.isCore && it.enabled }),
+            options = providerOptions(customProviders),
             onSelect = { provider ->
                 viewModel.setDefaultSearchProvider(provider)
                 showProviderPicker = false
@@ -517,6 +519,7 @@ private fun QuickPreferencesCard(
     update: UpdateUi,
     updateChannel: UpdateChannel,
     defaultProvider: String,
+    customProviders: List<CustomProvider>,
     incognito: Boolean,
     viewModel: AppViewModel,
     onChangeProvider: () -> Unit,
@@ -588,7 +591,7 @@ private fun QuickPreferencesCard(
                 onClick = onChangeProvider,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
             ) {
-                Text("Change provider · ${providerLabel(defaultProvider)}", fontWeight = FontWeight.SemiBold)
+                Text("Change provider · ${providerLabel(defaultProvider, customProviders)}", fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.height(16.dp))
             Text("Theme", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)

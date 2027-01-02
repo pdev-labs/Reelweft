@@ -476,10 +476,23 @@ pub struct StreamItem {
     pub behavior_hints: Option<StreamBehaviorHints>,
 }
 
+fn addon_id_for_url(manifest_url: &str) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for byte in manifest_url.trim().as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("addon-{hash:016x}")
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InstalledAddon {
+    #[serde(default)]
+    pub id: String,
     pub manifest_url: String,
     pub name: String,
+    #[serde(default)]
+    pub display_name: Option<String>,
     pub version: Option<String>,
     pub description: Option<String>,
     pub enabled: bool,
@@ -502,10 +515,34 @@ pub struct InstalledAddon {
 impl InstalledAddon {
     pub const CINEMETA_MANIFEST: &'static str = "https://v3-cinemeta.strem.io/manifest.json";
 
+    pub fn generate_id(manifest_url: &str) -> String {
+        addon_id_for_url(manifest_url)
+    }
+
+    pub fn ensure_id(&mut self) {
+        if self.id.trim().is_empty() {
+            self.id = addon_id_for_url(&self.manifest_url);
+        }
+    }
+
+    pub fn display_label(&self) -> String {
+        if self.is_core() {
+            return self.name.clone();
+        }
+        self.display_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| "Custom providers".to_string())
+    }
+
     pub fn cinemeta_default() -> Self {
         Self {
+            id: "cinemeta".to_string(),
             manifest_url: Self::CINEMETA_MANIFEST.to_string(),
             name: "Cinemeta".to_string(),
+            display_name: None,
             version: Some("3.0.14".to_string()),
             description: Some("Official Catalog and Metadata".to_string()),
             enabled: true,
@@ -544,8 +581,10 @@ impl InstalledAddon {
     pub fn from_manifest(manifest_url: String, manifest: &AddonManifest) -> Self {
         let (stream_types, stream_id_prefixes) = manifest.stream_resource_constraints();
         Self {
+            id: addon_id_for_url(&manifest_url),
             manifest_url,
             name: manifest.name.clone(),
+            display_name: None,
             version: manifest.version.clone(),
             description: manifest.description.clone(),
             enabled: true,
@@ -571,35 +610,41 @@ pub struct AddonCatalogTarget {
 
 pub fn curated_catalog_presets(addons: &[InstalledAddon]) -> Vec<AddonCatalogTarget> {
     let mut targets = Vec::new();
-    let enabled_catalogs: Vec<&InstalledAddon> = addons
+    let mut enabled_catalogs: Vec<&InstalledAddon> = addons
         .iter()
         .filter(|a| a.enabled && a.provides_catalog)
         .collect();
+    // Prefer user-added catalog providers before the built-in Cinemeta extras.
+    enabled_catalogs.sort_by_key(|addon| addon.is_core());
 
     let multi = enabled_catalogs.len() > 1;
 
     for addon in &enabled_catalogs {
+        let addon_label = addon.display_label();
         let suffix = if multi {
-            format!(" ({})", addon.name)
+            format!(" ({addon_label})")
         } else {
             String::new()
         };
 
         if !addon.catalogs.is_empty() {
             for catalog in &addon.catalogs {
+                if targets.len() >= 10 {
+                    break;
+                }
                 let label = catalog
                     .name
                     .clone()
                     .unwrap_or_else(|| format!("Top {}", catalog.r#type));
                 targets.push(AddonCatalogTarget {
                     label: format!("{label}{suffix}"),
-                    addon_name: addon.name.clone(),
+                    addon_name: addon_label.clone(),
                     manifest_url: addon.manifest_url.clone(),
                     r#type: catalog.r#type.clone(),
                     catalog_id: catalog.id.clone(),
                 });
             }
-            if targets.len() >= 6 {
+            if targets.len() >= 10 {
                 break;
             }
             continue;
@@ -613,7 +658,7 @@ pub fn curated_catalog_presets(addons: &[InstalledAddon]) -> Vec<AddonCatalogTar
         if has_movies {
             targets.push(AddonCatalogTarget {
                 label: format!("Top Movies{suffix}"),
-                addon_name: addon.name.clone(),
+                addon_name: addon_label.clone(),
                 manifest_url: addon.manifest_url.clone(),
                 r#type: "movie".to_string(),
                 catalog_id: "top".to_string(),
@@ -622,7 +667,7 @@ pub fn curated_catalog_presets(addons: &[InstalledAddon]) -> Vec<AddonCatalogTar
         if has_series {
             targets.push(AddonCatalogTarget {
                 label: format!("Top Series{suffix}"),
-                addon_name: addon.name.clone(),
+                addon_name: addon_label.clone(),
                 manifest_url: addon.manifest_url.clone(),
                 r#type: "series".to_string(),
                 catalog_id: "top".to_string(),
@@ -631,7 +676,7 @@ pub fn curated_catalog_presets(addons: &[InstalledAddon]) -> Vec<AddonCatalogTar
         if has_movies && addon.is_core() {
             targets.push(AddonCatalogTarget {
                 label: format!("Top Rated Movies{suffix}"),
-                addon_name: addon.name.clone(),
+                addon_name: addon_label.clone(),
                 manifest_url: addon.manifest_url.clone(),
                 r#type: "movie".to_string(),
                 catalog_id: "imdbRating".to_string(),
@@ -640,13 +685,13 @@ pub fn curated_catalog_presets(addons: &[InstalledAddon]) -> Vec<AddonCatalogTar
         if has_series && addon.is_core() {
             targets.push(AddonCatalogTarget {
                 label: format!("Top Rated Series{suffix}"),
-                addon_name: addon.name.clone(),
+                addon_name: addon_label.clone(),
                 manifest_url: addon.manifest_url.clone(),
                 r#type: "series".to_string(),
                 catalog_id: "imdbRating".to_string(),
             });
         }
-        if targets.len() >= 6 {
+        if targets.len() >= 10 {
             break;
         }
     }
@@ -683,6 +728,6 @@ pub fn curated_catalog_presets(addons: &[InstalledAddon]) -> Vec<AddonCatalogTar
         });
     }
 
-    targets.truncate(6);
+    targets.truncate(10);
     targets
 }

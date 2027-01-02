@@ -18,7 +18,7 @@ impl Provider for AddonClient {
 
     async fn search(&self, query: &str, _page: usize) -> Result<Vec<CatalogItem>, ProviderError> {
         let addons = self.resolve_addons().await;
-        let catalog_addons: Vec<_> = addons
+        let mut catalog_addons: Vec<_> = addons
             .iter()
             .filter(|a| a.enabled && (a.provides_meta || a.provides_catalog))
             .collect();
@@ -28,13 +28,17 @@ impl Provider for AddonClient {
                 "No catalog/metadata addon enabled. Open /config to configure one.".to_string(),
             ));
         }
+        // Keep user-added providers ahead of the built-in Cinemeta extras.
+        catalog_addons.sort_by_key(|addon| addon.is_core());
 
-        let mut combined = Vec::new();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let mut combined: Vec<(models::MetaItem, String)> = Vec::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
         for addon in catalog_addons {
-            if std::time::Instant::now() > deadline {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
                 break;
             }
+            let addon_label = addon.display_label();
             let base_url = Self::base_addon_url(&addon.manifest_url);
             let combos: Vec<(String, String)> = if addon.catalogs.is_empty() {
                 vec![
@@ -48,39 +52,45 @@ impl Provider for AddonClient {
                     .map(|c| (c.r#type.clone(), c.id.clone()))
                     .collect()
             };
-            let futs: Vec<_> = combos
-                .iter()
-                .map(|(t, id)| {
-                    let this = self.clone();
-                    let base_url = base_url.clone();
-                    let t = t.clone();
-                    let id = id.clone();
-                    let query = query.to_string();
-                    async move { this.fetch_catalog_search(&base_url, &t, &id, &query).await }
-                })
-                .collect();
-            {
-                use futures::StreamExt;
-                let mut stream = futures::stream::iter(futs).buffer_unordered(6);
-                while let Some(metas) = stream.next().await {
-                    if std::time::Instant::now() > deadline {
-                        break;
+            let this = self.clone();
+            let query = query.to_string();
+            let attempt = tokio::time::timeout(
+                remaining.min(std::time::Duration::from_secs(5)),
+                async move {
+                    let futs: Vec<_> = combos
+                        .into_iter()
+                        .map(|(t, catalog_id)| {
+                            let this = this.clone();
+                            let base_url = base_url.clone();
+                            let query = query.clone();
+                            async move {
+                                this.fetch_catalog_search(&base_url, &t, &catalog_id, &query)
+                                    .await
+                            }
+                        })
+                        .collect();
+                    use futures::StreamExt;
+                    let mut stream = futures::stream::iter(futs).buffer_unordered(6);
+                    let mut items = Vec::new();
+                    while let Some(metas) = stream.next().await {
+                        if let Ok(metas) = metas {
+                            items.extend(metas);
+                        }
                     }
-                    if let Ok(metas) = metas {
-                        combined.extend(metas);
-                    }
-                }
-            }
-            if !combined.is_empty() {
-                break;
+                    items
+                },
+            )
+            .await;
+            if let Ok(metas) = attempt {
+                combined.extend(metas.into_iter().map(|m| (m, addon_label.clone())));
             }
         }
 
         let mut seen = std::collections::HashSet::new();
         Ok(combined
             .into_iter()
-            .filter(|m| seen.insert(m.id.clone()))
-            .map(|m| adapter::meta_to_catalog_item(&m))
+            .filter(|(m, _)| seen.insert(m.id.clone()))
+            .map(|(m, label)| adapter::meta_to_catalog_item_with_source(&m, Some(&label)))
             .collect())
     }
 
@@ -190,6 +200,87 @@ impl Provider for AddonClient {
             )));
         }
         Ok(releases)
+    }
+}
+
+impl AddonClient {
+    /// Search a single custom provider by its stable id. Results keep the
+    /// Addons provider kind so details and stream resolution continue to work.
+    pub async fn search_specific(
+        &self,
+        addon_id: &str,
+        query: &str,
+    ) -> Result<Vec<CatalogItem>, ProviderError> {
+        let addons = self.resolve_addons().await;
+        let wanted = addon_id.trim();
+        if wanted.is_empty() {
+            return Err(ProviderError::Unavailable(
+                "That custom provider is missing an id.".to_string(),
+            ));
+        }
+        let addon = addons
+            .iter()
+            .find(|a| a.id.eq_ignore_ascii_case(wanted) || a.manifest_url == wanted)
+            .ok_or_else(|| {
+                ProviderError::Unavailable("That custom provider is not installed.".to_string())
+            })?;
+        if !addon.enabled {
+            return Err(ProviderError::Unavailable(format!(
+                "{} is turned off. Turn it on in Settings > Advanced.",
+                addon.display_label()
+            )));
+        }
+        if !(addon.provides_meta || addon.provides_catalog) {
+            return Err(ProviderError::Unavailable(format!(
+                "{} does not provide search catalogs.",
+                addon.display_label()
+            )));
+        }
+
+        let base_url = Self::base_addon_url(&addon.manifest_url);
+        let combos: Vec<(String, String)> = if addon.catalogs.is_empty() {
+            vec![
+                ("movie".to_string(), "top".to_string()),
+                ("series".to_string(), "top".to_string()),
+            ]
+        } else {
+            addon
+                .catalogs
+                .iter()
+                .map(|c| (c.r#type.clone(), c.id.clone()))
+                .collect()
+        };
+        let addon_label = addon.display_label();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(16);
+        let futures: Vec<_> = combos
+            .iter()
+            .map(|(t, id)| {
+                let this = self.clone();
+                let base_url = base_url.clone();
+                let t = t.clone();
+                let id = id.clone();
+                let query = query.to_string();
+                async move {
+                    let result = this.fetch_catalog_search(&base_url, &t, &id, &query).await;
+                    result.unwrap_or_default()
+                }
+            })
+            .collect();
+        use futures::StreamExt;
+        let mut combined = Vec::new();
+        let mut stream = futures::stream::iter(futures).buffer_unordered(6);
+        while let Some(metas) = stream.next().await {
+            if std::time::Instant::now() > deadline {
+                break;
+            }
+            combined.extend(metas);
+        }
+        let mut seen = std::collections::HashSet::new();
+        Ok(combined
+            .into_iter()
+            .filter(|m| seen.insert(m.id.clone()))
+            .map(|m| adapter::meta_to_catalog_item_with_source(&m, Some(&addon_label)))
+            .collect())
     }
 }
 

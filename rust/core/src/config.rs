@@ -382,15 +382,26 @@ pub fn load_addons() -> Vec<InstalledAddon> {
         Vec::new()
     };
 
+    let mut dirty = false;
     if !list.iter().any(|a| a.is_core()) {
         list.insert(0, InstalledAddon::cinemeta_default());
-        save_addons(&list);
+        dirty = true;
     } else {
         for a in &mut list {
             if a.is_core() {
                 a.enabled = true;
             }
         }
+    }
+    for a in &mut list {
+        let before = a.id.clone();
+        a.ensure_id();
+        if a.id != before {
+            dirty = true;
+        }
+    }
+    if dirty {
+        save_addons(&list);
     }
     list
 }
