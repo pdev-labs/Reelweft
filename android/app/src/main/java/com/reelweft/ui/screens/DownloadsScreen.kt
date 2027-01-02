@@ -21,27 +21,37 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items as lazyRowItems
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -78,6 +88,8 @@ import com.reelweft.ui.rememberScreenTitleStyle
 import com.reelweft.ui.components.EmptyState
 import com.reelweft.ui.components.FocusButton
 import com.reelweft.ui.components.FocusOutlinedButton
+import com.reelweft.ui.components.FocusFilledTonalButton
+import com.reelweft.ui.components.FocusIconButton
 import com.reelweft.ui.components.FocusSurface
 import com.reelweft.ui.components.FocusTextButton
 import com.reelweft.ui.components.MoveToTopButton
@@ -86,6 +98,13 @@ import com.reelweft.ui.components.formatBytes
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
+
+private enum class DownloadSortOption(val label: String) {
+    NEWEST("Newest"),
+    TITLE("Title"),
+    SIZE("Size"),
+    ACTIVE("Active first"),
+}
 
 @Composable
 fun DownloadsScreen(viewModel: AppViewModel) {
@@ -148,6 +167,9 @@ fun DownloadsScreen(viewModel: AppViewModel) {
             freeBytes = freeBytes,
             onOpenTitle = { selectedTitle = it },
             onExport = exportDownload,
+            onPauseAll = viewModel::pauseAllDownloads,
+            onResumeAll = viewModel::resumeAllDownloads,
+            onRetryFailed = viewModel::retryFailedDownloads,
         )
     }
 }
@@ -162,8 +184,54 @@ private fun DownloadsIndexScreen(
     freeBytes: Long,
     onOpenTitle: (String) -> Unit,
     onExport: (DownloadItem) -> Unit,
+    onPauseAll: () -> Unit,
+    onResumeAll: () -> Unit,
+    onRetryFailed: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    var query by rememberSaveable { mutableStateOf("") }
+    var sortMode by rememberSaveable { mutableStateOf(DownloadSortOption.NEWEST.name) }
+    val selectedSort = remember(sortMode) {
+        DownloadSortOption.entries.firstOrNull { it.name == sortMode } ?: DownloadSortOption.NEWEST
+    }
+    val visibleGroups = remember(groups, query, selectedSort) {
+        val clean = query.trim().lowercase()
+        val filtered = if (clean.isEmpty()) {
+            groups
+        } else {
+            groups.filter { group ->
+                group.title.lowercase().contains(clean) ||
+                    group.items.any { item ->
+                        item.episodeTitle?.lowercase()?.contains(clean) == true ||
+                            item.fileName.lowercase().contains(clean)
+                    }
+            }
+        }
+        when (selectedSort) {
+            DownloadSortOption.NEWEST -> filtered
+            DownloadSortOption.TITLE -> filtered.sortedBy { it.title.lowercase() }
+            DownloadSortOption.SIZE -> filtered.sortedByDescending { group ->
+                group.items.sumOf { item ->
+                    File(item.filePath).length().takeIf { it > 0L } ?: item.downloaded
+                }
+            }
+            DownloadSortOption.ACTIVE -> filtered.sortedWith(
+                compareByDescending<DownloadTitleGroup> { it.activeCount > 0 }
+                    .thenByDescending { group ->
+                        group.seasons.flatMap { it.items }.maxOfOrNull { it.createdAt } ?: 0L
+                    },
+            )
+        }
+    }
+    val activeCount = remember(downloads) {
+        downloads.count {
+            it.state == DownloadState.QUEUED ||
+                it.state == DownloadState.DOWNLOADING ||
+                it.state == DownloadState.PAUSING
+        }
+    }
+    val pausedCount = remember(downloads) { downloads.count { it.state == DownloadState.PAUSED } }
+    val failedCount = remember(downloads) { downloads.count { it.state == DownloadState.FAILED } }
     val spacing = rememberAdaptiveSpacing()
     val titleStyle = rememberScreenTitleStyle()
     val dockClearance = LocalNavDockClearance.current
@@ -241,15 +309,126 @@ private fun DownloadsIndexScreen(
                         )
                     }
                 } else {
+                    item(key = "download-controls", span = { GridItemSpan(maxLineSpan) }, contentType = "controls") {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedTextField(
+                                value = query,
+                                onValueChange = { query = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                placeholder = { Text("Search your downloads") },
+                                singleLine = true,
+                                shape = MaterialTheme.shapes.extraLarge,
+                                textStyle = MaterialTheme.typography.bodyLarge,
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Rounded.Search,
+                                        contentDescription = null,
+                                        tint = colors.onSurfaceVariant,
+                                    )
+                                },
+                                trailingIcon = if (query.isNotEmpty()) {
+                                    {
+                                        FocusIconButton(onClick = { query = "" }) {
+                                            Icon(
+                                                Icons.Rounded.Close,
+                                                contentDescription = "Clear download search",
+                                                tint = colors.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                colors = TextFieldDefaults.colors(
+                                    focusedContainerColor = colors.surfaceContainerHighest,
+                                    unfocusedContainerColor = colors.surfaceContainerHigh,
+                                    disabledContainerColor = colors.surfaceContainerLow,
+                                    focusedIndicatorColor = Color.Transparent,
+                                    unfocusedIndicatorColor = Color.Transparent,
+                                    disabledIndicatorColor = Color.Transparent,
+                                    cursorColor = colors.primary,
+                                    focusedTextColor = colors.onSurface,
+                                    unfocusedTextColor = colors.onSurface,
+                                    focusedPlaceholderColor = colors.onSurfaceVariant,
+                                    unfocusedPlaceholderColor = colors.onSurfaceVariant,
+                                ),
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                lazyRowItems(DownloadSortOption.entries.size) { index ->
+                                    val option = DownloadSortOption.entries[index]
+                                    FocusFilterChip(
+                                        selected = selectedSort == option,
+                                        onClick = { sortMode = option.name },
+                                        label = option.label,
+                                    )
+                                }
+                            }
+                            if (activeCount > 0 || pausedCount > 0 || failedCount > 0) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (activeCount > 0) {
+                                        item {
+                                            FocusOutlinedButton(
+                                                onClick = onPauseAll,
+                                                modifier = Modifier.heightIn(min = 42.dp),
+                                            ) { Text("Pause all ($activeCount)") }
+                                        }
+                                    }
+                                    if (pausedCount > 0) {
+                                        item {
+                                            FocusOutlinedButton(
+                                                onClick = onResumeAll,
+                                                modifier = Modifier.heightIn(min = 42.dp),
+                                            ) { Text("Resume all ($pausedCount)") }
+                                        }
+                                    }
+                                    if (failedCount > 0) {
+                                        item {
+                                            FocusOutlinedButton(
+                                                onClick = onRetryFailed,
+                                                modifier = Modifier.heightIn(min = 42.dp),
+                                            ) { Text("Retry failed ($failedCount)") }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     item(key = "titles-heading", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
                         Text(
-                            "Your titles",
+                            if (query.isBlank()) {
+                                "Your titles (${visibleGroups.size})"
+                            } else {
+                                "${visibleGroups.size} ${if (visibleGroups.size == 1) "title" else "titles"} match \"${query.trim()}\""
+                            },
                             color = colors.onSurface,
                             style = MaterialTheme.typography.titleLarge,
                         )
                     }
+                    if (visibleGroups.isEmpty()) {
+                        item(key = "filtered-empty", span = { GridItemSpan(maxLineSpan) }, contentType = "state") {
+                            Column {
+                                Text(
+                                    "No downloads match your search",
+                                    color = colors.onSurface,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "Try a different title or clear the search.",
+                                    color = colors.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                FocusOutlinedButton(onClick = { query = "" }) {
+                                    Text("Clear search")
+                                }
+                            }
+                        }
+                    }
                     items(
-                        groups,
+                        visibleGroups,
                         key = { group -> "title:${group.title}" },
                         contentType = { "title-card" },
                     ) { group ->
@@ -286,6 +465,13 @@ private fun DownloadTitleDetailScreen(
     val dockClearance = LocalNavDockClearance.current
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
+    var selecting by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val allIds = remember(group) { group.items.map { it.id }.toSet() }
+    LaunchedEffect(group.title, allIds) {
+        selectedIds = selectedIds.intersect(allIds)
+        if (selecting && allIds.isEmpty()) selecting = false
+    }
     val showMoveToTop by remember {
         derivedStateOf {
             gridState.firstVisibleItemIndex > 4 ||
@@ -321,7 +507,31 @@ private fun DownloadTitleDetailScreen(
                     span = { GridItemSpan(maxLineSpan) },
                     contentType = "header",
                 ) {
-                    DownloadTitleDetailHeader(group = group, onBack = onBack)
+                    DownloadTitleDetailHeader(
+                        group = group,
+                        onBack = onBack,
+                        selecting = selecting,
+                        selectedCount = selectedIds.size,
+                        onPlayAll = { viewModel.playDownloadedGroup(group.title) },
+                        onStartSelect = {
+                            selecting = true
+                            selectedIds = emptySet()
+                        },
+                        onCancelSelect = {
+                            selecting = false
+                            selectedIds = emptySet()
+                        },
+                        onSelectAll = { selectedIds = allIds },
+                        onClearSelection = { selectedIds = emptySet() },
+                        onDeleteSelected = {
+                            val items = group.items.filter { it.id in selectedIds }
+                            if (items.isNotEmpty()) {
+                                viewModel.deleteDownloads(items)
+                            }
+                            selecting = false
+                            selectedIds = emptySet()
+                        },
+                    )
                 }
                 group.seasons.forEach { seasonGroup ->
                     item(
@@ -333,6 +543,19 @@ private fun DownloadTitleDetailScreen(
                             seasonGroup = seasonGroup,
                             viewModel = viewModel,
                             onExport = onExport,
+                            selectionMode = selecting,
+                            selectedIds = selectedIds,
+                            onToggleItem = { id ->
+                                selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+                            },
+                            onToggleSeason = { items ->
+                                val ids = items.map { it.id }.toSet()
+                                selectedIds = if (ids.isNotEmpty() && ids.all { it in selectedIds }) {
+                                    selectedIds - ids
+                                } else {
+                                    selectedIds + ids
+                                }
+                            },
                             modifier = Modifier.animateItem(),
                         )
                     }
@@ -356,6 +579,14 @@ private fun DownloadTitleDetailScreen(
 private fun DownloadTitleDetailHeader(
     group: DownloadTitleGroup,
     onBack: () -> Unit,
+    selecting: Boolean,
+    selectedCount: Int,
+    onPlayAll: () -> Unit,
+    onStartSelect: () -> Unit,
+    onCancelSelect: () -> Unit,
+    onSelectAll: () -> Unit,
+    onClearSelection: () -> Unit,
+    onDeleteSelected: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -443,6 +674,66 @@ private fun DownloadTitleDetailHeader(
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                     )
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        if (selecting) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "$selectedCount selected",
+                    color = colors.onSurface,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                FocusTextButton(onClick = onSelectAll) { Text("Select all") }
+                FocusTextButton(onClick = onClearSelection) { Text("Clear") }
+                FocusTextButton(onClick = onCancelSelect) { Text("Cancel") }
+            }
+            Spacer(Modifier.height(6.dp))
+            FocusButton(
+                onClick = onDeleteSelected,
+                enabled = selectedCount > 0,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                shape = MaterialTheme.shapes.large,
+            ) {
+                Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    if (selectedCount == 0) "Select episodes to delete" else "Delete $selectedCount selected",
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FocusButton(
+                    onClick = onPlayAll,
+                    enabled = group.completedCount > 0,
+                    modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Play all", fontWeight = FontWeight.SemiBold)
+                }
+                FocusOutlinedButton(
+                    onClick = onStartSelect,
+                    enabled = group.itemCount > 0,
+                    modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Select", maxLines = 1)
                 }
             }
         }
@@ -568,6 +859,10 @@ private fun DownloadSeasonCard(
     seasonGroup: DownloadSeasonGroup,
     viewModel: AppViewModel,
     onExport: (DownloadItem) -> Unit,
+    selectionMode: Boolean,
+    selectedIds: Set<String>,
+    onToggleItem: (String) -> Unit,
+    onToggleSeason: (List<DownloadItem>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -584,6 +879,7 @@ private fun DownloadSeasonCard(
     }
     val activeCount = seasonGroup.items.count { it.state != DownloadState.COMPLETED }
     val countLabel = if (activeCount > 0) "$baseCount · $activeCount active" else baseCount
+    val allSeasonSelected = seasonGroup.items.isNotEmpty() && seasonGroup.items.all { it.id in selectedIds }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -592,6 +888,13 @@ private fun DownloadSeasonCard(
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (selectionMode) {
+                    Checkbox(
+                        checked = allSeasonSelected,
+                        onCheckedChange = { onToggleSeason(seasonGroup.items) },
+                    )
+                    Spacer(Modifier.width(4.dp))
+                }
                 Surface(shape = CircleShape, color = colors.secondaryContainer) {
                     Icon(
                         Icons.Rounded.Folder,
@@ -621,6 +924,9 @@ private fun DownloadSeasonCard(
                 DownloadCard(
                     item = item,
                     containerColor = colors.surfaceContainer,
+                    selectionMode = selectionMode,
+                    selected = item.id in selectedIds,
+                    onToggleSelected = { onToggleItem(item.id) },
                     onPause = { viewModel.pauseDownload(item) },
                     onResume = { viewModel.resumeDownload(item) },
                     onCancel = { viewModel.cancelDownload(item) },
@@ -674,6 +980,9 @@ private fun DownloadCard(
     onExport: () -> Unit,
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onToggleSelected: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -719,6 +1028,13 @@ private fun DownloadCard(
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.Top) {
+                if (selectionMode && onToggleSelected != null) {
+                    Checkbox(
+                        checked = selected,
+                        onCheckedChange = { onToggleSelected() },
+                        modifier = Modifier.padding(end = 4.dp),
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .width(64.dp)

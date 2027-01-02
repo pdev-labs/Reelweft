@@ -17,12 +17,15 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -73,6 +76,7 @@ fun CurvedNavDock(
     selectedTab: HomeTab,
     onSelect: (HomeTab) -> Unit,
     modifier: Modifier = Modifier,
+    badges: Map<HomeTab, Int> = emptyMap(),
 ) {
     val colors = MaterialTheme.colorScheme
     val selectedIndex = destinations.indexOfFirst { it.tab == selectedTab }.coerceAtLeast(0)
@@ -132,6 +136,7 @@ fun CurvedNavDock(
                         destination = destination,
                         selected = index == selectedIndex,
                         onClick = { onSelect(destination.tab) },
+                        badge = badges[destination.tab] ?: 0,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
@@ -147,6 +152,7 @@ private fun CurvedNavItem(
     destination: NavDestination,
     selected: Boolean,
     onClick: () -> Unit,
+    badge: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -230,6 +236,23 @@ private fun CurvedNavItem(
                             scaleY = scale
                         },
                 )
+                if (badge > 0) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 4.dp, y = (-3).dp),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ) {
+                        Text(
+                            if (badge > 99) "99+" else badge.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                        )
+                    }
+                }
             }
             Spacer(Modifier.height(1.dp))
             Text(

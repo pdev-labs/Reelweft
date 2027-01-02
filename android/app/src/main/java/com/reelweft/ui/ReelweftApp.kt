@@ -170,6 +170,15 @@ fun ReelweftApp(
     val miniPlayerVisible = activeRequest != null && screen !is Screen.Player
     val miniPlayerVideoOnly = appearance.miniPlayerStyle == MiniPlayerStyle.VIDEO_ONLY
     val navigationBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val activeDownloadCount = downloads.count {
+        it.state == com.reelweft.download.DownloadState.QUEUED ||
+            it.state == com.reelweft.download.DownloadState.DOWNLOADING ||
+            it.state == com.reelweft.download.DownloadState.PAUSING ||
+            it.state == com.reelweft.download.DownloadState.PAUSED
+    }
+    val navBadges = remember(activeDownloadCount) {
+        if (activeDownloadCount > 0) mapOf(HomeTab.DOWNLOADS to activeDownloadCount) else emptyMap()
+    }
     val dockClearance = if (showFloatingDock) {
         DockTotalHeight + DockBottomMargin + navigationBarInset + 20.dp +
             if (miniPlayerVisible) {
@@ -299,6 +308,7 @@ fun ReelweftApp(
                                     onSelect = viewModel::selectTab,
                                     requestInitialFocus = isTv,
                                     windowLayout = windowLayout,
+                                    badges = navBadges,
                                 )
                             }
                             Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -459,6 +469,7 @@ fun ReelweftApp(
                         destinations = destinations,
                         selectedTab = activeTab,
                         onSelect = viewModel::selectTab,
+                        badges = navBadges,
                     )
                 }
             }
@@ -491,6 +502,7 @@ private fun TvNavigationRail(
     onSelect: (HomeTab) -> Unit,
     modifier: Modifier = Modifier,
     requestInitialFocus: Boolean = false,
+    badges: Map<HomeTab, Int> = emptyMap(),
     windowLayout: WindowLayout = WindowLayout(
         widthSize = WidthSize.Expanded,
         heightSize = HeightSize.Medium,
@@ -565,11 +577,29 @@ private fun TvNavigationRail(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Icon(
-                        destination.icon,
-                        contentDescription = destination.label,
-                        modifier = Modifier.size(24.dp),
-                    )
+                    val badge = badges[destination.tab] ?: 0
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            destination.icon,
+                            contentDescription = destination.label,
+                            modifier = Modifier.size(24.dp),
+                        )
+                        if (badge > 0) {
+                            Surface(
+                                modifier = Modifier.align(Alignment.TopEnd).padding(start = 22.dp),
+                                shape = CircleShape,
+                                color = colors.error,
+                                contentColor = colors.onError,
+                            ) {
+                                Text(
+                                    if (badge > 99) "99+" else badge.toString(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(3.dp))
                     Text(
                         destination.label,

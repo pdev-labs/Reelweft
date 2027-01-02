@@ -544,6 +544,51 @@ private fun LazyListScope.detailsEpisodeItems(
                             )
                         }
                     }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FocusOutlinedButton(
+                            onClick = viewModel::downloadAllSeasons,
+                            enabled = !state.batchBusy,
+                            modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+                            shape = MaterialTheme.shapes.large,
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                "All seasons",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        FocusOutlinedButton(
+                            onClick = viewModel::downloadRemainingEpisodes,
+                            enabled = !state.batchBusy,
+                            modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+                            shape = MaterialTheme.shapes.large,
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                "Remaining eps",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    val selectedSource = state.releases.getOrNull(state.selectedRelease)
+                    val sizeLabel = formatBytes(selectedSource?.sizeBytes)
+                    if (sizeLabel.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Estimated ${sizeLabel} per episode at ${selectedSource?.displayQuality ?: "current"} quality. Low storage is checked before a batch starts.",
+                            color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                 }
                 if (state.batchBusy) {
                     Spacer(Modifier.height(10.dp))

@@ -8,6 +8,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -75,25 +77,48 @@ class DownloadService : Service() {
         loopJob = scope.launch { runLoop() }
     }
 
+    private fun canStartQueuedNow(): Boolean {
+        val preferences = DownloadPreferencesStore(this).load()
+        if (!preferences.wifiOnly) return true
+        val connectivity = getSystemService(ConnectivityManager::class.java) ?: return false
+        val network = connectivity.activeNetwork ?: return false
+        val capabilities = connectivity.getNetworkCapabilities(network) ?: return false
+        if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return false
+        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    }
+
     private suspend fun runLoop() {
         var ticks = 0
         while (currentCoroutineContext().isActive) {
             val snapshot = DownloadStore.items.value
-            val active = snapshot.firstOrNull {
+            val active = snapshot.filter {
                 it.state == DownloadState.DOWNLOADING || it.state == DownloadState.PAUSING
             }
-            if (active == null) {
-                val next = snapshot.firstOrNull { it.state == DownloadState.QUEUED }
-                if (next != null) {
-                    startQueued(next)
-                    delay(250)
+            val queued = snapshot.filter { it.state == DownloadState.QUEUED }
+            val limit = DownloadPreferencesStore(this).load().maxConcurrent.coerceIn(1, 3)
+            var started = false
+            if (queued.isNotEmpty()) {
+                if (canStartQueuedNow()) {
+                    val slots = (limit - active.size).coerceAtLeast(0)
+                    queued.take(slots).forEach { next ->
+                        startQueued(next)
+                        started = true
+                    }
+                } else {
+                    updateProgressNotification(force = true)
+                    delay(1_500)
                     continue
                 }
+            }
+            if (active.isEmpty() && !started) {
                 finishService()
                 return
             }
 
-            refreshStatuses()
+            if (active.isNotEmpty()) {
+                refreshStatuses()
+            }
             updateProgressNotification()
             ticks++
             if (ticks % 10 == 0) DownloadStore.persist()
@@ -198,7 +223,19 @@ class DownloadService : Service() {
 
     private suspend fun finalizeCompleted(item: DownloadItem, reportedBytes: Long) {
         val file = File(item.filePath)
-        val fileBytes = file.length().takeIf { it > 0L } ?: reportedBytes
+        val fileBytes = file.length().takeIf { it > 0L } ?: 0L
+        if (!file.isFile || fileBytes <= 0L) {
+            DownloadStore.update(item.id) { current ->
+                current.copy(
+                    state = DownloadState.FAILED,
+                    downloaded = reportedBytes.coerceAtLeast(current.downloaded),
+                    bytesPerSecond = 0.0,
+                    error = "The downloaded file is missing or incomplete. Tap Retry to download it again.",
+                )
+            }
+            startForegroundWith(currentProgressNotification())
+            return
+        }
         var savedSubtitle: String? = null
         val subtitleDestination = item.subtitlePath
         if (!item.subtitleUrl.isNullOrBlank() && !subtitleDestination.isNullOrBlank()) {
@@ -295,6 +332,14 @@ class DownloadService : Service() {
             return buildProgressNotification(
                 title = "Reelweft downloads",
                 text = "Finishing up…",
+                progress = 0,
+                indeterminate = true,
+            )
+        }
+        if (active.state == DownloadState.QUEUED && !canStartQueuedNow()) {
+            return buildProgressNotification(
+                title = active.title,
+                text = "Waiting for Wi-Fi to start downloading",
                 progress = 0,
                 indeterminate = true,
             )

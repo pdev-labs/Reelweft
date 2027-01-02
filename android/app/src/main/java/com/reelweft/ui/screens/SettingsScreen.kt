@@ -102,6 +102,8 @@ import com.reelweft.ui.components.FocusTextButton
 import com.reelweft.ui.components.PreferenceSwitchRow
 import com.reelweft.ui.components.ProviderPickerDialog
 import com.reelweft.ui.components.formatBytes
+import com.reelweft.download.DownloadPreferences
+import com.reelweft.download.DownloadPreferencesStore
 import com.reelweft.ui.theme.AppearanceSettings
 import com.reelweft.ui.theme.MiniPlayerStyle
 import com.reelweft.ui.theme.ThemeMode
@@ -110,6 +112,7 @@ import com.reelweft.update.UpdateChannel
 @Composable
 fun SettingsScreen(viewModel: AppViewModel) {
     val appearance by viewModel.appearance.collectAsStateWithLifecycle()
+    val downloadPreferences by viewModel.downloadPreferences.collectAsStateWithLifecycle()
     val history by viewModel.searchHistory.collectAsStateWithLifecycle()
     val defaultProvider by viewModel.defaultSearchProvider.collectAsStateWithLifecycle()
     val netMirrorUrl by viewModel.netMirrorUrl.collectAsStateWithLifecycle()
@@ -196,15 +199,22 @@ fun SettingsScreen(viewModel: AppViewModel) {
                     PlaybackCard(appearance, viewModel) { infoGuide = SettingsGuide.Player }
                 }
             }
-            item(key = "default-provider", contentType = "card") {
+            item(key = "downloads", contentType = "card") {
                 SettingsReveal(3) {
+                    DownloadSettingsCard(downloadPreferences, viewModel) {
+                        infoGuide = SettingsGuide.Downloads
+                    }
+                }
+            }
+            item(key = "default-provider", contentType = "card") {
+                SettingsReveal(4) {
                     DefaultProviderCard(defaultProvider, customProviders, { showProviderPicker = true }) {
                         infoGuide = SettingsGuide.DefaultProvider
                     }
                 }
             }
             item(key = "search-history", contentType = "card") {
-                SettingsReveal(4) {
+                SettingsReveal(5) {
                     SearchHistoryCard(
                         historyCount = history.size,
                         incognito = incognito,
@@ -215,7 +225,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
                 }
             }
             item(key = "advanced", span = { GridItemSpan(maxLineSpan) }, contentType = "card") {
-                SettingsReveal(5) {
+                SettingsReveal(6) {
                     AdvancedSection(
                         savedNetMirrorUrl = netMirrorUrl,
                         netMirrorText = netMirrorText,
@@ -248,7 +258,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
             }
 
             item(key = "about", contentType = "card") {
-                SettingsReveal(6) {
+                SettingsReveal(7) {
                 Card(
                     shape = MaterialTheme.shapes.extraLarge,
                     colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
@@ -308,7 +318,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
             }
 
             item(key = "development", span = { GridItemSpan(maxLineSpan) }, contentType = "card") {
-                SettingsReveal(7) {
+                SettingsReveal(8) {
                 Card(
                     shape = MaterialTheme.shapes.extraLarge,
                     colors = CardDefaults.cardColors(containerColor = colors.tertiaryContainer, contentColor = colors.onTertiaryContainer),
@@ -339,7 +349,7 @@ fun SettingsScreen(viewModel: AppViewModel) {
             }
 
             item(key = "credits", span = { GridItemSpan(maxLineSpan) }, contentType = "credits") {
-                SettingsReveal(8) {
+                SettingsReveal(9) {
                 CreditsFooter(
                     onOpenProfile = {
                         runCatching {
@@ -680,6 +690,91 @@ private fun PlaybackCard(appearance: AppearanceSettings, viewModel: AppViewModel
             Spacer(Modifier.height(8.dp))
             Text(
                 "Video only shows a small floating video like YouTube. Video with title keeps the title, episode and source next to the video.",
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DownloadSettingsCard(
+    preferences: DownloadPreferences,
+    viewModel: AppViewModel,
+    onInfo: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Card(
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = CircleShape, color = colors.secondaryContainer) {
+                    Icon(
+                        Icons.Rounded.Download,
+                        contentDescription = null,
+                        tint = colors.onSecondaryContainer,
+                        modifier = Modifier.padding(10.dp).size(22.dp),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Downloads", color = colors.onSurface, style = MaterialTheme.typography.titleLarge)
+                    Text("Wi-Fi, queue size and default quality", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+                Spacer(Modifier.width(8.dp))
+                OptionInfoButton(
+                    label = "About download settings",
+                    onClick = onInfo,
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            PreferenceSwitchRow(
+                title = "Download only on Wi-Fi",
+                detail = "New downloads wait in the queue until Wi-Fi or Ethernet is connected. Already running downloads finish their current item.",
+                checked = preferences.wifiOnly,
+                enabled = true,
+                onCheckedChange = viewModel::setDownloadWifiOnly,
+            )
+            Spacer(Modifier.height(16.dp))
+            Text("At the same time", color = colors.onSurface, style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                listOf(1, 2, 3).forEachIndexed { index, count ->
+                    FocusSegmentedButton(
+                        selected = preferences.maxConcurrent == count,
+                        onClick = { viewModel.setDownloadMaxConcurrent(count) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = 3),
+                        label = "$count",
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "How many downloads can run together. One is the gentlest on data and storage.",
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Spacer(Modifier.height(16.dp))
+            Text("Default quality for batches", color = colors.onSurface, style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            val options = DownloadPreferencesStore.QUALITY_OPTIONS
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                options.forEachIndexed { index, (value, label) ->
+                    FocusSegmentedButton(
+                        selected = preferences.defaultQuality == value,
+                        onClick = { viewModel.setDownloadDefaultQuality(value) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                        label = label,
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Auto picks the first available source. A specific quality tries to match that quality first when selecting multiple episodes or seasons.",
                 color = colors.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -1279,6 +1374,7 @@ private fun CustomProviderEditorDialog(
 private enum class SettingsGuide {
     Appearance,
     Player,
+    Downloads,
     DefaultProvider,
     SearchHistory,
     Advanced,
@@ -1336,6 +1432,27 @@ private fun SettingsGuideDialog(
                 ),
             )
         }
+        SettingsGuide.Downloads -> {
+            title = "Download settings"
+            sections = listOf(
+                GuideSection(
+                    "Wi-Fi only",
+                    "When this is on, queued downloads wait until Wi-Fi or Ethernet is connected. The Downloads notification says it is waiting for Wi-Fi. You can still queue episodes on mobile data and they start when Wi-Fi returns.",
+                ),
+                GuideSection(
+                    "At the same time",
+                    "Choose one, two or three downloads running together. More downloads can finish faster but use more data, battery and storage at once.",
+                ),
+                GuideSection(
+                    "Default quality for batches",
+                    "When you download a season, all seasons or remaining episodes, Reelweft tries to match this quality for each episode. Auto takes the first source the provider returns. Single downloads still use the quality you pick on the title page.",
+                ),
+                GuideSection(
+                    "Storage and retries",
+                    "Before a batch starts Reelweft checks free space and warns you if it looks tight. Completed files are checked to make sure they exist and are not empty. Use Pause all, Resume all or Retry failed in Downloads to manage the queue.",
+                ),
+            )
+        },
         SettingsGuide.DefaultProvider -> {
             title = "Default search provider"
             sections = listOf(
