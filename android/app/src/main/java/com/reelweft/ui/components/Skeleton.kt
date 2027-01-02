@@ -166,7 +166,7 @@ fun PosterGridSkeleton(
     val placeholders = remember { (0 until 12).toList() }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val columns = adaptiveColumnCount(
-            availableWidthDp = (maxWidth - spacing.horizontal * 2).value.toInt(),
+            availableWidthDp = (maxWidth - spacing.horizontal * 2f).value.toInt(),
             minItemWidthDp = when (layout.widthSize) {
                 com.reelweft.ui.WidthSize.Compact -> 112
                 com.reelweft.ui.WidthSize.Medium -> 126
@@ -229,7 +229,7 @@ fun DetailsLoadingSkeleton(modifier: Modifier = Modifier) {
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = spacing.horizontal, vertical = spacing.top / 2),
+                .padding(horizontal = spacing.horizontal, vertical = spacing.top / 2f),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SkeletonBox(Modifier.size(44.dp), brush = brush, shape = CircleShape)

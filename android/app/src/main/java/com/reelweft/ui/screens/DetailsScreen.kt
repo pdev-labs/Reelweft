@@ -198,7 +198,7 @@ private fun DetailsContent(state: DetailsUi, loaded: MediaDetails, viewModel: Ap
     val spacing = rememberAdaptiveSpacing()
     val expanded = layout.widthSize == WidthSize.Expanded
     val compact = layout.widthSize == WidthSize.Compact
-    val gap = spacing.section / 2
+    val gap = spacing.section / 2f
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         if (expanded) {
             Row(
@@ -213,7 +213,7 @@ private fun DetailsContent(state: DetailsUi, loaded: MediaDetails, viewModel: Ap
                     contentPadding = PaddingValues(
                         start = spacing.horizontal,
                         end = gap,
-                        top = spacing.top / 2,
+                        top = spacing.top / 2f,
                         bottom = spacing.bottom,
                     ),
                     verticalArrangement = Arrangement.spacedBy(spacing.section),
@@ -227,7 +227,7 @@ private fun DetailsContent(state: DetailsUi, loaded: MediaDetails, viewModel: Ap
                     contentPadding = PaddingValues(
                         start = gap,
                         end = spacing.horizontal,
-                        top = spacing.top / 2,
+                        top = spacing.top / 2f,
                         bottom = spacing.bottom,
                     ),
                     verticalArrangement = Arrangement.spacedBy(spacing.section),
@@ -244,7 +244,7 @@ private fun DetailsContent(state: DetailsUi, loaded: MediaDetails, viewModel: Ap
                 contentPadding = PaddingValues(
                     start = spacing.horizontal,
                     end = spacing.horizontal,
-                    top = spacing.top / 2,
+                    top = spacing.top / 2f,
                     bottom = spacing.bottom,
                 ),
                 verticalArrangement = Arrangement.spacedBy(spacing.section),

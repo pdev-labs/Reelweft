@@ -111,7 +111,7 @@ fun DownloadsScreen(viewModel: AppViewModel) {
                 .fillMaxSize(),
         ) {
             val columns = adaptiveColumnCount(
-                availableWidthDp = (maxWidth - spacing.horizontal * 2).value.toInt(),
+                availableWidthDp = (maxWidth - spacing.horizontal * 2f).value.toInt(),
                 minItemWidthDp = 300,
                 spacingDp = 16,
                 maxColumns = 3,

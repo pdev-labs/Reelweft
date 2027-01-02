@@ -52,7 +52,7 @@ fun WatchlistScreen(viewModel: AppViewModel) {
                 .fillMaxSize(),
         ) {
         val columns = adaptiveColumnCount(
-            availableWidthDp = (maxWidth - spacing.horizontal * 2).value.toInt(),
+            availableWidthDp = (maxWidth - spacing.horizontal * 2f).value.toInt(),
             minItemWidthDp = posterMinWidthDp(layout.widthSize),
             spacingDp = 14,
             maxColumns = 7,
