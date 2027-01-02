@@ -62,6 +62,7 @@ import com.reelweft.ui.components.FocusTextButton
 import com.reelweft.ui.components.PreferenceSwitchRow
 import com.reelweft.ui.rememberAdaptiveSpacing
 import com.reelweft.ui.theme.ThemeMode
+import kotlinx.coroutines.delay
 
 private data class TutorialStep(
     val icon: ImageVector,
@@ -155,6 +156,7 @@ fun TutorialOverlay(
     val primaryFocus = remember { FocusRequester() }
 
     LaunchedEffect(step) {
+        delay(120)
         runCatching { primaryFocus.requestFocus() }
     }
 

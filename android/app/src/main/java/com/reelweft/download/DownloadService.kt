@@ -164,7 +164,7 @@ class DownloadService : Service() {
                 item.copy(
                     state = DownloadState.FAILED,
                     bytesPerSecond = 0.0,
-                    error = error.message?.takeIf { it.isNotBlank() } ?: "Could not start the download.",
+                    error = friendlyDownloadError(error.message),
                 )
             }
         }
@@ -211,7 +211,7 @@ class DownloadService : Service() {
                             downloaded = status.downloaded,
                             total = status.total ?: current.total,
                             bytesPerSecond = 0.0,
-                            error = status.error ?: "The download failed.",
+                            error = friendlyDownloadError(status.error),
                         )
                     }
                     startForegroundWith(currentProgressNotification())
@@ -485,4 +485,28 @@ class DownloadService : Service() {
             }
         }
     }
+}
+
+private fun friendlyDownloadError(raw: String?): String {
+    val message = raw?.trim().orEmpty()
+    if (message.isEmpty()) return "The download failed. Tap Retry to try again."
+    val lower = message.lowercase()
+    val network = listOf(
+        "timed out",
+        "timeout",
+        "connection",
+        "connect",
+        "network",
+        "offline",
+        "unreachable",
+        "host",
+        "dns",
+        "resolve",
+        "broken pipe",
+        "reset by peer",
+    )
+    if (network.any { it in lower }) {
+        return "Connection lost. Check your network and tap Retry to continue."
+    }
+    return message
 }

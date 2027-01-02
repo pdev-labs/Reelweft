@@ -407,17 +407,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         WatchlistStore.ensureLoaded(application)
         PlaylistStore.ensureLoaded(application)
         val prefs = application.getSharedPreferences("whats_new", android.content.Context.MODE_PRIVATE)
-        val seenVersion = prefs.getString("last_seen_version", null)
+        val seenCode = prefs.getInt("last_seen_version_code", 0)
         val hasExistingData = watchHistory.value.isNotEmpty() ||
             watchlist.value.isNotEmpty() ||
             playlists.value.isNotEmpty() ||
             DownloadStore.items.value.isNotEmpty()
-        if ((seenVersion != null && seenVersion != BuildConfig.VERSION_NAME) ||
-            (seenVersion == null && hasExistingData)
+        if ((seenCode != 0 && seenCode != BuildConfig.VERSION_CODE) ||
+            (seenCode == 0 && hasExistingData)
         ) {
             whatsNewVisible.value = true
         }
-        prefs.edit().putString("last_seen_version", BuildConfig.VERSION_NAME).apply()
+        prefs.edit()
+            .putInt("last_seen_version_code", BuildConfig.VERSION_CODE)
+            .putString("last_seen_version", BuildConfig.VERSION_NAME)
+            .apply()
         PlaybackRuntime.controller = controller
         PlaybackRuntime.onStopRequested = {
             viewModelScope.launch { closePlayer() }
