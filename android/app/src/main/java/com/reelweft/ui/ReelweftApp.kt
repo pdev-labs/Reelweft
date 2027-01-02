@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -23,6 +24,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -81,6 +85,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -217,6 +223,7 @@ fun ReelweftApp(
                 onClose = viewModel::closePlayer,
                 onPrevious = viewModel::playPreviousEpisode,
                 onNext = viewModel::playNextEpisode,
+                onSelectEpisode = viewModel::playEpisode,
                 onDismissNavigationError = viewModel::dismissPlayerNavigationError,
                 gesturesEnabled = appearance.playerGestures,
                 recommendations = recommendations.data,
@@ -353,11 +360,11 @@ fun ReelweftApp(
                                 onTogglePlay = { viewModel.playback.togglePlayPause() },
                                 onExpand = { viewModel.expandPlayer() },
                                 onClose = { viewModel.closePlayer() },
-                                modifier = if (miniPlayerVideoOnly) {
+                                modifier = (if (miniPlayerVideoOnly) {
                                     Modifier.width(208.dp)
                                 } else {
                                     Modifier.widthIn(max = 620.dp)
-                                },
+                                }).miniPlayerSwipeToDismiss { viewModel.closePlayer() },
                             )
                         }
                     }
@@ -423,6 +430,41 @@ private fun TabPager(
             HomeTab.YOU -> YouScreen(viewModel)
         }
     }
+}
+
+@Composable
+private fun Modifier.miniPlayerSwipeToDismiss(onDismiss: () -> Unit): Modifier {
+    val dismissThreshold = with(LocalDensity.current) { 84.dp.toPx() }
+    var dragOffset by remember { mutableStateOf(0f) }
+    val dragState = rememberDraggableState { delta ->
+        dragOffset = (dragOffset + delta).coerceAtLeast(0f)
+    }
+    return this
+        .graphicsLayer {
+            translationY = dragOffset
+            alpha = 1f - (dragOffset / (dismissThreshold * 3f)).coerceIn(0f, 0.45f)
+        }
+        .draggable(
+            state = dragState,
+            orientation = Orientation.Vertical,
+            onDragStopped = { velocity ->
+                if (dragOffset >= dismissThreshold || velocity > 900f) {
+                    dragOffset = 0f
+                    onDismiss()
+                } else {
+                    animate(
+                        initialValue = dragOffset,
+                        targetValue = 0f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMedium,
+                        ),
+                    ) { value, _ ->
+                        dragOffset = value
+                    }
+                }
+            },
+        )
 }
 
 @Composable

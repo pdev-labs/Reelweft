@@ -28,6 +28,7 @@ import com.reelweft.data.NativeReelweftRepository
 import com.reelweft.data.PlaybackSource
 import com.reelweft.data.RelayInfo
 import com.reelweft.data.Release
+import com.reelweft.data.Season
 import com.reelweft.data.SearchHistoryStore
 import com.reelweft.data.SearchProviderStore
 import com.reelweft.data.SubtitleOption
@@ -118,6 +119,9 @@ data class PlayerRequest(
     val initialPositionMs: Long = 0L,
     val mediaProvider: String? = null,
     val mediaId: String? = null,
+    val seasons: List<Season> = emptyList(),
+    val seasonNumber: Int? = null,
+    val episodeNumber: Int? = null,
 )
 
 data class PlayerNavigation(
@@ -1502,6 +1506,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         switchPlayback(1)
     }
 
+    fun playEpisode(season: Int, episode: Int) {
+        val active = activePlayback ?: return
+        val queue = active.queue ?: return
+        val targetIndex = queue.episodes.indexOfFirst {
+            it.season == season && it.number == episode
+        }
+        if (targetIndex < 0 || targetIndex == queue.index) return
+        switchEpisodeTo(queue, active, targetIndex)
+    }
+
     private fun switchPlayback(direction: Int) {
         val active = activePlayback ?: return
         val playlist = active.playlist
@@ -1519,9 +1533,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private fun switchEpisode(direction: Int) {
         val active = activePlayback ?: return
         val queue = active.queue ?: return
-        if (playerNavigation.value.switching) return
         val targetIndex = queue.index + direction
+        if (targetIndex !in queue.episodes.indices) return
+        switchEpisodeTo(queue, active, targetIndex)
+    }
+
+    private fun switchEpisodeTo(queue: EpisodeQueue, active: ActivePlayback, targetIndex: Int) {
+        if (playerNavigation.value.switching) return
         val target = queue.episodes.getOrNull(targetIndex) ?: return
+        if (targetIndex == queue.index) return
+        val direction = if (targetIndex > queue.index) 1 else -1
         flushActiveProgress()
         val generation = playbackGeneration
         playerNavigation.value = PlayerNavigation(switching = true, direction = direction)
@@ -1590,6 +1611,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 lastWatchPersistAt = 0L
                 activePlayback = ActivePlayback(
                     queue = nextQueue,
+                    playlist = active.playlist,
                     release = release,
                     captionName = active.captionName,
                 )
@@ -1649,6 +1671,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             initialPositionMs = initialPositionMs,
             mediaProvider = media?.provider,
             mediaId = media?.value,
+            seasons = queue?.media?.seasons.orEmpty(),
+            seasonNumber = current?.season,
+            episodeNumber = current?.number,
         )
     }
 

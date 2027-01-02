@@ -13,6 +13,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -44,7 +45,9 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -77,6 +80,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -98,7 +103,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -127,6 +134,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.reelweft.data.CatalogItem
 import com.reelweft.data.MediaId
+import com.reelweft.data.Season
 import com.reelweft.data.providerLabel
 import com.reelweft.player.PlaybackController
 import com.reelweft.ui.Motion
@@ -173,6 +181,7 @@ fun PlayerScreen(
     onClose: () -> Unit = onBack,
     onPrevious: () -> Unit = {},
     onNext: () -> Unit = {},
+    onSelectEpisode: (Int, Int) -> Unit = { _, _ -> },
     onDismissNavigationError: () -> Unit = {},
     gesturesEnabled: Boolean = true,
     recommendations: List<CatalogItem> = emptyList(),
@@ -937,8 +946,8 @@ fun PlayerScreen(
                         .padding(
                             start = if (fullscreen) 16.dp else 8.dp,
                             end = if (fullscreen) 16.dp else 8.dp,
-                            top = if (fullscreen) 42.dp else 18.dp,
-                            bottom = if (fullscreen) 14.dp else 4.dp,
+                            top = if (fullscreen) 42.dp else 14.dp,
+                            bottom = if (fullscreen) 14.dp else 0.dp,
                         ),
                 ) {
                     val fraction = if (durationMs > 0) {
@@ -1097,29 +1106,6 @@ fun PlayerScreen(
                                 compact = true,
                             )
                         }
-                        Slider(
-                            value = fraction,
-                            onValueChange = { value ->
-                                if (durationMs > 0) {
-                                    scrubbing = true
-                                    scrubFraction = value
-                                }
-                            },
-                            onValueChangeFinished = {
-                                if (durationMs > 0) {
-                                    player.seekTo((scrubFraction * durationMs).toLong())
-                                    positionMs = (scrubFraction * durationMs).toLong()
-                                    scrubbing = false
-                                    interactionTick++
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = SliderDefaults.colors(
-                                thumbColor = Color.White,
-                                activeTrackColor = MaterialTheme.colorScheme.primary,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.32f),
-                            ),
-                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1174,6 +1160,26 @@ fun PlayerScreen(
                                 )
                             }
                         }
+                        SlimTimelineScrubber(
+                            value = fraction,
+                            activeColor = MaterialTheme.colorScheme.primary,
+                            trackColor = Color.White.copy(alpha = 0.28f),
+                            onScrubStart = {
+                                if (durationMs > 0) scrubbing = true
+                            },
+                            onScrub = { value ->
+                                if (durationMs > 0) scrubFraction = value
+                            },
+                            onScrubEnd = {
+                                if (durationMs > 0) {
+                                    player.seekTo((scrubFraction * durationMs).toLong())
+                                    positionMs = (scrubFraction * durationMs).toLong()
+                                    scrubbing = false
+                                    interactionTick++
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                        )
                     }
                 }
             }
@@ -1235,12 +1241,101 @@ fun PlayerScreen(
             PlayerTitleBlock(request = request, onTitleActions = onTitleActions)
             PlayerRecommendationsSection(
                 modifier = Modifier.fillMaxWidth().weight(1f).navigationBarsPadding(),
+                seasons = request.seasons,
+                currentSeason = request.seasonNumber,
+                currentEpisode = request.episodeNumber,
+                onSelectEpisode = onSelectEpisode,
                 recommendations = recommendations,
                 loading = recommendationsLoading,
                 error = recommendationsError,
                 onOpen = onOpenRecommendation,
                 onActions = onTitleActions,
             )
+        }
+    }
+}
+
+@Composable
+private fun SlimTimelineScrubber(
+    value: Float,
+    activeColor: Color,
+    trackColor: Color,
+    onScrubStart: () -> Unit,
+    onScrub: (Float) -> Unit,
+    onScrubEnd: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var dragging by remember { mutableStateOf(false) }
+    var localValue by remember { mutableStateOf<Float?>(null) }
+    val shown = (localValue ?: value).coerceIn(0f, 1f)
+    Box(
+        modifier = modifier
+            .height(20.dp)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val horizontalPad = 5.dp.toPx()
+                    val usableWidth = (size.width.toFloat() - horizontalPad * 2f).coerceAtLeast(1f)
+                    fun fractionAt(x: Float): Float =
+                        ((x - horizontalPad) / usableWidth).coerceIn(0f, 1f)
+
+                    val initial = fractionAt(down.position.x)
+                    dragging = true
+                    localValue = initial
+                    onScrubStart()
+                    onScrub(initial)
+                    down.consume()
+
+                    var upPosition = down.position
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            upPosition = change.position
+                            break
+                        }
+                        val next = fractionAt(change.position.x)
+                        localValue = next
+                        onScrub(next)
+                        change.consume()
+                    }
+                    val finalValue = fractionAt(upPosition.x)
+                    localValue = finalValue
+                    onScrub(finalValue)
+                    onScrubEnd()
+                    dragging = false
+                    localValue = null
+                }
+            },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val horizontalPad = 5.dp.toPx()
+            val startX = horizontalPad
+            val endX = size.width - horizontalPad
+            val trackHeight = 2.5.dp.toPx()
+            val trackY = size.height - 4.dp.toPx()
+            val radius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+            drawRoundRect(
+                color = trackColor,
+                topLeft = Offset(startX, trackY - trackHeight / 2f),
+                size = Size((endX - startX).coerceAtLeast(0f), trackHeight),
+                cornerRadius = radius,
+            )
+            val progressWidth = ((endX - startX) * shown).coerceAtLeast(0f)
+            drawRoundRect(
+                color = activeColor,
+                topLeft = Offset(startX, trackY - trackHeight / 2f),
+                size = Size(progressWidth, trackHeight),
+                cornerRadius = radius,
+            )
+            if (dragging) {
+                val thumbRadius = 4.5.dp.toPx()
+                drawCircle(
+                    color = Color.White,
+                    radius = thumbRadius,
+                    center = Offset(startX + (endX - startX) * shown, trackY),
+                )
+            }
         }
     }
 }
@@ -1457,6 +1552,10 @@ private fun PlayerTitleBlock(
 @Composable
 private fun PlayerRecommendationsSection(
     modifier: Modifier = Modifier,
+    seasons: List<Season>,
+    currentSeason: Int?,
+    currentEpisode: Int?,
+    onSelectEpisode: (Int, Int) -> Unit,
     recommendations: List<CatalogItem>,
     loading: Boolean,
     error: String?,
@@ -1472,6 +1571,16 @@ private fun PlayerRecommendationsSection(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        if (seasons.isNotEmpty() && currentSeason != null && currentEpisode != null) {
+            item(key = "episodes", span = { GridItemSpan(maxLineSpan) }, contentType = "episodes") {
+                PlayerEpisodesSection(
+                    seasons = seasons,
+                    currentSeason = currentSeason,
+                    currentEpisode = currentEpisode,
+                    onSelectEpisode = onSelectEpisode,
+                )
+            }
+        }
         item(key = "up-next", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
             Column {
                 Text(
@@ -1526,6 +1635,94 @@ private fun PlayerRecommendationsSection(
             }
         }
     }
+}
+
+@Composable
+private fun PlayerEpisodesSection(
+    seasons: List<Season>,
+    currentSeason: Int,
+    currentEpisode: Int,
+    onSelectEpisode: (Int, Int) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val orderedSeasons = remember(seasons) { seasons.sortedBy { it.number } }
+    var browsedSeason by remember(orderedSeasons, currentSeason) { mutableStateOf(currentSeason) }
+    LaunchedEffect(currentSeason) { browsedSeason = currentSeason }
+    val season = orderedSeasons.firstOrNull { it.number == browsedSeason } ?: orderedSeasons.firstOrNull()
+    val orderedEpisodes = remember(season) { season?.episodes.orEmpty().sortedBy { it.number } }
+    Column {
+        Text(
+            "Episodes",
+            color = colors.onSurface,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(8.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            itemsIndexed(orderedSeasons, key = { _, item -> "season-${item.number}" }) { _, item ->
+                EpisodeChoiceChip(
+                    label = "Season ${item.number}",
+                    selected = item.number == browsedSeason,
+                    onClick = { browsedSeason = item.number },
+                )
+            }
+        }
+        if (season != null && orderedEpisodes.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                itemsIndexed(orderedEpisodes, key = { _, item -> "episode-${item.number}" }) { _, item ->
+                    val selected = season.number == currentSeason && item.number == currentEpisode
+                    EpisodeChoiceChip(
+                        label = "E${item.number}",
+                        selected = selected,
+                        onClick = {
+                            if (!selected) onSelectEpisode(season.number, item.number)
+                        },
+                    )
+                }
+            }
+            val playing = orderedEpisodes.firstOrNull {
+                season.number == currentSeason && it.number == currentEpisode
+            }
+            if (playing != null && !playing.title.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    playing.title,
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeChoiceChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label) },
+        shape = MaterialTheme.shapes.large,
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = colors.secondaryContainer,
+            selectedLabelColor = colors.onSecondaryContainer,
+            containerColor = colors.surfaceContainerLow,
+            labelColor = colors.onSurfaceVariant,
+        ),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = Color.Transparent,
+            selectedBorderColor = Color.Transparent,
+        ),
+    )
 }
 
 @Composable
